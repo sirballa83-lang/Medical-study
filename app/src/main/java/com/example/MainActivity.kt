@@ -25,24 +25,42 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.data.local.MedMasteryDatabase
+import com.example.data.local.MedRepository
+import com.example.data.remote.FirestoreRepository
+import com.example.data.remote.authStateFlow
 import com.example.ui.MedMasteryViewModel
 import com.example.ui.screens.AnkiStudioScreen
+import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CommandHubScreen
 import com.example.ui.screens.KnowledgeHubScreen
 import com.example.ui.screens.SocraticTutorScreen
 import com.example.ui.screens.VignetteEngineScreen
+import com.example.ui.screens.signOutWithCleanup
 import com.example.ui.theme.MedMasteryTheme
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
 
 sealed class AppDestination(
     val route: String,
@@ -75,16 +93,59 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MedMasteryTheme {
-                MedMasteryApp()
+                MedMasteryRoot()
             }
         }
     }
 }
 
 @Composable
-fun MedMasteryApp(
-    viewModel: MedMasteryViewModel = viewModel()
-) {
+fun MedMasteryRoot() {
+    val auth = Firebase.auth
+    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    val user = currentUser
+
+    if (user == null) {
+        AuthScreen(onAuthSuccess = {})
+    } else {
+        key(user.uid) {
+            MedMasteryAuthenticatedApp(user = user)
+        }
+    }
+}
+
+@Composable
+fun MedMasteryAuthenticatedApp(user: FirebaseUser) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    val uid = user.uid
+    val displayName = user.displayName.orEmpty().ifBlank { "Med Mastery Learner" }
+    val email = user.email.orEmpty()
+
+    val viewModel: MedMasteryViewModel = viewModel(
+        key = uid,
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                val databaseId = app.getString(R.string.firestore_database_id)
+                val firestoreDb = FirebaseFirestore.getInstance(databaseId)
+                val localRepo = MedRepository(MedMasteryDatabase.getInstance(app), app.applicationContext)
+                val firestoreRepo = FirestoreRepository(firestoreDb)
+                MedMasteryViewModel(
+                    repository = localRepo,
+                    firestoreRepository = firestoreRepo,
+                    currentUserId = uid,
+                    currentUserDisplayName = displayName,
+                    currentUserEmail = email
+                )
+            }
+        }
+    )
+
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: AppDestination.Command.route
@@ -94,6 +155,7 @@ fun MedMasteryApp(
     val attempts by viewModel.attempts.collectAsStateWithLifecycle()
     val ankiCards by viewModel.ankiCards.collectAsStateWithLifecycle()
     val tutorMessages by viewModel.tutorMessages.collectAsStateWithLifecycle()
+    val cloudSyncState by viewModel.cloudSyncState.collectAsStateWithLifecycle()
 
     val selectedExamTrack by viewModel.selectedExamTrack.collectAsStateWithLifecycle()
     val selectedSubjectFilter by viewModel.selectedSubjectFilter.collectAsStateWithLifecycle()
@@ -172,6 +234,12 @@ fun MedMasteryApp(
                             vignettes = vignettes,
                             attempts = attempts,
                             ankiCards = ankiCards,
+                            userDisplayName = displayName,
+                            userEmail = email,
+                            cloudSyncState = cloudSyncState,
+                            onSignOut = {
+                                signOutWithCleanup(credentialManager = credentialManager, scope = scope)
+                            },
                             onSelectExamTrack = viewModel::selectExamTrack,
                             onOpenSubjectQBank = { subject ->
                                 viewModel.selectSubjectFilter(subject)

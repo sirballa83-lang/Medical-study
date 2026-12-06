@@ -1,12 +1,10 @@
 package com.example.ui
 
-import android.app.Application
 import android.util.Log
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ai.MedAiService
 import com.example.data.local.AnkiCardEntity
-import com.example.data.local.MedMasteryDatabase
 import com.example.data.local.MedRepository
 import com.example.data.local.NotebookNoteEntity
 import com.example.data.local.SeedNotebookData
@@ -15,12 +13,17 @@ import com.example.data.local.VignetteAttemptEntity
 import com.example.data.local.VignetteEntity
 import com.example.data.model.ExamTrack
 import com.example.data.model.SubjectTrack
+import com.example.data.remote.FirestoreRepository
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -34,11 +37,19 @@ sealed interface AiTaskState {
     data class Error(val message: String) : AiTaskState
 }
 
-class MedMasteryViewModel(application: Application) : AndroidViewModel(application) {
+sealed interface CloudSyncState {
+    data object Syncing : CloudSyncState
+    data class Synced(val displayName: String, val email: String) : CloudSyncState
+    data class Error(val message: String) : CloudSyncState
+}
 
-    private val repository: MedRepository by lazy {
-        MedRepository(MedMasteryDatabase.getInstance(application), application.applicationContext)
-    }
+class MedMasteryViewModel(
+    private val repository: MedRepository,
+    private val firestoreRepository: FirestoreRepository,
+    private val currentUserId: String,
+    private val currentUserDisplayName: String,
+    private val currentUserEmail: String
+) : ViewModel() {
 
     private val aiService by lazy { MedAiService() }
 
@@ -56,6 +67,9 @@ class MedMasteryViewModel(application: Application) : AndroidViewModel(applicati
 
     val tutorMessages: StateFlow<List<TutorMessageEntity>> = repository.tutorMessages
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _cloudSyncState = MutableStateFlow<CloudSyncState>(CloudSyncState.Syncing)
+    val cloudSyncState: StateFlow<CloudSyncState> = _cloudSyncState.asStateFlow()
 
     private val _selectedExamTrack = MutableStateFlow(ExamTrack.USMLE_STEP_3)
     val selectedExamTrack: StateFlow<ExamTrack> = _selectedExamTrack.asStateFlow()
@@ -76,13 +90,136 @@ class MedMasteryViewModel(application: Application) : AndroidViewModel(applicati
     val ankiGenState: StateFlow<AiTaskState> = _ankiGenState.asStateFlow()
 
     init {
+        initializeUserAndSync()
+    }
+
+    private fun initializeUserAndSync() {
+        if (currentUserId.isBlank()) {
+            _cloudSyncState.value = CloudSyncState.Error("Authenticated user ID is missing.")
+            return
+        }
         viewModelScope.launch {
-            repository.ensureSeeded()
+            repository.prepareForUser(currentUserId)
+            val profileResult = firestoreRepository.ensureUserProfile(
+                displayName = currentUserDisplayName,
+                email = currentUserEmail,
+                defaultTrack = _selectedExamTrack.value
+            )
+            profileResult.fold(
+                onSuccess = {
+                    _cloudSyncState.value = CloudSyncState.Synced(
+                        displayName = currentUserDisplayName.ifBlank { "Med Mastery Learner" },
+                        email = currentUserEmail
+                    )
+                },
+                onFailure = { err ->
+                    _cloudSyncState.value = CloudSyncState.Error(
+                        err.localizedMessage ?: "Failed to sync profile with Firestore."
+                    )
+                }
+            )
+            startCloudObservers()
+        }
+    }
+
+    private fun startCloudObservers() {
+        collectSafely(
+            flow = firestoreRepository.observeUserProfile(currentUserId),
+            label = "profile"
+        ) { profile ->
+            if (profile != null) {
+                ExamTrack.entries.firstOrNull { it.name == profile.selectedExamTrack }?.let {
+                    _selectedExamTrack.value = it
+                }
+                _cloudSyncState.value = CloudSyncState.Synced(
+                    displayName = profile.displayName.ifBlank { currentUserDisplayName.ifBlank { "Med Mastery Learner" } },
+                    email = profile.email.ifBlank { currentUserEmail }
+                )
+            }
+        }
+
+        collectSafely(
+            flow = firestoreRepository.observeAttempts(currentUserId),
+            label = "attempts"
+        ) { remoteAttempts ->
+            repository.applyCloudAttempts(remoteAttempts.map { it.toEntity() })
+        }
+
+        collectSafely(
+            flow = firestoreRepository.observeNotes(currentUserId),
+            label = "notes"
+        ) { remoteNotes ->
+            repository.applyCloudNotes(remoteNotes.map { it.toEntity() })
+        }
+
+        collectSafely(
+            flow = firestoreRepository.observeCustomVignettes(currentUserId),
+            label = "vignettes"
+        ) { remoteVignettes ->
+            repository.applyCloudVignettes(remoteVignettes.map { it.toEntity() })
+        }
+
+        collectSafely(
+            flow = firestoreRepository.observeAnkiCards(currentUserId),
+            label = "anki_cards"
+        ) { remoteCards ->
+            repository.applyCloudAnkiCards(remoteCards.map { it.toEntity() })
+        }
+
+        collectSafely(
+            flow = firestoreRepository.observeTutorMessages(currentUserId),
+            label = "tutor_messages"
+        ) { remoteMessages ->
+            if (remoteMessages.isNotEmpty()) {
+                repository.replaceTutorMessagesFromCloud(remoteMessages.map { it.toEntity() })
+            }
+        }
+    }
+
+    private fun <T> collectSafely(
+        flow: Flow<T>,
+        label: String,
+        onEach: suspend (T) -> Unit
+    ) {
+        viewModelScope.launch {
+            flow
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val rootError = firestoreError ?: error
+                    Log.w(TAG, "Error observing $label stream", rootError)
+                    _cloudSyncState.value = CloudSyncState.Error(
+                        rootError.localizedMessage ?: "Cloud sync error ($label)"
+                    )
+                }
+                .collect { item ->
+                    onEach(item)
+                }
+        }
+    }
+
+    private fun handleWriteResult(result: Result<Unit>) {
+        result.onFailure { error ->
+            _cloudSyncState.value = CloudSyncState.Error(
+                error.localizedMessage ?: "Cloud save failed; kept locally."
+            )
+        }.onSuccess {
+            if (_cloudSyncState.value is CloudSyncState.Error) {
+                _cloudSyncState.value = CloudSyncState.Synced(
+                    displayName = currentUserDisplayName.ifBlank { "Med Mastery Learner" },
+                    email = currentUserEmail
+                )
+            }
         }
     }
 
     fun selectExamTrack(track: ExamTrack) {
         _selectedExamTrack.value = track
+        viewModelScope.launch {
+            handleWriteResult(firestoreRepository.updateSelectedExamTrack(track))
+        }
     }
 
     fun selectSubjectFilter(subject: SubjectTrack?) {
@@ -90,31 +227,52 @@ class MedMasteryViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun toggleBookmark(note: NotebookNoteEntity) {
+        val nextBookmarked = !note.isBookmarked
         viewModelScope.launch {
-            repository.toggleBookmark(note.id, !note.isBookmarked)
+            repository.toggleBookmark(note.id, nextBookmarked)
+            handleWriteResult(
+                firestoreRepository.saveNote(note.copy(isBookmarked = nextBookmarked))
+            )
         }
     }
 
     fun recordVignetteAttempt(vignette: VignetteEntity, selectedOption: String) {
+        val isCorrect = selectedOption.equals(vignette.correctOption, ignoreCase = true)
         viewModelScope.launch {
             repository.recordAttempt(
                 vignetteId = vignette.id,
                 subjectTrackId = vignette.subjectTrackId,
                 selectedOption = selectedOption,
-                isCorrect = selectedOption.equals(vignette.correctOption, ignoreCase = true)
+                isCorrect = isCorrect
+            )
+            handleWriteResult(
+                firestoreRepository.saveAttempt(
+                    vignetteId = vignette.id,
+                    subjectTrackId = vignette.subjectTrackId,
+                    selectedOption = selectedOption,
+                    isCorrect = isCorrect
+                )
             )
         }
     }
 
     fun toggleAnkiMastered(card: AnkiCardEntity) {
+        val nextMastered = !card.isMastered
         viewModelScope.launch {
-            repository.toggleAnkiMastered(card.id, !card.isMastered)
+            repository.toggleAnkiMastered(card.id, nextMastered)
+            handleWriteResult(
+                firestoreRepository.saveAnkiCard(card.copy(isMastered = nextMastered))
+            )
         }
     }
 
     fun deleteAnkiCard(cardId: String) {
         viewModelScope.launch {
+            val existing = repository.getAnkiCardById(cardId)
             repository.deleteAnkiCard(cardId)
+            if (existing != null) {
+                handleWriteResult(firestoreRepository.deleteAnkiCard(cardId))
+            }
         }
     }
 
@@ -147,13 +305,13 @@ class MedMasteryViewModel(application: Application) : AndroidViewModel(applicati
             }
             _tutorState.value = AiTaskState.Loading(modeLabel)
             val currentHistory = tutorMessages.value
-            repository.saveTutorMessage(
-                TutorMessageEntity(
-                    role = "user",
-                    content = trimmed,
-                    modeLabel = modeLabel
-                )
+            val userMsg = TutorMessageEntity(
+                role = "user",
+                content = trimmed,
+                modeLabel = modeLabel
             )
+            repository.saveTutorMessage(userMsg)
+            handleWriteResult(firestoreRepository.saveTutorMessage(userMsg))
 
             try {
                 val reply = aiService.sendSocraticTutorMessage(
@@ -167,14 +325,14 @@ class MedMasteryViewModel(application: Application) : AndroidViewModel(applicati
                         _tutorState.value = AiTaskState.Streaming(partial, modeLabel)
                     }
                 )
-                repository.saveTutorMessage(
-                    TutorMessageEntity(
-                        role = "model",
-                        content = reply.text,
-                        modeLabel = reply.modeLabel,
-                        groundingSources = reply.groundingSources.joinToString("\n")
-                    )
+                val modelMsg = TutorMessageEntity(
+                    role = "model",
+                    content = reply.text,
+                    modeLabel = reply.modeLabel,
+                    groundingSources = reply.groundingSources.joinToString("\n")
                 )
+                repository.saveTutorMessage(modelMsg)
+                handleWriteResult(firestoreRepository.saveTutorMessage(modelMsg))
                 _tutorState.value = AiTaskState.Idle
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Tutor request timed out", e)
@@ -191,6 +349,7 @@ class MedMasteryViewModel(application: Application) : AndroidViewModel(applicati
     fun clearTutorChat() {
         viewModelScope.launch {
             repository.clearTutorHistory()
+            handleWriteResult(firestoreRepository.clearTutorHistory())
             _tutorState.value = AiTaskState.Idle
         }
     }
@@ -219,6 +378,10 @@ class MedMasteryViewModel(application: Application) : AndroidViewModel(applicati
                 )
                 repository.saveNote(result.note)
                 repository.saveAnkiCards(result.generatedAnkiCards)
+                handleWriteResult(firestoreRepository.saveNote(result.note))
+                result.generatedAnkiCards.forEach { card ->
+                    handleWriteResult(firestoreRepository.saveAnkiCard(card))
+                }
                 _transcriptState.value = AiTaskState.Success(
                     "Cleaned note saved to ${spec?.title ?: notebookId} + 2 Cloze Anki cards added."
                 )
@@ -255,6 +418,7 @@ class MedMasteryViewModel(application: Application) : AndroidViewModel(applicati
                     useHighThinking = useHighThinking
                 )
                 repository.saveVignette(vignette)
+                handleWriteResult(firestoreRepository.saveCustomVignette(vignette))
                 _generatorState.value = AiTaskState.Success("Generated 3rd-order vignette: ${vignette.title}")
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Vignette generation timed out", e)
@@ -279,6 +443,9 @@ class MedMasteryViewModel(application: Application) : AndroidViewModel(applicati
             try {
                 val cards = aiService.generateLowLatencyAnkiPair(trimmed, subjectTrack)
                 repository.saveAnkiCards(cards)
+                cards.forEach { card ->
+                    handleWriteResult(firestoreRepository.saveAnkiCard(card))
+                }
                 _ankiGenState.value = AiTaskState.Success("Added 1 Cloze TSV + 1 Basic HTML Vignette card.")
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Anki generation timed out", e)

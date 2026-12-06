@@ -1,0 +1,263 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId == userId &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 200)) &&
+             data.selectedExamTrack in ['USMLE_STEP_3', 'NEET_PG', 'ERMP_2027', 'INI_CET'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAttempt(data, userId, vignetteId) {
+      return data.userId == userId &&
+             data.vignetteId == vignetteId &&
+             data.subjectTrackId is string && data.subjectTrackId.size() >= 1 && data.subjectTrackId.size() <= 64 &&
+             data.selectedOption in ['A', 'B', 'C', 'D', 'E'] &&
+             data.correct is bool &&
+             data.attemptedAt is timestamp && data.attemptedAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidNote(data, userId) {
+      return data.userId == userId &&
+             data.notebookId is string && data.notebookId.size() >= 1 && data.notebookId.size() <= 120 &&
+             data.subjectTrackId is string && data.subjectTrackId.size() >= 1 && data.subjectTrackId.size() <= 64 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 300 &&
+             (!('speakerFaculty' in data) || (data.speakerFaculty is string && data.speakerFaculty.size() <= 200)) &&
+             (!('examFocus' in data) || (data.examFocus is string && data.examFocus.size() <= 200)) &&
+             (!('primaryTopics' in data) || (data.primaryTopics is string && data.primaryTopics.size() <= 1000)) &&
+             (!('auditFlag' in data) || (data.auditFlag is string && data.auditFlag.size() <= 64)) &&
+             (!('confidenceTag' in data) || (data.confidenceTag is string && data.confidenceTag.size() <= 120)) &&
+             data.cleanedMarkdown is string && data.cleanedMarkdown.size() >= 1 && data.cleanedMarkdown.size() <= 40000 &&
+             (!('auditCorrectionNote' in data) || (data.auditCorrectionNote is string && data.auditCorrectionNote.size() <= 4000)) &&
+             data.bookmarked is bool &&
+             data.userIngested is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCustomVignette(data, userId) {
+      return data.userId == userId &&
+             data.subjectTrackId is string && data.subjectTrackId.size() >= 1 && data.subjectTrackId.size() <= 64 &&
+             data.examTracksCsv is string && data.examTracksCsv.size() >= 1 && data.examTracksCsv.size() <= 200 &&
+             data.confidenceTag is string && data.confidenceTag.size() <= 120 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 300 &&
+             data.clinicalVignette is string && data.clinicalVignette.size() >= 1 && data.clinicalVignette.size() <= 12000 &&
+             data.optionA is string && data.optionA.size() <= 1000 &&
+             data.optionB is string && data.optionB.size() <= 1000 &&
+             data.optionC is string && data.optionC.size() <= 1000 &&
+             data.optionD is string && data.optionD.size() <= 1000 &&
+             (!('optionE' in data) || (data.optionE is string && data.optionE.size() <= 1000)) &&
+             data.correctOption in ['A', 'B', 'C', 'D', 'E'] &&
+             data.phase1ProbeHint is string && data.phase1ProbeHint.size() <= 4000 &&
+             data.phase2DeductiveChain is string && data.phase2DeductiveChain.size() <= 10000 &&
+             data.phase3DistractorAudit is string && data.phase3DistractorAudit.size() <= 12000 &&
+             data.phase4RevisionRows is string && data.phase4RevisionRows.size() <= 12000 &&
+             data.ethiopianVsInternational is string && data.ethiopianVsInternational.size() <= 6000 &&
+             data.phase5SynapseLink is string && data.phase5SynapseLink.size() <= 4000 &&
+             data.similarConceptFollowup is string && data.similarConceptFollowup.size() <= 4000 &&
+             data.aiGenerated is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAnkiCard(data, userId) {
+      return data.userId == userId &&
+             data.track is string && data.track.size() >= 1 && data.track.size() <= 64 &&
+             data.subjectTrackId is string && data.subjectTrackId.size() >= 1 && data.subjectTrackId.size() <= 64 &&
+             data.front is string && data.front.size() >= 1 && data.front.size() <= 6000 &&
+             data.back is string && data.back.size() <= 6000 &&
+             data.extra is string && data.extra.size() <= 6000 &&
+             data.confidenceTag is string && data.confidenceTag.size() <= 120 &&
+             data.mastered is bool &&
+             data.aiGenerated is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTutorMessage(data, userId) {
+      return data.userId == userId &&
+             data.role in ['user', 'model'] &&
+             data.content is string && data.content.size() >= 1 && data.content.size() <= 30000 &&
+             data.modeLabel is string && data.modeLabel.size() <= 120 &&
+             data.groundingSources is string && data.groundingSources.size() <= 8000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'selectedExamTrack', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'selectedExamTrack', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'selectedExamTrack', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /attempts/{vignetteId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(vignetteId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(vignetteId) &&
+                         incoming().keys().hasAll(['userId', 'vignetteId', 'subjectTrackId', 'selectedOption', 'correct', 'attemptedAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'vignetteId', 'subjectTrackId', 'selectedOption', 'correct', 'attemptedAt', 'updatedAt']) &&
+                         isValidAttempt(incoming(), userId, vignetteId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(vignetteId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().vignetteId == existing().vignetteId &&
+                         isValidAttempt(incoming(), userId, vignetteId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['selectedOption', 'correct', 'attemptedAt', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(vignetteId);
+      }
+
+      match /notes/{noteId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(noteId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(noteId) &&
+                         incoming().keys().hasAll(['userId', 'notebookId', 'subjectTrackId', 'title', 'cleanedMarkdown', 'bookmarked', 'userIngested', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'notebookId', 'subjectTrackId', 'title', 'speakerFaculty',
+                           'examFocus', 'primaryTopics', 'auditFlag', 'confidenceTag',
+                           'cleanedMarkdown', 'auditCorrectionNote', 'bookmarked', 'userIngested',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidNote(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(noteId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidNote(incoming(), userId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'bookmarked', 'title', 'cleanedMarkdown', 'auditCorrectionNote', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(noteId);
+      }
+
+      match /vignettes/{vignetteId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(vignetteId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(vignetteId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'subjectTrackId', 'examTracksCsv', 'confidenceTag', 'title',
+                           'clinicalVignette', 'optionA', 'optionB', 'optionC', 'optionD',
+                           'correctOption', 'phase1ProbeHint', 'phase2DeductiveChain', 'phase3DistractorAudit',
+                           'phase4RevisionRows', 'ethiopianVsInternational', 'phase5SynapseLink',
+                           'similarConceptFollowup', 'aiGenerated', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'subjectTrackId', 'examTracksCsv', 'confidenceTag', 'title',
+                           'clinicalVignette', 'optionA', 'optionB', 'optionC', 'optionD', 'optionE',
+                           'correctOption', 'phase1ProbeHint', 'phase2DeductiveChain', 'phase3DistractorAudit',
+                           'phase4RevisionRows', 'ethiopianVsInternational', 'phase5SynapseLink',
+                           'similarConceptFollowup', 'aiGenerated', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidCustomVignette(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(vignetteId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidCustomVignette(incoming(), userId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['confidenceTag', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(vignetteId);
+      }
+
+      match /anki_cards/{cardId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(cardId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(cardId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'track', 'subjectTrackId', 'front', 'back', 'extra',
+                           'confidenceTag', 'mastered', 'aiGenerated', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'track', 'subjectTrackId', 'front', 'back', 'extra',
+                           'confidenceTag', 'mastered', 'aiGenerated', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidAnkiCard(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(cardId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidAnkiCard(incoming(), userId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['mastered', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(cardId);
+      }
+
+      match /tutor_messages/{messageId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(messageId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(messageId) &&
+                         incoming().keys().hasAll(['userId', 'role', 'content', 'modeLabel', 'groundingSources', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'role', 'content', 'modeLabel', 'groundingSources', 'createdAt']) &&
+                         isValidTutorMessage(incoming(), userId);
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(messageId);
+      }
+    }
+  }
+}

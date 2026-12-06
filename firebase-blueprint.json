@@ -1,0 +1,196 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated learner profile and selected exam calibration track.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Learner display name from Google Sign-In."
+        },
+        "email": {
+          "type": "string",
+          "description": "Learner email from Google Sign-In (owner-only)."
+        },
+        "selectedExamTrack": {
+          "type": "string",
+          "enum": ["USMLE_STEP_3", "NEET_PG", "ERMP_2027", "INI_CET"],
+          "description": "Currently selected exam calibration track."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "displayName", "selectedExamTrack", "createdAt", "updatedAt"]
+    },
+    "VignetteAttempt": {
+      "title": "VignetteAttempt",
+      "description": "Per-user answered MCQ attempt for ERMP/Step 3 QBank synchronization.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "vignetteId": {
+          "type": "string",
+          "description": "Vignette identifier matching document ID."
+        },
+        "subjectTrackId": {
+          "type": "string",
+          "description": "Medical subject track identifier."
+        },
+        "selectedOption": {
+          "type": "string",
+          "enum": ["A", "B", "C", "D", "E"],
+          "description": "Selected option letter."
+        },
+        "correct": {
+          "type": "boolean",
+          "description": "Whether the selected option matched the answer key."
+        },
+        "attemptedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the attempt."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest update."
+        }
+      },
+      "required": ["userId", "vignetteId", "subjectTrackId", "selectedOption", "correct", "attemptedAt", "updatedAt"]
+    },
+    "NotebookNote": {
+      "title": "NotebookNote",
+      "description": "User-ingested or bookmarked clinical notebook entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "notebookId": { "type": "string" },
+        "subjectTrackId": { "type": "string" },
+        "title": { "type": "string" },
+        "speakerFaculty": { "type": "string" },
+        "examFocus": { "type": "string" },
+        "primaryTopics": { "type": "string" },
+        "auditFlag": { "type": "string" },
+        "confidenceTag": { "type": "string" },
+        "cleanedMarkdown": { "type": "string" },
+        "auditCorrectionNote": { "type": "string" },
+        "bookmarked": { "type": "boolean" },
+        "userIngested": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "notebookId", "subjectTrackId", "title", "cleanedMarkdown", "bookmarked", "userIngested", "createdAt", "updatedAt"]
+    },
+    "CustomVignette": {
+      "title": "CustomVignette",
+      "description": "User-generated 3rd-order clinical vignette saved to cloud.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "subjectTrackId": { "type": "string" },
+        "examTracksCsv": { "type": "string" },
+        "confidenceTag": { "type": "string" },
+        "title": { "type": "string" },
+        "clinicalVignette": { "type": "string" },
+        "optionA": { "type": "string" },
+        "optionB": { "type": "string" },
+        "optionC": { "type": "string" },
+        "optionD": { "type": "string" },
+        "optionE": { "type": "string" },
+        "correctOption": { "type": "string", "enum": ["A", "B", "C", "D", "E"] },
+        "phase1ProbeHint": { "type": "string" },
+        "phase2DeductiveChain": { "type": "string" },
+        "phase3DistractorAudit": { "type": "string" },
+        "phase4RevisionRows": { "type": "string" },
+        "ethiopianVsInternational": { "type": "string" },
+        "phase5SynapseLink": { "type": "string" },
+        "similarConceptFollowup": { "type": "string" },
+        "aiGenerated": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "subjectTrackId", "examTracksCsv", "confidenceTag", "title",
+        "clinicalVignette", "optionA", "optionB", "optionC", "optionD",
+        "correctOption", "phase1ProbeHint", "phase2DeductiveChain", "phase3DistractorAudit",
+        "phase4RevisionRows", "ethiopianVsInternational", "phase5SynapseLink",
+        "similarConceptFollowup", "aiGenerated", "createdAt", "updatedAt"
+      ]
+    },
+    "AnkiCard": {
+      "title": "AnkiCard",
+      "description": "User Anki flashcard mastery state and AI-generated two-track cards.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "track": { "type": "string" },
+        "subjectTrackId": { "type": "string" },
+        "front": { "type": "string" },
+        "back": { "type": "string" },
+        "extra": { "type": "string" },
+        "confidenceTag": { "type": "string" },
+        "mastered": { "type": "boolean" },
+        "aiGenerated": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "track", "subjectTrackId", "front", "back", "extra", "confidenceTag", "mastered", "aiGenerated", "createdAt", "updatedAt"]
+    },
+    "TutorMessage": {
+      "title": "TutorMessage",
+      "description": "Socratic AI Tutor conversation turn.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "role": { "type": "string", "enum": ["user", "model"] },
+        "content": { "type": "string" },
+        "modeLabel": { "type": "string" },
+        "groundingSources": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "role", "content", "modeLabel", "groundingSources", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user profile and exam calibration preference."
+    },
+    "/users/{userId}/attempts/{vignetteId}": {
+      "schema": { "$ref": "#/entities/VignetteAttempt" },
+      "description": "User's answered QBank attempts synced across devices."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/NotebookNote" },
+      "description": "User's bookmarked and transcript-ingested clinical notes."
+    },
+    "/users/{userId}/vignettes/{vignetteId}": {
+      "schema": { "$ref": "#/entities/CustomVignette" },
+      "description": "User's AI-generated 3rd-order vignettes."
+    },
+    "/users/{userId}/anki_cards/{cardId}": {
+      "schema": { "$ref": "#/entities/AnkiCard" },
+      "description": "User's Anki card mastery state and AI-generated flashcards."
+    },
+    "/users/{userId}/tutor_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/TutorMessage" },
+      "description": "User's Socratic AI Tutor chat history."
+    }
+  }
+}

@@ -9,6 +9,8 @@ import org.json.JSONArray
 
 private const val TAG = "MedRepository"
 private const val EXPECTED_BASE_VIGNETTE_COUNT = 609 // 10 Step 3 + 599 ERMP
+private const val PREFS_SYNC_META = "med_mastery_sync_meta"
+private const val KEY_LAST_UID = "last_synced_uid"
 
 class MedRepository(
     private val db: MedMasteryDatabase,
@@ -20,6 +22,26 @@ class MedRepository(
     val allAttempts: Flow<List<VignetteAttemptEntity>> = db.vignetteAttemptDao().observeAllAttempts()
     val allAnkiCards: Flow<List<AnkiCardEntity>> = db.ankiCardDao().observeAllCards()
     val tutorMessages: Flow<List<TutorMessageEntity>> = db.tutorMessageDao().observeMessages()
+
+    suspend fun prepareForUser(uid: String) = withContext(Dispatchers.IO) {
+        try {
+            val prefs = context.getSharedPreferences(PREFS_SYNC_META, Context.MODE_PRIVATE)
+            val previousUid = prefs.getString(KEY_LAST_UID, null)
+            if (previousUid != null && previousUid != uid) {
+                db.vignetteAttemptDao().clearAll()
+                db.tutorMessageDao().clearAll()
+                db.notebookNoteDao().resetAllBookmarks()
+                db.notebookNoteDao().deleteUserIngested()
+                db.vignetteDao().deleteAiGenerated()
+                db.ankiCardDao().resetAllMastered()
+                db.ankiCardDao().deleteAiGenerated()
+            }
+            prefs.edit().putString(KEY_LAST_UID, uid).apply()
+            ensureSeeded()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to prepare Room database for user", e)
+        }
+    }
 
     suspend fun ensureSeeded() = withContext(Dispatchers.IO) {
         try {
@@ -40,6 +62,65 @@ class MedRepository(
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to seed local Room database", e)
+        }
+    }
+
+    suspend fun applyCloudAttempts(attempts: List<VignetteAttemptEntity>) = withContext(Dispatchers.IO) {
+        try {
+            if (attempts.isNotEmpty()) {
+                db.vignetteAttemptDao().upsertAttempts(attempts)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to apply cloud attempts to Room", e)
+        }
+    }
+
+    suspend fun applyCloudNotes(notes: List<NotebookNoteEntity>) = withContext(Dispatchers.IO) {
+        try {
+            if (notes.isNotEmpty()) {
+                db.notebookNoteDao().insertAll(notes)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to apply cloud notes to Room", e)
+        }
+    }
+
+    suspend fun applyCloudVignettes(vignettes: List<VignetteEntity>) = withContext(Dispatchers.IO) {
+        try {
+            if (vignettes.isNotEmpty()) {
+                db.vignetteDao().insertAll(vignettes)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to apply cloud vignettes to Room", e)
+        }
+    }
+
+    suspend fun applyCloudAnkiCards(cards: List<AnkiCardEntity>) = withContext(Dispatchers.IO) {
+        try {
+            if (cards.isNotEmpty()) {
+                db.ankiCardDao().insertAll(cards)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to apply cloud Anki cards to Room", e)
+        }
+    }
+
+    suspend fun replaceTutorMessagesFromCloud(messages: List<TutorMessageEntity>) = withContext(Dispatchers.IO) {
+        try {
+            db.tutorMessageDao().clearAll()
+            if (messages.isNotEmpty()) {
+                db.tutorMessageDao().insertAll(messages)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to apply cloud tutor messages to Room", e)
+        }
+    }
+
+    suspend fun getAnkiCardById(id: String): AnkiCardEntity? = withContext(Dispatchers.IO) {
+        try {
+            db.ankiCardDao().getById(id)
+        } catch (_: Exception) {
+            null
         }
     }
 
