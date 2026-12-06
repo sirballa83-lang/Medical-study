@@ -2,6 +2,7 @@ package com.example.data.local
 
 import android.content.Context
 import android.util.Log
+import com.example.data.model.ExamTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -11,6 +12,17 @@ private const val TAG = "MedRepository"
 private const val EXPECTED_BASE_VIGNETTE_COUNT = 609 // 10 Step 3 + 599 ERMP
 private const val PREFS_SYNC_META = "med_mastery_sync_meta"
 private const val KEY_LAST_UID = "last_synced_uid"
+private const val KEY_GUEST_EXAM_TRACK = "guest_exam_track"
+private const val GUEST_UID = "__GUEST__"
+
+data class GuestDataSnapshot(
+    val attempts: List<VignetteAttemptEntity>,
+    val notesToSync: List<NotebookNoteEntity>,
+    val customVignettes: List<VignetteEntity>,
+    val ankiCardsToSync: List<AnkiCardEntity>,
+    val tutorMessages: List<TutorMessageEntity>,
+    val selectedExamTrack: ExamTrack?
+)
 
 class MedRepository(
     private val db: MedMasteryDatabase,
@@ -23,24 +35,91 @@ class MedRepository(
     val allAnkiCards: Flow<List<AnkiCardEntity>> = db.ankiCardDao().observeAllCards()
     val tutorMessages: Flow<List<TutorMessageEntity>> = db.tutorMessageDao().observeMessages()
 
-    suspend fun prepareForUser(uid: String) = withContext(Dispatchers.IO) {
+    suspend fun prepareForGuestMode() = withContext(Dispatchers.IO) {
         try {
             val prefs = context.getSharedPreferences(PREFS_SYNC_META, Context.MODE_PRIVATE)
             val previousUid = prefs.getString(KEY_LAST_UID, null)
-            if (previousUid != null && previousUid != uid) {
-                db.vignetteAttemptDao().clearAll()
-                db.tutorMessageDao().clearAll()
-                db.notebookNoteDao().resetAllBookmarks()
-                db.notebookNoteDao().deleteUserIngested()
-                db.vignetteDao().deleteAiGenerated()
-                db.ankiCardDao().resetAllMastered()
-                db.ankiCardDao().deleteAiGenerated()
+            if (previousUid != null && previousUid != GUEST_UID) {
+                clearUserScopedTables()
             }
-            prefs.edit().putString(KEY_LAST_UID, uid).apply()
+            prefs.edit().putString(KEY_LAST_UID, GUEST_UID).apply()
             ensureSeeded()
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to prepare Room database for user", e)
+            Log.e(TAG, "Failed to prepare Room database for guest mode", e)
         }
+    }
+
+    /**
+     * Prepares Room for [uid]. Returns true when transitioning from unauthenticated/guest usage
+     * so existing local guest data should be uploaded once to Firestore without wiping Room.
+     */
+    suspend fun prepareForAuthenticatedUser(uid: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val prefs = context.getSharedPreferences(PREFS_SYNC_META, Context.MODE_PRIVATE)
+            val previousUid = prefs.getString(KEY_LAST_UID, null)
+            val isTransitionFromGuest = previousUid == null || previousUid == GUEST_UID
+            if (!isTransitionFromGuest && previousUid != uid) {
+                clearUserScopedTables()
+                prefs.edit().remove(KEY_GUEST_EXAM_TRACK).apply()
+            }
+            ensureSeeded()
+            if (!isTransitionFromGuest) {
+                prefs.edit().putString(KEY_LAST_UID, uid).apply()
+            }
+            isTransitionFromGuest
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to prepare Room database for user", e)
+            false
+        }
+    }
+
+    suspend fun loadGuestDataSnapshot(): GuestDataSnapshot = withContext(Dispatchers.IO) {
+        val attempts = db.vignetteAttemptDao().getAllOnce()
+        val notesToSync = db.notebookNoteDao().getAllOnce().filter { it.isBookmarked || it.isUserIngested }
+        val customVignettes = db.vignetteDao().getAllOnce().filter { it.isAiGenerated }
+        val ankiCardsToSync = db.ankiCardDao().getAllOnce().filter { it.isMastered || it.isAiGenerated }
+        val tutorMsgs = db.tutorMessageDao().getAllOnce()
+        val guestTrack = getSavedGuestExamTrackOrNull()
+        GuestDataSnapshot(
+            attempts = attempts,
+            notesToSync = notesToSync,
+            customVignettes = customVignettes,
+            ankiCardsToSync = ankiCardsToSync,
+            tutorMessages = tutorMsgs,
+            selectedExamTrack = guestTrack
+        )
+    }
+
+    fun markUserSynced(uid: String) {
+        context.getSharedPreferences(PREFS_SYNC_META, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_LAST_UID, uid)
+            .remove(KEY_GUEST_EXAM_TRACK)
+            .apply()
+    }
+
+    fun saveGuestExamTrack(track: ExamTrack) {
+        context.getSharedPreferences(PREFS_SYNC_META, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_GUEST_EXAM_TRACK, track.name)
+            .apply()
+    }
+
+    fun getSavedGuestExamTrackOrNull(): ExamTrack? {
+        val raw = context.getSharedPreferences(PREFS_SYNC_META, Context.MODE_PRIVATE)
+            .getString(KEY_GUEST_EXAM_TRACK, null)
+            ?: return null
+        return ExamTrack.entries.firstOrNull { it.name == raw }
+    }
+
+    private suspend fun clearUserScopedTables() {
+        db.vignetteAttemptDao().clearAll()
+        db.tutorMessageDao().clearAll()
+        db.notebookNoteDao().resetAllBookmarks()
+        db.notebookNoteDao().deleteUserIngested()
+        db.vignetteDao().deleteAiGenerated()
+        db.ankiCardDao().resetAllMastered()
+        db.ankiCardDao().deleteAiGenerated()
     }
 
     suspend fun ensureSeeded() = withContext(Dispatchers.IO) {

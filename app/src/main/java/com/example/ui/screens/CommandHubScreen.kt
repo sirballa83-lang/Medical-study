@@ -23,12 +23,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -103,6 +105,7 @@ fun CommandHubScreen(
     userDisplayName: String,
     userEmail: String,
     cloudSyncState: CloudSyncState,
+    onSignIn: () -> Unit,
     onSignOut: () -> Unit,
     onSelectExamTrack: (ExamTrack) -> Unit,
     onOpenSubjectQBank: (SubjectTrack) -> Unit,
@@ -315,12 +318,13 @@ fun CommandHubScreen(
                 }
             }
 
-            // Account & Firestore Cloud Sync Status
+            // Account & Firestore Cloud Sync Status (or Guest Mode banner)
             item {
                 AccountCloudSyncCard(
                     userDisplayName = userDisplayName,
                     userEmail = userEmail,
                     cloudSyncState = cloudSyncState,
+                    onSignIn = onSignIn,
                     onSignOut = onSignOut
                 )
             }
@@ -632,17 +636,65 @@ private fun AccountCloudSyncCard(
     userDisplayName: String,
     userEmail: String,
     cloudSyncState: CloudSyncState,
+    onSignIn: () -> Unit,
     onSignOut: () -> Unit
 ) {
+    if (cloudSyncState is CloudSyncState.Guest) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("guest_mode_banner")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.CloudOff,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = "Guest mode. Sign in to sync across devices.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = onSignIn,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("guest_sign_in_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Login,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Sign in")
+                }
+            }
+        }
+        return
+    }
+
     val statusText = when (cloudSyncState) {
         is CloudSyncState.Syncing -> "Syncing Firestore records..."
         is CloudSyncState.Synced -> "Firestore cloud sync active"
         is CloudSyncState.Error -> cloudSyncState.message
+        is CloudSyncState.Guest -> ""
     }
     val statusIcon = when (cloudSyncState) {
         is CloudSyncState.Syncing -> Icons.Default.CloudSync
         is CloudSyncState.Synced -> Icons.Default.CloudDone
         is CloudSyncState.Error -> Icons.Default.ErrorOutline
+        is CloudSyncState.Guest -> Icons.Default.CloudOff
     }
     val cardColors = if (cloudSyncState is CloudSyncState.Error) {
         CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)

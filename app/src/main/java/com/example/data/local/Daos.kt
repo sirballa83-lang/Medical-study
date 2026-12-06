@@ -11,6 +11,9 @@ interface NotebookNoteDao {
     @Query("SELECT * FROM notebook_notes ORDER BY isBookmarked DESC, createdAt DESC")
     fun observeAllNotes(): Flow<List<NotebookNoteEntity>>
 
+    @Query("SELECT * FROM notebook_notes")
+    suspend fun getAllOnce(): List<NotebookNoteEntity>
+
     @Query("SELECT * FROM notebook_notes WHERE notebookId = :notebookId ORDER BY createdAt DESC")
     fun observeNotesByNotebook(notebookId: String): Flow<List<NotebookNoteEntity>>
 
@@ -41,6 +44,9 @@ interface VignetteDao {
     @Query("SELECT * FROM vignettes ORDER BY createdAt DESC")
     fun observeAllVignettes(): Flow<List<VignetteEntity>>
 
+    @Query("SELECT * FROM vignettes")
+    suspend fun getAllOnce(): List<VignetteEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(vignettes: List<VignetteEntity>)
 
@@ -62,6 +68,9 @@ interface VignetteAttemptDao {
     @Query("SELECT * FROM vignette_attempts")
     fun observeAllAttempts(): Flow<List<VignetteAttemptEntity>>
 
+    @Query("SELECT * FROM vignette_attempts")
+    suspend fun getAllOnce(): List<VignetteAttemptEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAttempt(attempt: VignetteAttemptEntity)
 
@@ -76,6 +85,9 @@ interface VignetteAttemptDao {
 interface AnkiCardDao {
     @Query("SELECT * FROM anki_cards ORDER BY isMastered ASC, createdAt DESC")
     fun observeAllCards(): Flow<List<AnkiCardEntity>>
+
+    @Query("SELECT * FROM anki_cards")
+    suspend fun getAllOnce(): List<AnkiCardEntity>
 
     @Query("SELECT * FROM anki_cards WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): AnkiCardEntity?
@@ -106,6 +118,9 @@ interface AnkiCardDao {
 interface TutorMessageDao {
     @Query("SELECT * FROM tutor_messages ORDER BY id ASC")
     fun observeMessages(): Flow<List<TutorMessageEntity>>
+
+    @Query("SELECT * FROM tutor_messages ORDER BY id ASC")
+    suspend fun getAllOnce(): List<TutorMessageEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(message: TutorMessageEntity)

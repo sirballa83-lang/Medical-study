@@ -32,6 +32,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -181,17 +182,23 @@ fun signOutWithCleanup(
 @Composable
 fun AuthScreen(
     onAuthSuccess: () -> Unit,
+    onContinueAsGuest: () -> Unit,
+    allowAutoSignIn: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
-    var isAutoSigningIn by remember { mutableStateOf(true) }
+    var isAutoSigningIn by remember { mutableStateOf(allowAutoSignIn) }
     var isButtonLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(allowAutoSignIn) {
+        if (!allowAutoSignIn) {
+            isAutoSigningIn = false
+            return@LaunchedEffect
+        }
         attemptAutoSignIn(
             context = context,
             credentialManager = credentialManager,
@@ -344,6 +351,18 @@ fun AuthScreen(
                     } else {
                         Text("Sign in with Google")
                     }
+                }
+
+                OutlinedButton(
+                    onClick = onContinueAsGuest,
+                    enabled = !isButtonLoading,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .minimumInteractiveComponentSize()
+                        .testTag("continue_without_sign_in_button")
+                ) {
+                    Text("Continue without signing in")
                 }
             }
         }

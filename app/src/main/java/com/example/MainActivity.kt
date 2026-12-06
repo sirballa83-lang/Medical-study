@@ -26,8 +26,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -105,17 +108,81 @@ fun MedMasteryRoot() {
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
     val user = currentUser
 
-    if (user == null) {
-        AuthScreen(onAuthSuccess = {})
-    } else {
-        key(user.uid) {
-            MedMasteryAuthenticatedApp(user = user)
+    var isGuestMode by rememberSaveable { mutableStateOf(false) }
+    var allowAutoSignIn by rememberSaveable { mutableStateOf(true) }
+
+    when {
+        user != null -> {
+            key(user.uid) {
+                MedMasteryAuthenticatedApp(
+                    user = user,
+                    onSignedOut = {
+                        isGuestMode = false
+                        allowAutoSignIn = false
+                    }
+                )
+            }
+        }
+        isGuestMode -> {
+            key("guest") {
+                MedMasteryGuestApp(
+                    onRequestSignIn = {
+                        allowAutoSignIn = false
+                        isGuestMode = false
+                    }
+                )
+            }
+        }
+        else -> {
+            AuthScreen(
+                onAuthSuccess = {
+                    isGuestMode = false
+                },
+                onContinueAsGuest = {
+                    allowAutoSignIn = false
+                    isGuestMode = true
+                },
+                allowAutoSignIn = allowAutoSignIn
+            )
         }
     }
 }
 
 @Composable
-fun MedMasteryAuthenticatedApp(user: FirebaseUser) {
+fun MedMasteryGuestApp(onRequestSignIn: () -> Unit) {
+    val viewModel: MedMasteryViewModel = viewModel(
+        key = "guest",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                val localRepo = MedRepository(MedMasteryDatabase.getInstance(app), app.applicationContext)
+                MedMasteryViewModel(
+                    repository = localRepo,
+                    firestoreRepository = null,
+                    currentUserId = null,
+                    currentUserDisplayName = "Guest",
+                    currentUserEmail = ""
+                )
+            }
+        }
+    )
+
+    MedMasteryAppShell(
+        viewModel = viewModel,
+        displayName = "Guest",
+        email = "",
+        onSignIn = onRequestSignIn,
+        onSignOut = {}
+    )
+}
+
+@Composable
+fun MedMasteryAuthenticatedApp(
+    user: FirebaseUser,
+    onSignedOut: () -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
@@ -146,6 +213,29 @@ fun MedMasteryAuthenticatedApp(user: FirebaseUser) {
         }
     )
 
+    MedMasteryAppShell(
+        viewModel = viewModel,
+        displayName = displayName,
+        email = email,
+        onSignIn = {},
+        onSignOut = {
+            signOutWithCleanup(
+                credentialManager = credentialManager,
+                scope = scope,
+                onSignOutComplete = onSignedOut
+            )
+        }
+    )
+}
+
+@Composable
+private fun MedMasteryAppShell(
+    viewModel: MedMasteryViewModel,
+    displayName: String,
+    email: String,
+    onSignIn: () -> Unit,
+    onSignOut: () -> Unit
+) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: AppDestination.Command.route
@@ -237,9 +327,8 @@ fun MedMasteryAuthenticatedApp(user: FirebaseUser) {
                             userDisplayName = displayName,
                             userEmail = email,
                             cloudSyncState = cloudSyncState,
-                            onSignOut = {
-                                signOutWithCleanup(credentialManager = credentialManager, scope = scope)
-                            },
+                            onSignIn = onSignIn,
+                            onSignOut = onSignOut,
                             onSelectExamTrack = viewModel::selectExamTrack,
                             onOpenSubjectQBank = { subject ->
                                 viewModel.selectSubjectFilter(subject)
