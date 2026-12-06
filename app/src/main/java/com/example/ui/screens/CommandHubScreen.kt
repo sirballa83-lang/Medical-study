@@ -58,11 +58,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,6 +71,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -91,9 +92,8 @@ import com.example.data.model.ExamTrack
 import com.example.data.model.SubjectTrack
 import com.example.ui.CloudSyncState
 import com.example.ui.theme.SlateNavy
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import com.google.firebase.FirebaseApp
+import java.util.UUID
 
 @Composable
 fun CommandHubScreen(
@@ -785,13 +785,15 @@ private fun AccountCloudSyncCard(
     }
 }
 
+private const val APP_CHECK_DEBUG_STORE_PREFIX = "com.google.firebase.appcheck.debug.store."
+private const val APP_CHECK_DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_SECRET"
+
 @Composable
 private fun AppCheckDebugTokenCard() {
+    val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
-    val scope = rememberCoroutineScope()
     var debugToken by remember { mutableStateOf("") }
     var statusMessage by remember { mutableStateOf<String?>(null) }
-    var isReading by remember { mutableStateOf(false) }
 
     Card(
         colors = CardDefaults.cardColors(
@@ -821,7 +823,7 @@ private fun AppCheckDebugTokenCard() {
                         color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                     Text(
-                        text = "DEBUG BUILD ONLY · Reads this app's App Check debug secret from logcat",
+                        text = "DEBUG BUILD ONLY · Reads or generates this app's App Check debug secret",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
                     )
@@ -836,7 +838,7 @@ private fun AppCheckDebugTokenCard() {
                     singleLine = false,
                     maxLines = 3,
                     label = { Text("Debug secret") },
-                    placeholder = { Text("Tap \"Read debug token\" to load from logcat") },
+                    placeholder = { Text("Tap \"Get debug token\" to load or generate") },
                     textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -844,11 +846,17 @@ private fun AppCheckDebugTokenCard() {
                 )
             }
 
+            Text(
+                text = "Register this token in Firebase App Check → Apps → Manage debug tokens, then fully close and reopen the app.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+
             if (!statusMessage.isNullOrBlank()) {
                 Text(
                     text = statusMessage.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
                 )
             }
 
@@ -858,27 +866,32 @@ private fun AppCheckDebugTokenCard() {
             ) {
                 Button(
                     onClick = {
-                        if (isReading) return@Button
-                        isReading = true
-                        statusMessage = null
-                        scope.launch {
-                            val token = withContext(Dispatchers.IO) {
-                                readAppCheckDebugTokenFromLogcat()
+                        try {
+                            if (FirebaseApp.getApps(context).isEmpty()) {
+                                FirebaseApp.initializeApp(context)
                             }
-                            if (!token.isNullOrBlank()) {
-                                debugToken = token
-                                statusMessage = "Debug secret extracted from logcat."
+                            val prefsName = APP_CHECK_DEBUG_STORE_PREFIX + FirebaseApp.getInstance().persistenceKey
+                            val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+                            val existing = prefs.getString(APP_CHECK_DEBUG_SECRET_KEY, null)
+                            val token = if (!existing.isNullOrBlank()) {
+                                existing
                             } else {
-                                statusMessage = "No debug secret found in logcat yet. Open Tutor once or restart the app, then tap Read debug token."
+                                UUID.randomUUID().toString().also { generated ->
+                                    prefs.edit()
+                                        .putString(APP_CHECK_DEBUG_SECRET_KEY, generated)
+                                        .commit()
+                                }
                             }
-                            isReading = false
+                            debugToken = token
+                            statusMessage = null
+                        } catch (e: Exception) {
+                            statusMessage = "Unable to access debug token: ${e.message ?: "unknown error"}"
                         }
                     },
-                    enabled = !isReading,
                     modifier = Modifier
                         .weight(1f)
                         .minimumInteractiveComponentSize()
-                        .testTag("read_debug_token_button")
+                        .testTag("get_debug_token_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Refresh,
@@ -886,7 +899,7 @@ private fun AppCheckDebugTokenCard() {
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (isReading) "Reading..." else "Read debug token")
+                    Text("Get debug token")
                 }
 
                 OutlinedButton(
@@ -911,54 +924,5 @@ private fun AppCheckDebugTokenCard() {
                 }
             }
         }
-    }
-}
-
-private val DEBUG_SECRET_UUID_REGEX = Regex(
-    "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
-)
-private val DEBUG_SECRET_KV_REGEX = Regex(
-    """debug\s+secret[^:=]*[:=]\s*([A-Za-z0-9._-]{6,})""",
-    RegexOption.IGNORE_CASE
-)
-
-internal fun parseAppCheckDebugSecret(lines: List<String>): String? {
-    fun extractSecret(line: String): String? {
-        DEBUG_SECRET_UUID_REGEX.find(line)?.let { return it.value }
-        DEBUG_SECRET_KV_REGEX.find(line)?.groupValues?.getOrNull(1)?.let { return it }
-        return null
-    }
-
-    // Primary filter: tag AppCheckInit + "debug secret"
-    for (line in lines.asReversed()) {
-        if (line.contains("AppCheckInit") && line.contains("debug secret", ignoreCase = true)) {
-            extractSecret(line)?.let { return it }
-        }
-    }
-
-    // Fallback within the same app's PID logcat for Firebase DebugAppCheckProvider's own "debug secret" log line
-    for (line in lines.asReversed()) {
-        if (line.contains("debug secret", ignoreCase = true)) {
-            extractSecret(line)?.let { return it }
-        }
-    }
-
-    return null
-}
-
-private fun readAppCheckDebugTokenFromLogcat(): String? {
-    val pid = android.os.Process.myPid()
-    var process: Process? = null
-    return try {
-        process = ProcessBuilder("logcat", "-d", "--pid=$pid")
-            .redirectErrorStream(true)
-            .start()
-        val lines = process.inputStream.bufferedReader().use { it.readLines() }
-        process.waitFor()
-        parseAppCheckDebugSecret(lines)
-    } catch (_: Exception) {
-        null
-    } finally {
-        process?.destroy()
     }
 }
