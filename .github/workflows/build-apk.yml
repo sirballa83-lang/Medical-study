@@ -1,0 +1,111 @@
+# Builds the Med Mastery Pro APK with Gradle.
+# Place this file at: .github/workflows/build-apk.yml (repository root)
+#
+# Debug APK: built on every push to main/master, every pull request, and on manual run.
+# Release APK: built only if the optional secrets below are set in GitHub
+#   (Settings > Secrets and variables > Actions):
+#     KEYSTORE_BASE64  - your upload keystore file, base64-encoded
+#     STORE_PASSWORD   - keystore password
+#     KEY_PASSWORD     - key password (key alias must be "upload")
+
+name: Build APK
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle (with caching)
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v4
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      # app/build.gradle.kts signs the debug build with ./debug.keystore, which is
+      # git-ignored. Keep the same keystore across runs (cache) so its fingerprint
+      # (SHA-1) stays the same. Google Sign-In breaks if the fingerprint changes.
+      - name: Restore debug keystore cache
+        uses: actions/cache@v4
+        with:
+          path: debug.keystore
+          key: debug-keystore-v1
+
+      - name: Create debug keystore (only if not cached)
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android -keypass android \
+              -alias androiddebugkey \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      # Prints the fingerprints of the key this build is signed with. Copy the
+      # SHA-1 line into Firebase (Project settings > Your apps > Android app >
+      # Add fingerprint) so Google Sign-In works in the debug APK.
+      - name: Print debug keystore fingerprints
+        run: |
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1|SHA256"
+
+      - name: Build debug APK
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: med-mastery-pro-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      # ---- Optional release build (runs only when the signing secrets exist) ----
+
+      - name: Restore upload keystore from secret
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > my-upload-key.jks
+            echo "HAS_RELEASE_KEY=true" >> "$GITHUB_ENV"
+          else
+            echo "No KEYSTORE_BASE64 secret set; skipping release build."
+          fi
+
+      - name: Build release APK
+        if: env.HAS_RELEASE_KEY == 'true'
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --stacktrace
+
+      - name: Upload release APK
+        if: env.HAS_RELEASE_KEY == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: med-mastery-pro-release-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 30
