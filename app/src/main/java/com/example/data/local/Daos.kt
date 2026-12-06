@@ -35,6 +35,9 @@ interface VignetteDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(vignettes: List<VignetteEntity>)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertMissingVignettes(vignettes: List<VignetteEntity>)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(vignette: VignetteEntity)
 

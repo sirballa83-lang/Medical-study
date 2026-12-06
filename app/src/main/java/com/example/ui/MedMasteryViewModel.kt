@@ -37,7 +37,7 @@ sealed interface AiTaskState {
 class MedMasteryViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository: MedRepository by lazy {
-        MedRepository(MedMasteryDatabase.getInstance(application))
+        MedRepository(MedMasteryDatabase.getInstance(application), application.applicationContext)
     }
 
     private val aiService by lazy { MedAiService() }

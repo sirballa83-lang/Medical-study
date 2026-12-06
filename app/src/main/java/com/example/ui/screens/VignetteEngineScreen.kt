@@ -22,10 +22,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -33,6 +35,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -42,7 +45,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -57,6 +62,14 @@ import com.example.data.model.ExamTrack
 import com.example.data.model.SubjectTrack
 import com.example.ui.AiTaskState
 
+private enum class SourceFilter(val label: String, val tagKey: String) {
+    ALL("All Sources", "all"),
+    STEP_3("Step 3 Core", "step3"),
+    ERMP_2021("ERMP 2021", "ermp2021"),
+    ERMP_2020("ERMP 2020", "ermp2020"),
+    ERMP_2019("ERMP 2019", "ermp2019")
+}
+
 @Composable
 fun VignetteEngineScreen(
     vignettes: List<VignetteEntity>,
@@ -70,15 +83,43 @@ fun VignetteEngineScreen(
     onClearGeneratorBanner: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val filteredVignettes = remember(vignettes, selectedSubject) {
-        if (selectedSubject == null) vignettes
-        else vignettes.filter { it.subjectTrackId == selectedSubject.id }
-    }
-    val attemptsMap = remember(attempts) { attempts.associateBy { it.vignetteId } }
-
     var showGenerator by remember { mutableStateOf(false) }
     var topicInput by remember { mutableStateOf("") }
     var useHighThinking by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var sourceFilter by remember { mutableStateOf(SourceFilter.ALL) }
+    var visibleLimit by remember { mutableIntStateOf(30) }
+
+    LaunchedEffect(selectedSubject, searchQuery, sourceFilter) {
+        visibleLimit = 30
+    }
+
+    val subjectCounts = remember(vignettes) {
+        vignettes.groupingBy { it.subjectTrackId }.eachCount()
+    }
+
+    val filteredVignettes = remember(vignettes, selectedSubject, searchQuery, sourceFilter) {
+        val query = searchQuery.trim().lowercase()
+        vignettes.filter { v ->
+            val matchesSubject = selectedSubject == null || v.subjectTrackId == selectedSubject.id
+            val matchesSource = when (sourceFilter) {
+                SourceFilter.ALL -> true
+                SourceFilter.STEP_3 -> !v.id.startsWith("ermp_")
+                SourceFilter.ERMP_2021 -> v.id.startsWith("ermp_2021_")
+                SourceFilter.ERMP_2020 -> v.id.startsWith("ermp_2020_")
+                SourceFilter.ERMP_2019 -> v.id.startsWith("ermp_2019_")
+            }
+            val matchesQuery = query.isEmpty() ||
+                v.title.lowercase().contains(query) ||
+                v.clinicalVignette.lowercase().contains(query) ||
+                v.id.lowercase().contains(query)
+            matchesSubject && matchesSource && matchesQuery
+        }
+    }
+    val visibleVignettes = remember(filteredVignettes, visibleLimit) {
+        filteredVignettes.take(visibleLimit)
+    }
+    val attemptsMap = remember(attempts) { attempts.associateBy { it.vignetteId } }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -213,7 +254,48 @@ fun VignetteEngineScreen(
                 }
             }
 
-            // 10 Subject Track Filter Chips
+            // Search + Exam Source Chips
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Search topic, drug, ERMP year, or symptom...") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Clear search")
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("qbank_search_input")
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SourceFilter.entries.forEach { src ->
+                            FilterChip(
+                                selected = sourceFilter == src,
+                                onClick = { sourceFilter = src },
+                                label = { Text(src.label) },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("qbank_source_${src.tagKey}")
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 10 Subject Track Filter Chips with Counts
             item {
                 Row(
                     modifier = Modifier
@@ -230,10 +312,11 @@ fun VignetteEngineScreen(
                             .testTag("qbank_filter_all")
                     )
                     SubjectTrack.entries.forEach { subject ->
+                        val trackTotal = subjectCounts[subject.id] ?: 0
                         FilterChip(
                             selected = selectedSubject == subject,
                             onClick = { onSelectSubject(subject) },
-                            label = { Text(subject.shortName) },
+                            label = { Text("${subject.shortName} ($trackTotal)") },
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .testTag("qbank_filter_${subject.id}")
@@ -242,12 +325,81 @@ fun VignetteEngineScreen(
                 }
             }
 
-            items(filteredVignettes, key = { it.id }) { vignette ->
-                OnCourseVignetteCard(
-                    vignette = vignette,
-                    attempt = attemptsMap[vignette.id],
-                    onSelectOption = { opt -> onSelectOption(vignette, opt) }
-                )
+            // Active filter count bar
+            item {
+                val solvedCount = remember(filteredVignettes, attemptsMap) {
+                    filteredVignettes.count { attemptsMap.containsKey(it.id) }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Showing ${visibleVignettes.size} of ${filteredVignettes.size} cases · $solvedCount attempted",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (selectedSubject != null || sourceFilter != SourceFilter.ALL || searchQuery.isNotBlank()) {
+                        TextButton(
+                            onClick = {
+                                onSelectSubject(null)
+                                sourceFilter = SourceFilter.ALL
+                                searchQuery = ""
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text("Reset")
+                        }
+                    }
+                }
+            }
+
+            if (visibleVignettes.isEmpty()) {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("No vignettes match current filters", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Try clearing your search or switching exam source chips.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            } else {
+                items(visibleVignettes, key = { it.id }) { vignette ->
+                    OnCourseVignetteCard(
+                        vignette = vignette,
+                        attempt = attemptsMap[vignette.id],
+                        onSelectOption = { opt -> onSelectOption(vignette, opt) }
+                    )
+                }
+
+                if (visibleVignettes.size < filteredVignettes.size) {
+                    item {
+                        val remaining = filteredVignettes.size - visibleVignettes.size
+                        OutlinedButton(
+                            onClick = { visibleLimit += 30 },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("qbank_load_more")
+                        ) {
+                            Text("Load ${minOf(30, remaining)} More ($remaining remaining)")
+                        }
+                    }
+                }
             }
         }
     }
@@ -270,7 +422,7 @@ private fun OnCourseVignetteCard(
             "C" to vignette.optionC,
             "D" to vignette.optionD,
             "E" to vignette.optionE
-        )
+        ).filter { it.second.isNotBlank() }
     }
 
     Card(
@@ -439,7 +591,7 @@ private fun OnCourseVignetteCard(
                     // PHASE 3: AUDIT (Distractor Analysis for EVERY option)
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "Phase 3 · Audit (Confusion Clarification — All 5 Options)",
+                            text = "Phase 3 · Audit (Confusion Clarification — All ${options.size} Options)",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.primary
                         )
