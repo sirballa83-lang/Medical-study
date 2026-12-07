@@ -574,4 +574,90 @@ class MedAiService {
             )
         )
     }
+
+    suspend fun summarizeLibraryPages(
+        pagesText: String,
+        startPage: Int,
+        endPage: Int,
+        lengthOutputHint: String,
+        instructionPrompt: String
+    ): String {
+        val prompt = buildString {
+            append(instructionPrompt)
+            append("\nOutput length: ")
+            append(lengthOutputHint)
+            append("\nPages included: ")
+            append(startPage)
+            append(" to ")
+            append(endPage)
+            append("\n\nSOURCE TEXT:\n")
+            append(pagesText)
+        }
+
+        return runWithFallback(
+            primary = standardTutorModel,
+            fallback = fallbackTutorModel,
+            primaryTimeoutMs = PRIMARY_TIMEOUT_MS
+        ) { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    buffer.append(delta)
+                }
+            }
+            val result = buffer.toString().trim()
+            if (result.isBlank()) {
+                throw IllegalStateException("Gemini returned an empty summary.")
+            }
+            result
+        }
+    }
+
+    suspend fun askAboutLibraryPages(
+        pagesText: String,
+        startPage: Int,
+        endPage: Int,
+        question: String,
+        conversationHistory: List<Pair<String, String>>,
+        instructionPrompt: String
+    ): String {
+        val prompt = buildString {
+            append(instructionPrompt)
+            append("\nPages supplied: ")
+            append(startPage)
+            append(" to ")
+            append(endPage)
+            if (conversationHistory.isNotEmpty()) {
+                append("\n\nPRIOR CONVERSATION IN THIS SHEET (most recent last):")
+                conversationHistory.forEachIndexed { idx, (prevQ, prevA) ->
+                    append("\nTurn ").append(idx + 1).append(" Question: ").append(prevQ)
+                    append("\nTurn ").append(idx + 1).append(" Answer: ").append(prevA)
+                }
+            }
+            append("\n\nSUPPLIED PAGES TEXT:\n")
+            append(pagesText)
+            append("\n\nUSER QUESTION:\n")
+            append(question)
+        }
+
+        return runWithFallback(
+            primary = standardTutorModel,
+            fallback = fallbackTutorModel,
+            primaryTimeoutMs = PRIMARY_TIMEOUT_MS
+        ) { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    buffer.append(delta)
+                }
+            }
+            val result = buffer.toString().trim()
+            if (result.isBlank()) {
+                throw IllegalStateException("Gemini returned an empty answer.")
+            }
+            result
+        }
+    }
 }

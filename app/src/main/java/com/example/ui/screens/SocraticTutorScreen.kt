@@ -51,17 +51,21 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.local.AiVerificationKeys
 import com.example.data.local.TutorMessageEntity
 import com.example.data.model.ExamTrack
 import com.example.data.model.SubjectTrack
 import com.example.ui.AiTaskState
+import com.example.ui.components.AiContentVerificationBar
 
 @Composable
 fun SocraticTutorScreen(
     messages: List<TutorMessageEntity>,
+    verifiedKeys: Set<String>,
     tutorState: AiTaskState,
     selectedExamTrack: ExamTrack,
     onSendPrompt: (prompt: String, subject: SubjectTrack, useSearchGrounding: Boolean, useHighThinking: Boolean) -> Unit,
+    onToggleVerified: (key: String, verified: Boolean) -> Unit,
     onClearChat: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -272,6 +276,14 @@ fun SocraticTutorScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = if (isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                                 )
+                                if (!isUser) {
+                                    val verifyKey = AiVerificationKeys.tutorReply(msg.modeLabel, msg.content)
+                                    AiContentVerificationBar(
+                                        isVerified = verifyKey in verifiedKeys,
+                                        onToggleVerified = { checked -> onToggleVerified(verifyKey, checked) },
+                                        switchTestTag = "verify_tutor_${msg.id}"
+                                    )
+                                }
                                 if (!isUser && msg.groundingSources.isNotBlank()) {
                                     Surface(
                                         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -342,6 +354,12 @@ fun SocraticTutorScreen(
                                         text = "${tutorState.label} · streaming",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = "AI-generated: verify before relying.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Spacer(Modifier.height(4.dp))
                                     Text(

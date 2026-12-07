@@ -28,6 +28,9 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.BookmarkAdded
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
@@ -36,12 +39,14 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.RuleFolder
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.Button
@@ -58,11 +63,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,6 +76,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -88,19 +94,24 @@ import com.example.data.local.SeedNotebookData
 import com.example.data.local.VignetteAttemptEntity
 import com.example.data.local.VignetteEntity
 import com.example.data.model.ExamTrack
+import com.example.data.model.ResourceHubCatalog
+import com.example.data.model.StudyPlannerState
 import com.example.data.model.SubjectTrack
+import com.example.data.model.formatLibrarySize
 import com.example.ui.CloudSyncState
 import com.example.ui.theme.SlateNavy
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import com.google.firebase.FirebaseApp
+import java.util.UUID
 
 @Composable
 fun CommandHubScreen(
     selectedExamTrack: ExamTrack,
+    plannerState: StudyPlannerState,
+    readResourceCount: Int,
     notes: List<NotebookNoteEntity>,
     vignettes: List<VignetteEntity>,
     attempts: List<VignetteAttemptEntity>,
+    wrongAnswerCount: Int,
     ankiCards: List<AnkiCardEntity>,
     userDisplayName: String,
     userEmail: String,
@@ -112,6 +123,13 @@ fun CommandHubScreen(
     onNavigateNotebooks: () -> Unit,
     onNavigateTutor: () -> Unit,
     onNavigateAnki: () -> Unit,
+    onNavigatePlanner: () -> Unit,
+    onNavigateResources: () -> Unit,
+    onNavigateWrongAnswers: () -> Unit,
+    onNavigateProgress: () -> Unit,
+    libraryDocumentCount: Int,
+    libraryTotalBytes: Long,
+    onNavigateLibrary: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val uriHandler = LocalUriHandler.current
@@ -266,6 +284,74 @@ fun CommandHubScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
+            }
+
+            // Planner & Resource Hub Quick Access Row
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    StatQuickCard(
+                        title = "Study Planner",
+                        value = plannerState.examTarget.label,
+                        subtitle = if (plannerState.reminderEnabled) "Reminder active" else "Weekly goals & dates",
+                        icon = Icons.Default.CalendarMonth,
+                        onClick = onNavigatePlanner,
+                        testTag = "dash_planner_card",
+                        modifier = Modifier.weight(1f)
+                    )
+                    StatQuickCard(
+                        title = "Resource Hub",
+                        value = "$readResourceCount/${ResourceHubCatalog.items.size}",
+                        subtitle = "Guidelines, links & NotebookLM",
+                        icon = Icons.Default.BookmarkAdded,
+                        onClick = onNavigateResources,
+                        testTag = "dash_resources_card",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            // Wrong Answers & Progress Analytics Row
+            item {
+                val accPct = if (attempts.isNotEmpty()) (correctCount * 100) / attempts.size else 0
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    StatQuickCard(
+                        title = "Wrong answers",
+                        value = "$wrongAnswerCount",
+                        subtitle = "Error tags, re-do & Anki TSV",
+                        icon = Icons.Default.RuleFolder,
+                        onClick = onNavigateWrongAnswers,
+                        testTag = "dash_wrong_answers_card",
+                        modifier = Modifier.weight(1f)
+                    )
+                    StatQuickCard(
+                        title = "Progress",
+                        value = if (attempts.isNotEmpty()) "$accPct%" else "—",
+                        subtitle = "10-subject accuracy & charts",
+                        icon = Icons.Default.BarChart,
+                        onClick = onNavigateProgress,
+                        testTag = "dash_progress_card",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            // Phase 3A: My Library Entry Card (On-device PDF / TXT / MD)
+            item {
+                StatQuickCard(
+                    title = "Library",
+                    value = "$libraryDocumentCount ${if (libraryDocumentCount == 1) "file" else "files"}",
+                    subtitle = "On-device PDF/TXT/MD · ${formatLibrarySize(libraryTotalBytes)}",
+                    icon = Icons.Default.FolderOpen,
+                    onClick = onNavigateLibrary,
+                    testTag = "dash_library_card",
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             // Socratic AI Mentor Shortcut
@@ -785,13 +871,15 @@ private fun AccountCloudSyncCard(
     }
 }
 
+private const val APP_CHECK_DEBUG_STORE_PREFIX = "com.google.firebase.appcheck.debug.store."
+private const val APP_CHECK_DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_SECRET"
+
 @Composable
 private fun AppCheckDebugTokenCard() {
+    val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
-    val scope = rememberCoroutineScope()
     var debugToken by remember { mutableStateOf("") }
     var statusMessage by remember { mutableStateOf<String?>(null) }
-    var isReading by remember { mutableStateOf(false) }
 
     Card(
         colors = CardDefaults.cardColors(
@@ -821,7 +909,7 @@ private fun AppCheckDebugTokenCard() {
                         color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                     Text(
-                        text = "DEBUG BUILD ONLY · Reads this app's App Check debug secret from logcat",
+                        text = "DEBUG BUILD ONLY · Reads or generates this app's App Check debug secret",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
                     )
@@ -836,7 +924,7 @@ private fun AppCheckDebugTokenCard() {
                     singleLine = false,
                     maxLines = 3,
                     label = { Text("Debug secret") },
-                    placeholder = { Text("Tap \"Read debug token\" to load from logcat") },
+                    placeholder = { Text("Tap \"Get debug token\" to load or generate") },
                     textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -844,11 +932,17 @@ private fun AppCheckDebugTokenCard() {
                 )
             }
 
+            Text(
+                text = "Register this token in Firebase App Check → Apps → Manage debug tokens, then fully close and reopen the app.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+
             if (!statusMessage.isNullOrBlank()) {
                 Text(
                     text = statusMessage.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
                 )
             }
 
@@ -858,27 +952,32 @@ private fun AppCheckDebugTokenCard() {
             ) {
                 Button(
                     onClick = {
-                        if (isReading) return@Button
-                        isReading = true
-                        statusMessage = null
-                        scope.launch {
-                            val token = withContext(Dispatchers.IO) {
-                                readAppCheckDebugTokenFromLogcat()
+                        try {
+                            if (FirebaseApp.getApps(context).isEmpty()) {
+                                FirebaseApp.initializeApp(context)
                             }
-                            if (!token.isNullOrBlank()) {
-                                debugToken = token
-                                statusMessage = "Debug secret extracted from logcat."
+                            val prefsName = APP_CHECK_DEBUG_STORE_PREFIX + FirebaseApp.getInstance().persistenceKey
+                            val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+                            val existing = prefs.getString(APP_CHECK_DEBUG_SECRET_KEY, null)
+                            val token = if (!existing.isNullOrBlank()) {
+                                existing
                             } else {
-                                statusMessage = "No debug secret found in logcat yet. Open Tutor once or restart the app, then tap Read debug token."
+                                UUID.randomUUID().toString().also { generated ->
+                                    prefs.edit()
+                                        .putString(APP_CHECK_DEBUG_SECRET_KEY, generated)
+                                        .commit()
+                                }
                             }
-                            isReading = false
+                            debugToken = token
+                            statusMessage = null
+                        } catch (e: Exception) {
+                            statusMessage = "Unable to access debug token: ${e.message ?: "unknown error"}"
                         }
                     },
-                    enabled = !isReading,
                     modifier = Modifier
                         .weight(1f)
                         .minimumInteractiveComponentSize()
-                        .testTag("read_debug_token_button")
+                        .testTag("get_debug_token_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Refresh,
@@ -886,7 +985,7 @@ private fun AppCheckDebugTokenCard() {
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (isReading) "Reading..." else "Read debug token")
+                    Text("Get debug token")
                 }
 
                 OutlinedButton(
@@ -911,54 +1010,5 @@ private fun AppCheckDebugTokenCard() {
                 }
             }
         }
-    }
-}
-
-private val DEBUG_SECRET_UUID_REGEX = Regex(
-    "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
-)
-private val DEBUG_SECRET_KV_REGEX = Regex(
-    """debug\s+secret[^:=]*[:=]\s*([A-Za-z0-9._-]{6,})""",
-    RegexOption.IGNORE_CASE
-)
-
-internal fun parseAppCheckDebugSecret(lines: List<String>): String? {
-    fun extractSecret(line: String): String? {
-        DEBUG_SECRET_UUID_REGEX.find(line)?.let { return it.value }
-        DEBUG_SECRET_KV_REGEX.find(line)?.groupValues?.getOrNull(1)?.let { return it }
-        return null
-    }
-
-    // Primary filter: tag AppCheckInit + "debug secret"
-    for (line in lines.asReversed()) {
-        if (line.contains("AppCheckInit") && line.contains("debug secret", ignoreCase = true)) {
-            extractSecret(line)?.let { return it }
-        }
-    }
-
-    // Fallback within the same app's PID logcat for Firebase DebugAppCheckProvider's own "debug secret" log line
-    for (line in lines.asReversed()) {
-        if (line.contains("debug secret", ignoreCase = true)) {
-            extractSecret(line)?.let { return it }
-        }
-    }
-
-    return null
-}
-
-private fun readAppCheckDebugTokenFromLogcat(): String? {
-    val pid = android.os.Process.myPid()
-    var process: Process? = null
-    return try {
-        process = ProcessBuilder("logcat", "-d", "--pid=$pid")
-            .redirectErrorStream(true)
-            .start()
-        val lines = process.inputStream.bufferedReader().use { it.readLines() }
-        process.waitFor()
-        parseAppCheckDebugSecret(lines)
-    } catch (_: Exception) {
-        null
-    } finally {
-        process?.destroy()
     }
 }

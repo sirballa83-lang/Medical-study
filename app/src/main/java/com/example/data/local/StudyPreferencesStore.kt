@@ -1,0 +1,207 @@
+package com.example.data.local
+
+import android.content.Context
+import com.example.data.model.PlannerExamTarget
+import com.example.data.model.ResourceHubCatalog
+import com.example.data.model.StudyPlannerState
+import com.example.data.model.SubjectDailyGoal
+import com.example.data.model.SubjectTrack
+import com.example.data.model.WeekdaySlot
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONObject
+
+private const val PREFS_STUDY_FEATURES = "med_mastery_study_features"
+private const val KEY_PLANNER_TARGET = "planner_exam_target"
+private const val KEY_PLANNER_EXAM_DATE = "planner_exam_date_millis"
+private const val KEY_PLANNER_SCHEDULE_JSON = "planner_weekly_schedule_json"
+private const val KEY_PLANNER_REMINDER_ENABLED = "planner_reminder_enabled"
+private const val KEY_PLANNER_REMINDER_HOUR = "planner_reminder_hour"
+private const val KEY_PLANNER_REMINDER_MINUTE = "planner_reminder_minute"
+private const val KEY_READ_RESOURCE_IDS = "resource_hub_read_ids"
+private const val KEY_NOTEBOOKLM_LINKS_JSON = "resource_hub_notebooklm_links_json"
+private const val KEY_VERIFIED_ITEM_KEYS = "ai_verified_item_keys"
+
+object AiVerificationKeys {
+    fun vignette(vignetteId: String): String = "vig_$vignetteId"
+    fun ankiCard(cardId: String): String = "anki_$cardId"
+    fun note(noteId: String): String = "note_$noteId"
+    fun tutorReply(modeLabel: String, content: String): String =
+        "tutor_${modeLabel.hashCode()}_${content.hashCode()}"
+}
+
+class StudyPreferencesStore(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences(
+        PREFS_STUDY_FEATURES,
+        Context.MODE_PRIVATE
+    )
+
+    private val _plannerState = MutableStateFlow(loadPlannerState())
+    val plannerState: StateFlow<StudyPlannerState> = _plannerState.asStateFlow()
+
+    private val _readResourceIds = MutableStateFlow(loadReadResourceIds())
+    val readResourceIds: StateFlow<Set<String>> = _readResourceIds.asStateFlow()
+
+    private val _notebookLmLinks = MutableStateFlow(loadNotebookLmLinks())
+    val notebookLmLinks: StateFlow<Map<String, String>> = _notebookLmLinks.asStateFlow()
+
+    private val _verifiedItemKeys = MutableStateFlow(loadVerifiedItemKeys())
+    val verifiedItemKeys: StateFlow<Set<String>> = _verifiedItemKeys.asStateFlow()
+
+    fun setExamTarget(target: PlannerExamTarget) {
+        prefs.edit().putString(KEY_PLANNER_TARGET, target.name).apply()
+        _plannerState.value = _plannerState.value.copy(examTarget = target)
+    }
+
+    fun setExamDateMillis(millis: Long) {
+        prefs.edit().putLong(KEY_PLANNER_EXAM_DATE, millis).apply()
+        _plannerState.value = _plannerState.value.copy(examDateMillis = millis)
+    }
+
+    fun updateSubjectDailyGoal(
+        calendarDay: Int,
+        subjectTrackId: String,
+        goal: SubjectDailyGoal
+    ) {
+        val sanitized = goal.copy(
+            questionsGoal = goal.questionsGoal.coerceIn(0, 300),
+            ankiCardsGoal = goal.ankiCardsGoal.coerceIn(0, 500)
+        )
+        val currentSchedule = _plannerState.value.weeklySchedule.toMutableMap()
+        val dayMap = (currentSchedule[calendarDay] ?: emptyMap()).toMutableMap()
+        dayMap[subjectTrackId] = sanitized
+        currentSchedule[calendarDay] = dayMap
+        saveScheduleJson(currentSchedule)
+        _plannerState.value = _plannerState.value.copy(weeklySchedule = currentSchedule)
+    }
+
+    fun setReminderSettings(enabled: Boolean, hour: Int, minute: Int) {
+        val clampedHour = hour.coerceIn(0, 23)
+        val clampedMinute = minute.coerceIn(0, 59)
+        prefs.edit()
+            .putBoolean(KEY_PLANNER_REMINDER_ENABLED, enabled)
+            .putInt(KEY_PLANNER_REMINDER_HOUR, clampedHour)
+            .putInt(KEY_PLANNER_REMINDER_MINUTE, clampedMinute)
+            .apply()
+        _plannerState.value = _plannerState.value.copy(
+            reminderEnabled = enabled,
+            reminderHour = clampedHour,
+            reminderMinute = clampedMinute
+        )
+    }
+
+    fun setResourceRead(resourceId: String, isRead: Boolean) {
+        val next = _readResourceIds.value.toMutableSet()
+        if (isRead) next.add(resourceId) else next.remove(resourceId)
+        val immutable = next.toSet()
+        prefs.edit().putStringSet(KEY_READ_RESOURCE_IDS, immutable).apply()
+        _readResourceIds.value = immutable
+    }
+
+    fun setNotebookLmLink(notebookId: String, url: String) {
+        val next = _notebookLmLinks.value.toMutableMap()
+        next[notebookId] = url
+        val json = JSONObject()
+        ResourceHubCatalog.notebookLmIds.forEach { id ->
+            json.put(id, next[id].orEmpty())
+        }
+        prefs.edit().putString(KEY_NOTEBOOKLM_LINKS_JSON, json.toString()).apply()
+        _notebookLmLinks.value = next.toMap()
+    }
+
+    fun setAiItemVerified(itemKey: String, verified: Boolean) {
+        val next = _verifiedItemKeys.value.toMutableSet()
+        if (verified) next.add(itemKey) else next.remove(itemKey)
+        val immutable = next.toSet()
+        prefs.edit().putStringSet(KEY_VERIFIED_ITEM_KEYS, immutable).apply()
+        _verifiedItemKeys.value = immutable
+    }
+
+    private fun loadPlannerState(): StudyPlannerState {
+        val targetName = prefs.getString(KEY_PLANNER_TARGET, null)
+        val target = PlannerExamTarget.entries.firstOrNull { it.name == targetName }
+            ?: PlannerExamTarget.ERMP_2027
+        val examDate = if (prefs.contains(KEY_PLANNER_EXAM_DATE)) {
+            prefs.getLong(KEY_PLANNER_EXAM_DATE, StudyPlannerState.defaultExamDateMillis())
+        } else {
+            val defaultDate = StudyPlannerState.defaultExamDateMillis()
+            prefs.edit().putLong(KEY_PLANNER_EXAM_DATE, defaultDate).apply()
+            defaultDate
+        }
+        val schedule = loadScheduleJson() ?: StudyPlannerState.defaultWeeklySchedule()
+        val reminderEnabled = prefs.getBoolean(KEY_PLANNER_REMINDER_ENABLED, false)
+        val reminderHour = prefs.getInt(KEY_PLANNER_REMINDER_HOUR, 20).coerceIn(0, 23)
+        val reminderMinute = prefs.getInt(KEY_PLANNER_REMINDER_MINUTE, 0).coerceIn(0, 59)
+        return StudyPlannerState(
+            examTarget = target,
+            examDateMillis = examDate,
+            weeklySchedule = schedule,
+            reminderEnabled = reminderEnabled,
+            reminderHour = reminderHour,
+            reminderMinute = reminderMinute
+        )
+    }
+
+    private fun loadScheduleJson(): Map<Int, Map<String, SubjectDailyGoal>>? {
+        val raw = prefs.getString(KEY_PLANNER_SCHEDULE_JSON, null) ?: return null
+        return try {
+            val root = JSONObject(raw)
+            val defaults = StudyPlannerState.defaultWeeklySchedule()
+            WeekdaySlot.entries.associate { slot ->
+                val dayObj = root.optJSONObject(slot.calendarDay.toString())
+                val defaultDay = defaults[slot.calendarDay].orEmpty()
+                slot.calendarDay to SubjectTrack.entries.associate { subject ->
+                    val subObj = dayObj?.optJSONObject(subject.id)
+                    val fallback = defaultDay[subject.id] ?: SubjectDailyGoal()
+                    val goal = if (subObj != null) {
+                        SubjectDailyGoal(
+                            enabled = subObj.optBoolean("enabled", fallback.enabled),
+                            questionsGoal = subObj.optInt("q", fallback.questionsGoal).coerceIn(0, 300),
+                            ankiCardsGoal = subObj.optInt("a", fallback.ankiCardsGoal).coerceIn(0, 500)
+                        )
+                    } else fallback
+                    subject.id to goal
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun saveScheduleJson(schedule: Map<Int, Map<String, SubjectDailyGoal>>) {
+        val root = JSONObject()
+        schedule.forEach { (day, subjects) ->
+            val dayObj = JSONObject()
+            subjects.forEach { (subjectId, goal) ->
+                val subObj = JSONObject()
+                    .put("enabled", goal.enabled)
+                    .put("q", goal.questionsGoal)
+                    .put("a", goal.ankiCardsGoal)
+                dayObj.put(subjectId, subObj)
+            }
+            root.put(day.toString(), dayObj)
+        }
+        prefs.edit().putString(KEY_PLANNER_SCHEDULE_JSON, root.toString()).apply()
+    }
+
+    private fun loadReadResourceIds(): Set<String> {
+        return prefs.getStringSet(KEY_READ_RESOURCE_IDS, emptySet())?.toSet() ?: emptySet()
+    }
+
+    private fun loadNotebookLmLinks(): Map<String, String> {
+        val raw = prefs.getString(KEY_NOTEBOOKLM_LINKS_JSON, null)
+        val parsed = try {
+            if (raw.isNullOrBlank()) null else JSONObject(raw)
+        } catch (_: Exception) {
+            null
+        }
+        return ResourceHubCatalog.notebookLmIds.associateWith { id ->
+            parsed?.optString(id, "").orEmpty()
+        }
+    }
+
+    private fun loadVerifiedItemKeys(): Set<String> {
+        return prefs.getStringSet(KEY_VERIFIED_ITEM_KEYS, emptySet())?.toSet() ?: emptySet()
+    }
+}

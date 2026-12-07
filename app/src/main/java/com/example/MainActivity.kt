@@ -4,25 +4,41 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Bookmarks
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.filled.RuleFolder
 import androidx.compose.material.icons.filled.Style
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -31,11 +47,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -43,21 +62,37 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import android.net.Uri
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.example.data.local.LibraryAskUiState
 import com.example.data.local.MedMasteryDatabase
 import com.example.data.local.MedRepository
+import com.example.data.local.StudyPreferencesStore
 import com.example.data.remote.FirestoreRepository
 import com.example.data.remote.authStateFlow
+import com.example.data.model.BlockMode
+import com.example.data.model.QBankSourceFilter
+import com.example.data.model.TimerOption
 import com.example.ui.MedMasteryViewModel
+import com.example.ui.components.LibraryAskBottomSheet
 import com.example.ui.screens.AnkiStudioScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CommandHubScreen
 import com.example.ui.screens.KnowledgeHubScreen
+import com.example.ui.screens.LibraryNotesScreen
+import com.example.ui.screens.LibraryScreen
+import com.example.ui.screens.PlannerScreen
+import com.example.ui.screens.ProgressScreen
+import com.example.ui.screens.ReaderScreen
+import com.example.ui.screens.ResourcesScreen
 import com.example.ui.screens.SocraticTutorScreen
 import com.example.ui.screens.VignetteEngineScreen
+import com.example.ui.screens.WrongAnswersScreen
 import com.example.ui.screens.signOutWithCleanup
 import com.example.ui.theme.MedMasteryTheme
 import com.google.firebase.Firebase
@@ -76,12 +111,30 @@ sealed class AppDestination(
     data object QBank : AppDestination("oncourse_qbank", R.string.nav_qbank, Icons.Default.Quiz, "nav_qbank")
     data object Tutor : AppDestination("socratic_tutor", R.string.nav_tutor, Icons.Default.Psychology, "nav_tutor")
     data object Anki : AppDestination("anki_studio", R.string.nav_anki, Icons.Default.Style, "nav_anki")
+    data object Planner : AppDestination("planner", R.string.nav_planner, Icons.Default.CalendarMonth, "nav_planner")
+    data object Resources : AppDestination("resources", R.string.nav_resources, Icons.Default.Bookmarks, "nav_resources")
+    data object WrongAnswers : AppDestination("wrong_answers", R.string.nav_wrong_answers, Icons.Default.RuleFolder, "nav_wrong_answers")
+    data object Progress : AppDestination("progress", R.string.nav_progress, Icons.Default.BarChart, "nav_progress")
+    data object Library : AppDestination("library", R.string.nav_library, Icons.Default.FolderOpen, "nav_library")
 }
 
-private val navItems = listOf(
+private val bottomNavItems = listOf(
     AppDestination.Command,
     AppDestination.Notebooks,
     AppDestination.QBank,
+    AppDestination.Tutor,
+    AppDestination.Anki
+)
+
+private val railNavItems = listOf(
+    AppDestination.Command,
+    AppDestination.Notebooks,
+    AppDestination.QBank,
+    AppDestination.Library,
+    AppDestination.WrongAnswers,
+    AppDestination.Progress,
+    AppDestination.Planner,
+    AppDestination.Resources,
     AppDestination.Tutor,
     AppDestination.Anki
 )
@@ -158,8 +211,11 @@ fun MedMasteryGuestApp(onRequestSignIn: () -> Unit) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
                 val localRepo = MedRepository(MedMasteryDatabase.getInstance(app), app.applicationContext)
+                val prefsStore = StudyPreferencesStore(app.applicationContext)
                 MedMasteryViewModel(
                     repository = localRepo,
+                    studyPrefsStore = prefsStore,
+                    appContext = app.applicationContext,
                     firestoreRepository = null,
                     currentUserId = null,
                     currentUserDisplayName = "Guest",
@@ -201,9 +257,12 @@ fun MedMasteryAuthenticatedApp(
                 val databaseId = app.getString(R.string.firestore_database_id)
                 val firestoreDb = FirebaseFirestore.getInstance(databaseId)
                 val localRepo = MedRepository(MedMasteryDatabase.getInstance(app), app.applicationContext)
+                val prefsStore = StudyPreferencesStore(app.applicationContext)
                 val firestoreRepo = FirestoreRepository(firestoreDb)
                 MedMasteryViewModel(
                     repository = localRepo,
+                    studyPrefsStore = prefsStore,
+                    appContext = app.applicationContext,
                     firestoreRepository = firestoreRepo,
                     currentUserId = uid,
                     currentUserDisplayName = displayName,
@@ -243,9 +302,19 @@ private fun MedMasteryAppShell(
     val notes by viewModel.notes.collectAsStateWithLifecycle()
     val vignettes by viewModel.vignettes.collectAsStateWithLifecycle()
     val attempts by viewModel.attempts.collectAsStateWithLifecycle()
+    val wrongAnswerLogs by viewModel.wrongAnswerLogs.collectAsStateWithLifecycle()
+    val activeBlockState by viewModel.activeBlockState.collectAsStateWithLifecycle()
+    val resumableTestBlock by viewModel.resumableTestBlock.collectAsStateWithLifecycle()
+    val lastSubmittedResults by viewModel.lastSubmittedResults.collectAsStateWithLifecycle()
+    val blockLaunchMessage by viewModel.blockLaunchMessage.collectAsStateWithLifecycle()
     val ankiCards by viewModel.ankiCards.collectAsStateWithLifecycle()
     val tutorMessages by viewModel.tutorMessages.collectAsStateWithLifecycle()
     val cloudSyncState by viewModel.cloudSyncState.collectAsStateWithLifecycle()
+
+    val plannerState by viewModel.plannerState.collectAsStateWithLifecycle()
+    val readResourceIds by viewModel.readResourceIds.collectAsStateWithLifecycle()
+    val notebookLmLinks by viewModel.notebookLmLinks.collectAsStateWithLifecycle()
+    val verifiedItemKeys by viewModel.verifiedItemKeys.collectAsStateWithLifecycle()
 
     val selectedExamTrack by viewModel.selectedExamTrack.collectAsStateWithLifecycle()
     val selectedSubjectFilter by viewModel.selectedSubjectFilter.collectAsStateWithLifecycle()
@@ -253,6 +322,15 @@ private fun MedMasteryAppShell(
     val generatorState by viewModel.generatorState.collectAsStateWithLifecycle()
     val transcriptState by viewModel.transcriptState.collectAsStateWithLifecycle()
     val ankiGenState by viewModel.ankiGenState.collectAsStateWithLifecycle()
+    val libraryDocuments by viewModel.libraryDocuments.collectAsStateWithLifecycle()
+    val documentBookmarks by viewModel.documentBookmarks.collectAsStateWithLifecycle()
+    val documentSummaries by viewModel.documentSummaries.collectAsStateWithLifecycle()
+    val librarySummaryState by viewModel.librarySummaryState.collectAsStateWithLifecycle()
+    val libraryAskState by viewModel.libraryAskState.collectAsStateWithLifecycle()
+    val documentsById = remember(libraryDocuments) { libraryDocuments.associateBy { it.id } }
+    val libraryImportState by viewModel.libraryImportState.collectAsStateWithLifecycle()
+    val librarySearchQuery by viewModel.librarySearchQuery.collectAsStateWithLifecycle()
+    val librarySearchResults by viewModel.librarySearchResults.collectAsStateWithLifecycle()
 
     val navigateTo: (String) -> Unit = { route ->
         navController.navigate(route) {
@@ -261,16 +339,83 @@ private fun MedMasteryAppShell(
             restoreState = true
         }
     }
+    val openReader: (String, Int?) -> Unit = { docId, page ->
+        val encodedId = Uri.encode(docId)
+        val route = if (page != null && page > 0) {
+            "library_reader/$encodedId?page=$page"
+        } else {
+            "library_reader/$encodedId"
+        }
+        navController.navigate(route) {
+            launchSingleTop = true
+        }
+    }
+    val openLibraryNotes: () -> Unit = {
+        navController.navigate("library_notes") {
+            launchSingleTop = true
+        }
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
 
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
+            topBar = {
+                if (!useRail) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 2.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = stringResource(id = R.string.app_name),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(end = 6.dp)
+                            )
+                            val topUtilityItems = listOf(
+                                AppDestination.Library,
+                                AppDestination.WrongAnswers,
+                                AppDestination.Progress,
+                                AppDestination.Planner,
+                                AppDestination.Resources
+                            )
+                            topUtilityItems.forEach { utilDest ->
+                                FilterChip(
+                                    selected = currentRoute == utilDest.route,
+                                    onClick = { navigateTo(utilDest.route) },
+                                    label = { Text(stringResource(id = utilDest.labelRes)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = utilDest.icon,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("top_${utilDest.testTag}")
+                                )
+                            }
+                        }
+                    }
+                }
+            },
             bottomBar = {
                 if (!useRail) {
                     NavigationBar {
-                        navItems.forEach { dest ->
+                        bottomNavItems.forEach { dest ->
                             NavigationBarItem(
                                 selected = currentRoute == dest.route,
                                 onClick = { navigateTo(dest.route) },
@@ -295,7 +440,7 @@ private fun MedMasteryAppShell(
             ) {
                 if (useRail) {
                     NavigationRail {
-                        navItems.forEach { dest ->
+                        railNavItems.forEach { dest ->
                             NavigationRailItem(
                                 selected = currentRoute == dest.route,
                                 onClick = { navigateTo(dest.route) },
@@ -320,9 +465,12 @@ private fun MedMasteryAppShell(
                     composable(AppDestination.Command.route) {
                         CommandHubScreen(
                             selectedExamTrack = selectedExamTrack,
+                            plannerState = plannerState,
+                            readResourceCount = readResourceIds.size,
                             notes = notes,
                             vignettes = vignettes,
                             attempts = attempts,
+                            wrongAnswerCount = wrongAnswerLogs.size,
                             ankiCards = ankiCards,
                             userDisplayName = displayName,
                             userEmail = email,
@@ -336,51 +484,238 @@ private fun MedMasteryAppShell(
                             },
                             onNavigateNotebooks = { navigateTo(AppDestination.Notebooks.route) },
                             onNavigateTutor = { navigateTo(AppDestination.Tutor.route) },
-                            onNavigateAnki = { navigateTo(AppDestination.Anki.route) }
+                            onNavigateAnki = { navigateTo(AppDestination.Anki.route) },
+                            onNavigatePlanner = { navigateTo(AppDestination.Planner.route) },
+                            onNavigateResources = { navigateTo(AppDestination.Resources.route) },
+                            onNavigateWrongAnswers = { navigateTo(AppDestination.WrongAnswers.route) },
+                            onNavigateProgress = { navigateTo(AppDestination.Progress.route) },
+                            libraryDocumentCount = libraryDocuments.size,
+                            libraryTotalBytes = libraryDocuments.sumOf { it.fileSizeBytes },
+                            onNavigateLibrary = { navigateTo(AppDestination.Library.route) }
+                        )
+                    }
+                    composable(AppDestination.Library.route) {
+                        LibraryScreen(
+                            documents = libraryDocuments,
+                            notes = notes,
+                            ankiCards = ankiCards,
+                            bookmarks = documentBookmarks,
+                            summaries = documentSummaries,
+                            summaryUiState = librarySummaryState,
+                            importState = libraryImportState,
+                            searchQuery = librarySearchQuery,
+                            searchResults = librarySearchResults,
+                            onImportUri = viewModel::importLibraryUri,
+                            onOpenDocument = openReader,
+                            onOpenLibraryNotes = openLibraryNotes,
+                            onRenameDocument = viewModel::renameLibraryDocument,
+                            onChangeSubject = viewModel::changeLibraryDocumentSubject,
+                            onDeleteDocument = viewModel::deleteLibraryDocument,
+                            onOpenSummarize = viewModel::openSummarizeSetup,
+                            onOpenAsk = { doc -> viewModel.openAskSheet(doc, null) },
+                            onUpdateSummarizeConfig = viewModel::updateSummarizeConfig,
+                            onConfirmStartSummary = viewModel::confirmAndStartSummary,
+                            onContinueNextSummaryChunk = viewModel::continueNextSummaryChunk,
+                            onDismissSummaryFlow = viewModel::dismissSummaryFlow,
+                            onDeleteSummary = viewModel::deleteDocumentSummary,
+                            onSearchQueryChange = viewModel::updateLibrarySearchQuery,
+                            onDismissImportStatus = viewModel::dismissLibraryImportStatus
+                        )
+                    }
+                    composable("library_notes") {
+                        LibraryNotesScreen(
+                            notes = notes,
+                            documentsById = documentsById,
+                            onBack = { navController.popBackStack() },
+                            onOpenDocumentPage = { docId, page -> openReader(docId, page) },
+                            onUpdateNote = viewModel::updateLibraryNote,
+                            onDeleteNote = viewModel::deleteLibraryNote,
+                            onCreateAnkiCard = viewModel::createAnkiCardFromLibraryNote
+                        )
+                    }
+                    composable(
+                        route = "library_reader/{documentId}?page={page}",
+                        arguments = listOf(
+                            navArgument("documentId") { type = NavType.StringType },
+                            navArgument("page") {
+                                type = NavType.IntType
+                                defaultValue = -1
+                            }
+                        )
+                    ) { entry ->
+                        val rawId = entry.arguments?.getString("documentId").orEmpty()
+                        val docId = Uri.decode(rawId)
+                        val pageArg = entry.arguments?.getInt("page")?.takeIf { it > 0 }
+                        val doc = documentsById[docId]
+                        val pages by remember(docId) {
+                            viewModel.observeDocumentPages(docId)
+                        }.collectAsStateWithLifecycle(initialValue = emptyList())
+                        val docBookmarks = remember(documentBookmarks, docId) {
+                            documentBookmarks.filter { it.documentId == docId }
+                        }
+                        val docNotes = remember(notes, docId) {
+                            notes.filter { it.sourceDocumentId == docId }
+                        }
+                        ReaderScreen(
+                            document = doc,
+                            pages = pages,
+                            bookmarks = docBookmarks,
+                            documentNotes = docNotes,
+                            documentsById = documentsById,
+                            initialPageOverride = pageArg,
+                            onBack = { navController.popBackStack() },
+                            onUpdateLastPageRead = viewModel::updateDocumentLastPageRead,
+                            onToggleBookmark = viewModel::toggleDocumentBookmark,
+                            onSaveNote = viewModel::saveLibraryNote,
+                            onUpdateNote = viewModel::updateLibraryNote,
+                            onDeleteNote = viewModel::deleteLibraryNote,
+                            onCreateAnkiCard = viewModel::createAnkiCardFromLibraryNote,
+                            onOpenAsk = { doc, page -> viewModel.openAskSheet(doc, page) }
                         )
                     }
                     composable(AppDestination.Notebooks.route) {
                         KnowledgeHubScreen(
                             notes = notes,
+                            verifiedKeys = verifiedItemKeys,
                             transcriptState = transcriptState,
                             onToggleBookmark = viewModel::toggleBookmark,
+                            onToggleVerified = viewModel::toggleAiItemVerified,
                             onCleanAndSaveTranscript = viewModel::cleanAndSaveTranscript,
-                            onClearTranscriptBanner = viewModel::clearTranscriptBanner
+                            onClearTranscriptBanner = viewModel::clearTranscriptBanner,
+                            onOpenLibraryNotes = openLibraryNotes
                         )
                     }
                     composable(AppDestination.QBank.route) {
                         VignetteEngineScreen(
                             vignettes = vignettes,
                             attempts = attempts,
+                            wrongAnswerLogs = wrongAnswerLogs,
+                            verifiedKeys = verifiedItemKeys,
                             selectedSubject = selectedSubjectFilter,
                             selectedExamTrack = selectedExamTrack,
                             generatorState = generatorState,
+                            activeBlockState = activeBlockState,
+                            resumableTestBlock = resumableTestBlock,
+                            lastSubmittedResults = lastSubmittedResults,
+                            blockLaunchMessage = blockLaunchMessage,
                             onSelectSubject = viewModel::selectSubjectFilter,
                             onSelectOption = viewModel::recordVignetteAttempt,
+                            onToggleVerified = viewModel::toggleAiItemVerified,
                             onGenerateVignette = viewModel::generateVignette,
-                            onClearGeneratorBanner = viewModel::clearGeneratorBanner
+                            onClearGeneratorBanner = viewModel::clearGeneratorBanner,
+                            onStartTestBlock = { subj, src, count, mode, timer ->
+                                viewModel.startTestBlock(subj, src, count, mode, timer)
+                            },
+                            onResumeSavedBlock = viewModel::resumeSavedBlock,
+                            onDiscardSavedBlock = viewModel::discardSavedBlock,
+                            onSelectOptionInBlock = viewModel::selectOptionInBlock,
+                            onToggleFlagInBlock = viewModel::toggleFlagInBlock,
+                            onGoToBlockQuestion = viewModel::goToBlockQuestion,
+                            onTickBlockTimer = viewModel::tickBlockTimer,
+                            onPersistBlockNow = viewModel::persistActiveBlockNow,
+                            onPauseActiveBlock = viewModel::pauseActiveBlockToSetup,
+                            onSubmitActiveBlock = { viewModel.submitActiveBlock() },
+                            onDismissBlockResults = viewModel::dismissBlockResults,
+                            onTagWrongAnswer = viewModel::tagWrongAnswer,
+                            onNavigateWrongAnswers = { navigateTo(AppDestination.WrongAnswers.route) },
+                            onNavigateProgress = { navigateTo(AppDestination.Progress.route) }
+                        )
+                    }
+                    composable(AppDestination.WrongAnswers.route) {
+                        WrongAnswersScreen(
+                            wrongAnswerLogs = wrongAnswerLogs,
+                            vignettes = vignettes,
+                            onRedoMissedBlock = { missedIds ->
+                                val started = viewModel.startTestBlock(
+                                    subjectFilter = null,
+                                    sourceFilter = QBankSourceFilter.ALL,
+                                    questionCount = missedIds.size,
+                                    mode = BlockMode.TEST,
+                                    timerOption = TimerOption.SEC_60,
+                                    specificQuestionIds = missedIds
+                                )
+                                if (started) {
+                                    navigateTo(AppDestination.QBank.route)
+                                }
+                            },
+                            onTagWrongAnswer = viewModel::tagWrongAnswer,
+                            onDeleteLog = viewModel::deleteWrongAnswerLog
+                        )
+                    }
+                    composable(AppDestination.Progress.route) {
+                        ProgressScreen(
+                            vignettes = vignettes,
+                            attempts = attempts,
+                            wrongAnswerLogs = wrongAnswerLogs,
+                            onDrillSubject = { subject ->
+                                viewModel.selectSubjectFilter(subject)
+                                navigateTo(AppDestination.QBank.route)
+                            }
+                        )
+                    }
+                    composable(AppDestination.Planner.route) {
+                        PlannerScreen(
+                            plannerState = plannerState,
+                            vignettes = vignettes,
+                            attempts = attempts,
+                            ankiCards = ankiCards,
+                            onSelectExamTarget = viewModel::selectPlannerExamTarget,
+                            onUpdateExamDate = viewModel::updatePlannerExamDate,
+                            onUpdateSubjectDailyGoal = viewModel::updateSubjectDailyGoal,
+                            onUpdateReminderSettings = viewModel::updateReminderSettings,
+                            onOpenSubjectQBank = { subject ->
+                                viewModel.selectSubjectFilter(subject)
+                                navigateTo(AppDestination.QBank.route)
+                            }
+                        )
+                    }
+                    composable(AppDestination.Resources.route) {
+                        ResourcesScreen(
+                            readResourceIds = readResourceIds,
+                            notebookLmLinks = notebookLmLinks,
+                            onToggleResourceRead = viewModel::toggleResourceRead,
+                            onUpdateNotebookLmLink = viewModel::updateNotebookLmLink
                         )
                     }
                     composable(AppDestination.Tutor.route) {
                         SocraticTutorScreen(
                             messages = tutorMessages,
+                            verifiedKeys = verifiedItemKeys,
                             tutorState = tutorState,
                             selectedExamTrack = selectedExamTrack,
                             onSendPrompt = viewModel::sendTutorPrompt,
+                            onToggleVerified = viewModel::toggleAiItemVerified,
                             onClearChat = viewModel::clearTutorChat
                         )
                     }
                     composable(AppDestination.Anki.route) {
                         AnkiStudioScreen(
                             cards = ankiCards,
+                            documentsById = documentsById,
+                            verifiedKeys = verifiedItemKeys,
                             ankiGenState = ankiGenState,
                             onToggleMastered = viewModel::toggleAnkiMastered,
+                            onToggleVerified = viewModel::toggleAiItemVerified,
                             onDeleteCard = viewModel::deleteAnkiCard,
                             onGenerateFastAnkiPair = viewModel::generateFastAnkiPair
                         )
                     }
                 }
             }
+        }
+
+        if (libraryAskState is LibraryAskUiState.Active) {
+            LibraryAskBottomSheet(
+                state = libraryAskState,
+                onUpdateRange = viewModel::updateAskRange,
+                onUpdateQuestion = viewModel::updateAskQuestionDraft,
+                onToggleAllowGeneralKnowledge = viewModel::setAskAllowGeneralKnowledge,
+                onRequestOrSend = viewModel::requestOrSendAskQuestion,
+                onConfirmAndSend = viewModel::confirmAndSendAskQuestion,
+                onCancelConfirmation = viewModel::cancelAskConfirmation,
+                onSaveAnswerAsNote = viewModel::saveAskTurnAsNote,
+                onDismiss = viewModel::dismissAskSheet
+            )
         }
     }
 }

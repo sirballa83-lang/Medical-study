@@ -1,12 +1,24 @@
 package com.example.data.local
 
 import android.content.Context
+import android.net.Uri
 import android.util.Log
+import com.example.data.model.ActiveTestBlockState
+import com.example.data.model.AnkiCardTrack
 import com.example.data.model.ExamTrack
+import com.example.data.model.LIBRARY_NOTES_NOTEBOOK_ID
+import com.example.data.model.LibrarySearchResult
+import com.example.data.model.MAX_LIBRARY_NOTE_CHARS
+import com.example.data.model.QBankSourceFilter
+import com.example.data.model.SUBJECT_OTHER_ID
+import com.example.data.model.TestSessionEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
 
 private const val TAG = "MedRepository"
 private const val EXPECTED_BASE_VIGNETTE_COUNT = 609 // 10 Step 3 + 599 ERMP
@@ -14,9 +26,11 @@ private const val PREFS_SYNC_META = "med_mastery_sync_meta"
 private const val KEY_LAST_UID = "last_synced_uid"
 private const val KEY_GUEST_EXAM_TRACK = "guest_exam_track"
 private const val GUEST_UID = "__GUEST__"
+const val PHASE2_SYNC_NOTE_ID = "sync_phase2_test_log"
 
 data class GuestDataSnapshot(
     val attempts: List<VignetteAttemptEntity>,
+    val wrongAnswerLogs: List<WrongAnswerLogEntity>,
     val notesToSync: List<NotebookNoteEntity>,
     val customVignettes: List<VignetteEntity>,
     val ankiCardsToSync: List<AnkiCardEntity>,
@@ -34,6 +48,25 @@ class MedRepository(
     val allAttempts: Flow<List<VignetteAttemptEntity>> = db.vignetteAttemptDao().observeAllAttempts()
     val allAnkiCards: Flow<List<AnkiCardEntity>> = db.ankiCardDao().observeAllCards()
     val tutorMessages: Flow<List<TutorMessageEntity>> = db.tutorMessageDao().observeMessages()
+    val unfinishedTestBlock: Flow<ActiveTestBlockState?> = db.testBlockDao().observeUnfinishedBlock()
+        .map { entity -> entity?.let { ActiveTestBlockState.fromEntity(it) } }
+    val wrongAnswerLogs: Flow<List<WrongAnswerLogEntity>> = db.wrongAnswerLogDao().observeAllLogs()
+    val allDocuments: Flow<List<DocumentEntity>> = db.documentDao().observeAllDocuments()
+    val allDocumentBookmarks: Flow<List<DocumentBookmarkEntity>> = db.documentBookmarkDao().observeAllBookmarks()
+    val allDocumentSummaries: Flow<List<DocumentSummaryEntity>> = db.documentSummaryDao().observeAllSummaries()
+
+    fun observeDocumentPages(documentId: String): Flow<List<DocumentPageEntity>> =
+        db.documentDao().observePagesForDocument(documentId)
+
+    suspend fun getDocumentPagesOnce(documentId: String): List<DocumentPageEntity> =
+        withContext(Dispatchers.IO) {
+            try {
+                db.documentDao().getPagesForDocument(documentId)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to load document pages", e)
+                emptyList()
+            }
+        }
 
     suspend fun prepareForGuestMode() = withContext(Dispatchers.IO) {
         try {
@@ -75,13 +108,21 @@ class MedRepository(
 
     suspend fun loadGuestDataSnapshot(): GuestDataSnapshot = withContext(Dispatchers.IO) {
         val attempts = db.vignetteAttemptDao().getAllOnce()
-        val notesToSync = db.notebookNoteDao().getAllOnce().filter { it.isBookmarked || it.isUserIngested }
+        val wrongLogs = db.wrongAnswerLogDao().getAllOnce()
+        val notesToSync = db.notebookNoteDao().getAllOnce()
+            .filter {
+                it.id != PHASE2_SYNC_NOTE_ID &&
+                    it.sourceDocumentId.isBlank() &&
+                    (it.isBookmarked || it.isUserIngested)
+            }
         val customVignettes = db.vignetteDao().getAllOnce().filter { it.isAiGenerated }
-        val ankiCardsToSync = db.ankiCardDao().getAllOnce().filter { it.isMastered || it.isAiGenerated }
+        val ankiCardsToSync = db.ankiCardDao().getAllOnce()
+            .filter { it.sourceDocumentId.isBlank() && (it.isMastered || it.isAiGenerated) }
         val tutorMsgs = db.tutorMessageDao().getAllOnce()
         val guestTrack = getSavedGuestExamTrackOrNull()
         GuestDataSnapshot(
             attempts = attempts,
+            wrongAnswerLogs = wrongLogs,
             notesToSync = notesToSync,
             customVignettes = customVignettes,
             ankiCardsToSync = ankiCardsToSync,
@@ -114,6 +155,8 @@ class MedRepository(
 
     private suspend fun clearUserScopedTables() {
         db.vignetteAttemptDao().clearAll()
+        db.testBlockDao().clearAll()
+        db.wrongAnswerLogDao().clearAll()
         db.tutorMessageDao().clearAll()
         db.notebookNoteDao().resetAllBookmarks()
         db.notebookNoteDao().deleteUserIngested()
@@ -147,7 +190,19 @@ class MedRepository(
     suspend fun applyCloudAttempts(attempts: List<VignetteAttemptEntity>) = withContext(Dispatchers.IO) {
         try {
             if (attempts.isNotEmpty()) {
-                db.vignetteAttemptDao().upsertAttempts(attempts)
+                val existingById = db.vignetteAttemptDao().getAllOnce().associateBy { it.vignetteId }
+                val merged = attempts.map { remote ->
+                    val local = existingById[remote.vignetteId]
+                    if (local != null) {
+                        remote.copy(
+                            timeSpentSeconds = maxOf(remote.timeSpentSeconds, local.timeSpentSeconds),
+                            isUnanswered = local.isUnanswered && remote.selectedOption == TestSessionEngine.UNANSWERED_OPTION
+                        )
+                    } else {
+                        remote
+                    }
+                }
+                db.vignetteAttemptDao().upsertAttempts(merged)
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to apply cloud attempts to Room", e)
@@ -156,11 +211,146 @@ class MedRepository(
 
     suspend fun applyCloudNotes(notes: List<NotebookNoteEntity>) = withContext(Dispatchers.IO) {
         try {
-            if (notes.isNotEmpty()) {
-                db.notebookNoteDao().insertAll(notes)
+            val localLibraryNoteIds = db.notebookNoteDao().getAllOnce()
+                .filter { it.sourceDocumentId.isNotBlank() }
+                .map { it.id }
+                .toSet()
+            val regularNotes = notes.filter {
+                it.id != PHASE2_SYNC_NOTE_ID &&
+                    it.sourceDocumentId.isBlank() &&
+                    it.id !in localLibraryNoteIds
+            }
+            if (regularNotes.isNotEmpty()) {
+                db.notebookNoteDao().insertAll(regularNotes)
+            }
+            val phase2SyncNote = notes.firstOrNull { it.id == PHASE2_SYNC_NOTE_ID }
+            if (phase2SyncNote != null) {
+                applyPhase2SyncPayload(phase2SyncNote.cleanedMarkdown)
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to apply cloud notes to Room", e)
+        }
+    }
+
+    suspend fun buildPhase2SyncNote(): NotebookNoteEntity? = withContext(Dispatchers.IO) {
+        val logs = db.wrongAnswerLogDao().getAllOnce()
+        val attempts = db.vignetteAttemptDao().getAllOnce()
+            .filter { it.timeSpentSeconds > 0 || it.isUnanswered }
+        if (logs.isEmpty() && attempts.isEmpty()) return@withContext null
+
+        val root = JSONObject()
+        val logsArr = JSONArray()
+        logs.take(250).forEach { log ->
+            logsArr.put(
+                JSONObject().apply {
+                    put("v", log.vignetteId)
+                    put("t", log.loggedAt)
+                    put("s", log.subjectTrackId)
+                    put("src", log.sourceTag)
+                    put("ua", log.userAnswer)
+                    put("ca", log.correctAnswer)
+                    put("et", log.errorType)
+                    put("n", log.note.take(200))
+                    put("sec", log.timeSpentSeconds)
+                }
+            )
+        }
+        val attemptsArr = JSONArray()
+        attempts.take(400).forEach { att ->
+            attemptsArr.put(
+                JSONObject().apply {
+                    put("v", att.vignetteId)
+                    put("s", att.subjectTrackId)
+                    put("o", att.selectedOption)
+                    put("c", att.isCorrect)
+                    put("sec", att.timeSpentSeconds)
+                    put("u", att.isUnanswered)
+                    put("at", att.attemptedAt)
+                }
+            )
+        }
+        root.put("wrongLogs", logsArr)
+        root.put("attemptStats", attemptsArr)
+
+        val jsonStr = root.toString().take(39000)
+        NotebookNoteEntity(
+            id = PHASE2_SYNC_NOTE_ID,
+            notebookId = "phase2_sync",
+            subjectTrackId = "internal_medicine",
+            title = "Phase 2 Test & Wrong Answer Sync",
+            speakerFaculty = "Med Mastery Pro",
+            examFocus = "Phase 2",
+            primaryTopics = "test_mode,wrong_answers",
+            auditFlag = "PHASE2_SYNC",
+            confidenceTag = "HIGH",
+            cleanedMarkdown = jsonStr,
+            auditCorrectionNote = "",
+            isBookmarked = false,
+            isUserIngested = false
+        )
+    }
+
+    private suspend fun applyPhase2SyncPayload(rawJson: String) {
+        runCatching {
+            val root = JSONObject(rawJson)
+            val logsArr = root.optJSONArray("wrongLogs")
+            if (logsArr != null && logsArr.length() > 0) {
+                val parsedLogs = ArrayList<WrongAnswerLogEntity>(logsArr.length())
+                for (i in 0 until logsArr.length()) {
+                    val o = logsArr.getJSONObject(i)
+                    val vId = o.optString("v")
+                    if (vId.isNotBlank()) {
+                        parsedLogs.add(
+                            WrongAnswerLogEntity(
+                                vignetteId = vId,
+                                loggedAt = o.optLong("t", System.currentTimeMillis()),
+                                subjectTrackId = o.optString("s", "internal_medicine"),
+                                sourceTag = o.optString("src", QBankSourceFilter.fromVignetteId(vId).name),
+                                userAnswer = o.optString("ua", TestSessionEngine.UNANSWERED_OPTION),
+                                correctAnswer = o.optString("ca", "A"),
+                                errorType = o.optString("et", ""),
+                                note = o.optString("n", ""),
+                                timeSpentSeconds = o.optInt("sec", 0)
+                            )
+                        )
+                    }
+                }
+                if (parsedLogs.isNotEmpty()) {
+                    db.wrongAnswerLogDao().upsertAll(parsedLogs)
+                }
+            }
+
+            val attemptsArr = root.optJSONArray("attemptStats")
+            if (attemptsArr != null && attemptsArr.length() > 0) {
+                val existing = db.vignetteAttemptDao().getAllOnce().associateBy { it.vignetteId }
+                val merged = ArrayList<VignetteAttemptEntity>(attemptsArr.length())
+                for (i in 0 until attemptsArr.length()) {
+                    val o = attemptsArr.getJSONObject(i)
+                    val vId = o.optString("v")
+                    if (vId.isNotBlank()) {
+                        val local = existing[vId]
+                        val remoteTime = o.optInt("sec", 0)
+                        val remoteUnanswered = o.optBoolean("u", false)
+                        val remoteAt = o.optLong("at", System.currentTimeMillis())
+                        if (local == null || remoteAt >= local.attemptedAt) {
+                            merged.add(
+                                VignetteAttemptEntity(
+                                    vignetteId = vId,
+                                    subjectTrackId = o.optString("s", "internal_medicine"),
+                                    selectedOption = o.optString("o", TestSessionEngine.UNANSWERED_OPTION),
+                                    isCorrect = o.optBoolean("c", false),
+                                    timeSpentSeconds = maxOf(remoteTime, local?.timeSpentSeconds ?: 0),
+                                    isUnanswered = remoteUnanswered,
+                                    attemptedAt = remoteAt
+                                )
+                            )
+                        }
+                    }
+                }
+                if (merged.isNotEmpty()) {
+                    db.vignetteAttemptDao().upsertAttempts(merged)
+                }
+            }
         }
     }
 
@@ -176,8 +366,15 @@ class MedRepository(
 
     suspend fun applyCloudAnkiCards(cards: List<AnkiCardEntity>) = withContext(Dispatchers.IO) {
         try {
-            if (cards.isNotEmpty()) {
-                db.ankiCardDao().insertAll(cards)
+            val localLibraryCardIds = db.ankiCardDao().getAllOnce()
+                .filter { it.sourceDocumentId.isNotBlank() }
+                .map { it.id }
+                .toSet()
+            val safeCards = cards.filter {
+                it.sourceDocumentId.isBlank() && it.id !in localLibraryCardIds
+            }
+            if (safeCards.isNotEmpty()) {
+                db.ankiCardDao().insertAll(safeCards)
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to apply cloud Anki cards to Room", e)
@@ -271,7 +468,9 @@ class MedRepository(
         vignetteId: String,
         subjectTrackId: String,
         selectedOption: String,
-        isCorrect: Boolean
+        isCorrect: Boolean,
+        timeSpentSeconds: Int = 0,
+        isUnanswered: Boolean = false
     ) = withContext(Dispatchers.IO) {
         try {
             db.vignetteAttemptDao().upsertAttempt(
@@ -279,11 +478,77 @@ class MedRepository(
                     vignetteId = vignetteId,
                     subjectTrackId = subjectTrackId,
                     selectedOption = selectedOption,
-                    isCorrect = isCorrect
+                    isCorrect = isCorrect,
+                    timeSpentSeconds = timeSpentSeconds,
+                    isUnanswered = isUnanswered
                 )
             )
         } catch (e: Exception) {
             Log.e(TAG, "Failed to record vignette attempt", e)
+        }
+    }
+
+    suspend fun recordAttemptsBatch(attempts: List<VignetteAttemptEntity>) = withContext(Dispatchers.IO) {
+        try {
+            if (attempts.isNotEmpty()) {
+                db.vignetteAttemptDao().upsertAttempts(attempts)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to record batch attempts", e)
+        }
+    }
+
+    suspend fun saveActiveTestBlock(block: ActiveTestBlockState) = withContext(Dispatchers.IO) {
+        try {
+            db.testBlockDao().upsert(block.toEntity())
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to save active test block", e)
+        }
+    }
+
+    suspend fun deleteTestBlock(blockId: String) = withContext(Dispatchers.IO) {
+        try {
+            db.testBlockDao().deleteById(blockId)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to delete test block", e)
+        }
+    }
+
+    suspend fun upsertWrongAnswerLog(log: WrongAnswerLogEntity) = withContext(Dispatchers.IO) {
+        try {
+            db.wrongAnswerLogDao().upsert(log)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to upsert wrong answer log", e)
+        }
+    }
+
+    suspend fun upsertWrongAnswerLogs(logs: List<WrongAnswerLogEntity>) = withContext(Dispatchers.IO) {
+        try {
+            if (logs.isNotEmpty()) {
+                db.wrongAnswerLogDao().upsertAll(logs)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to upsert wrong answer logs", e)
+        }
+    }
+
+    suspend fun updateWrongAnswerTagAndNote(
+        vignetteId: String,
+        errorType: String,
+        note: String
+    ) = withContext(Dispatchers.IO) {
+        try {
+            db.wrongAnswerLogDao().updateTagAndNote(vignetteId, errorType, note)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to update wrong answer tag/note", e)
+        }
+    }
+
+    suspend fun deleteWrongAnswerLog(vignetteId: String) = withContext(Dispatchers.IO) {
+        try {
+            db.wrongAnswerLogDao().deleteById(vignetteId)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to delete wrong answer log", e)
         }
     }
 
@@ -332,6 +597,237 @@ class MedRepository(
             db.tutorMessageDao().clearAll()
         } catch (e: Exception) {
             Log.e(TAG, "Failed to clear tutor history", e)
+        }
+    }
+
+    // --- Phase 3A: My Library (strictly device-local, never uploaded to Firestore) ---
+
+    suspend fun importLibraryDocument(
+        uri: Uri,
+        subjectTrackId: String = SUBJECT_OTHER_ID,
+        onCopying: (String) -> Unit = {},
+        onExtractingProgress: (currentPage: Int, totalPages: Int) -> Unit = { _, _ -> }
+    ): LibraryImportOutcome = withContext(Dispatchers.IO) {
+        LibraryStorageAndExtractor.importDocumentFromUri(
+            context = context,
+            db = db,
+            uri = uri,
+            subjectTrackId = subjectTrackId,
+            onCopying = onCopying,
+            onExtractingProgress = onExtractingProgress
+        )
+    }
+
+    suspend fun renameLibraryDocument(documentId: String, newTitle: String) = withContext(Dispatchers.IO) {
+        val clean = newTitle.trim()
+        if (clean.isEmpty()) return@withContext
+        try {
+            db.documentDao().updateTitle(documentId, clean)
+            db.notebookNoteDao().updateSourceTitleForDocument(documentId, clean)
+            db.ankiCardDao().updateSourceTitleForDocument(documentId, clean)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to rename document", e)
+        }
+    }
+
+    suspend fun updateLibraryDocumentSubject(documentId: String, subjectTrackId: String) = withContext(Dispatchers.IO) {
+        try {
+            db.documentDao().updateSubject(documentId, subjectTrackId)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to update document subject", e)
+        }
+    }
+
+    suspend fun updateDocumentLastPageRead(documentId: String, page: Int) = withContext(Dispatchers.IO) {
+        try {
+            val safePage = page.coerceAtLeast(1)
+            db.documentDao().updateLastPageRead(documentId, safePage)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to update lastPageRead", e)
+        }
+    }
+
+    suspend fun toggleDocumentBookmark(documentId: String, page: Int): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val safePage = page.coerceAtLeast(1)
+            val existing = db.documentBookmarkDao().getBookmarksForDocumentOnce(documentId)
+            val alreadyBookmarked = existing.any { it.page == safePage }
+            if (alreadyBookmarked) {
+                db.documentBookmarkDao().delete(documentId, safePage)
+                false
+            } else {
+                db.documentBookmarkDao().insert(
+                    DocumentBookmarkEntity(
+                        documentId = documentId,
+                        page = safePage,
+                        createdAt = System.currentTimeMillis()
+                    )
+                )
+                true
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to toggle document bookmark", e)
+            false
+        }
+    }
+
+    suspend fun saveLibraryNote(
+        document: DocumentEntity,
+        page: Int,
+        selectedText: String,
+        comment: String
+    ): NotebookNoteEntity? = withContext(Dispatchers.IO) {
+        val excerpt = selectedText.trim().take(MAX_LIBRARY_NOTE_CHARS)
+        if (excerpt.isEmpty()) return@withContext null
+        val safePage = page.coerceAtLeast(1)
+        val cleanComment = comment.trim().take(1000)
+        val note = NotebookNoteEntity(
+            id = "lib_note_${UUID.randomUUID().toString().replace("-", "").take(16)}",
+            notebookId = LIBRARY_NOTES_NOTEBOOK_ID,
+            subjectTrackId = document.subjectTrackId,
+            title = "${document.title} (p. $safePage)",
+            speakerFaculty = document.title,
+            examFocus = "Library Reader",
+            primaryTopics = excerpt.lineSequence().firstOrNull()?.take(80).orEmpty(),
+            auditFlag = "LOCAL_LIBRARY_NOTE",
+            confidenceTag = "LOCAL",
+            cleanedMarkdown = excerpt,
+            auditCorrectionNote = "",
+            isBookmarked = false,
+            isUserIngested = false,
+            createdAt = System.currentTimeMillis(),
+            sourceDocumentId = document.id,
+            sourcePage = safePage,
+            userComment = cleanComment
+        )
+        return@withContext try {
+            db.notebookNoteDao().insert(note)
+            note
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to save library note", e)
+            null
+        }
+    }
+
+    suspend fun updateLibraryNote(
+        noteId: String,
+        excerpt: String,
+        comment: String
+    ) = withContext(Dispatchers.IO) {
+        val cleanExcerpt = excerpt.trim().take(MAX_LIBRARY_NOTE_CHARS)
+        if (cleanExcerpt.isEmpty()) return@withContext
+        val cleanComment = comment.trim().take(1000)
+        try {
+            db.notebookNoteDao().updateLibraryNoteContent(noteId, cleanExcerpt, cleanComment)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to update library note", e)
+        }
+    }
+
+    suspend fun deleteLibraryNote(noteId: String) = withContext(Dispatchers.IO) {
+        try {
+            db.notebookNoteDao().deleteById(noteId)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to delete library note", e)
+        }
+    }
+
+    suspend fun createAnkiCardFromLibraryNote(
+        note: NotebookNoteEntity,
+        documentTitleSnapshot: String,
+        front: String,
+        back: String,
+        track: AnkiCardTrack = AnkiCardTrack.VIGNETTE_BASIC_HTML
+    ): AnkiCardEntity? = withContext(Dispatchers.IO) {
+        val cleanFront = front.trim()
+        val cleanBack = back.trim()
+        if (cleanFront.isEmpty() || cleanBack.isEmpty()) return@withContext null
+        val card = AnkiCardEntity(
+            id = "lib_anki_${UUID.randomUUID().toString().replace("-", "").take(16)}",
+            track = track.name,
+            subjectTrackId = note.subjectTrackId,
+            front = cleanFront,
+            back = cleanBack,
+            extra = documentTitleSnapshot.ifBlank { note.speakerFaculty.ifBlank { "Document" } },
+            confidenceTag = "LOCAL",
+            isMastered = false,
+            isAiGenerated = false,
+            createdAt = System.currentTimeMillis(),
+            sourceDocumentId = note.sourceDocumentId,
+            sourcePage = note.sourcePage
+        )
+        return@withContext try {
+            db.ankiCardDao().insert(card)
+            card
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to save Anki card from library note", e)
+            null
+        }
+    }
+
+    suspend fun deleteLibraryDocument(
+        document: DocumentEntity,
+        deleteNotesAndCards: Boolean = false
+    ) = withContext(Dispatchers.IO) {
+        try {
+            if (deleteNotesAndCards) {
+                db.notebookNoteDao().deleteBySourceDocumentId(document.id)
+                db.ankiCardDao().deleteBySourceDocumentId(document.id)
+            } else {
+                // Preserve up-to-date document title snapshot on kept notes and cards
+                db.notebookNoteDao().updateSourceTitleForDocument(document.id, document.title)
+                db.ankiCardDao().updateSourceTitleForDocument(document.id, document.title)
+            }
+            LibraryStorageAndExtractor.deleteStoredFile(context, document.storedFileName)
+            db.documentDao().deletePagesForDocument(document.id)
+            db.documentDao().deleteDocumentById(document.id)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to delete library document", e)
+        }
+    }
+
+    suspend fun saveDocumentSummary(
+        documentId: String,
+        startPage: Int,
+        endPage: Int,
+        summaryText: String
+    ): DocumentSummaryEntity? = withContext(Dispatchers.IO) {
+        val cleanText = summaryText.trim()
+        if (cleanText.isEmpty()) return@withContext null
+        val summary = DocumentSummaryEntity(
+            id = "lib_sum_${UUID.randomUUID().toString().replace("-", "").take(16)}",
+            documentId = documentId,
+            startPage = startPage.coerceAtLeast(1),
+            endPage = endPage.coerceAtLeast(startPage.coerceAtLeast(1)),
+            createdAt = System.currentTimeMillis(),
+            text = cleanText
+        )
+        return@withContext try {
+            db.documentSummaryDao().insert(summary)
+            summary
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to save local summary", e)
+            null
+        }
+    }
+
+    suspend fun deleteDocumentSummary(summaryId: String) = withContext(Dispatchers.IO) {
+        try {
+            db.documentSummaryDao().deleteById(summaryId)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to delete local summary", e)
+        }
+    }
+
+    suspend fun searchLibraryDocuments(query: String): List<LibrarySearchResult> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return@withContext emptyList()
+        try {
+            val rows = db.documentDao().searchPages(trimmed)
+            LibraryStorageAndExtractor.toSearchResults(rows, trimmed)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to search library documents", e)
+            emptyList()
         }
     }
 }

@@ -261,6 +261,7 @@ class FirestoreRepository(
     }
 
     suspend fun saveNote(note: NotebookNoteEntity): Result<Unit> {
+        if (note.sourceDocumentId.isNotBlank()) return Result.success(Unit)
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/notes/${note.id}"
         return try {
             val uid = requireUserId()
@@ -355,6 +356,7 @@ class FirestoreRepository(
     }
 
     suspend fun saveAnkiCard(card: AnkiCardEntity): Result<Unit> {
+        if (card.sourceDocumentId.isNotBlank()) return Result.success(Unit)
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/anki_cards/${card.id}"
         return try {
             val uid = requireUserId()

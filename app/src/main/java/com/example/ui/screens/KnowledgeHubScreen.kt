@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AssistChip
@@ -67,24 +68,31 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.local.AiVerificationKeys
 import com.example.data.local.NotebookNoteEntity
 import com.example.data.local.SeedNotebookData
 import com.example.data.model.NotebookSpec
 import com.example.ui.AiTaskState
+import com.example.ui.components.AiContentVerificationBar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun KnowledgeHubScreen(
     notes: List<NotebookNoteEntity>,
+    verifiedKeys: Set<String>,
     transcriptState: AiTaskState,
     onToggleBookmark: (NotebookNoteEntity) -> Unit,
+    onToggleVerified: (key: String, verified: Boolean) -> Unit,
     onCleanAndSaveTranscript: (raw: String, notebookId: String, examFocus: String) -> Unit,
     onClearTranscriptBanner: () -> Unit,
+    onOpenLibraryNotes: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedNotebook by remember { mutableStateOf<NotebookSpec?>(null) }
     var showTranscriptStudio by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+
+    val libraryNoteCount = remember(notes) { notes.count { it.sourceDocumentId.isNotBlank() } }
 
     if (showTranscriptStudio) {
         BackHandler { showTranscriptStudio = false }
@@ -105,10 +113,12 @@ fun KnowledgeHubScreen(
         BackHandler { selectedNotebook = null }
         NotebookDetailView(
             spec = spec,
-            notes = notes.filter { it.notebookId == spec.id },
+            notes = notes.filter { it.notebookId == spec.id && it.sourceDocumentId.isBlank() },
+            verifiedKeys = verifiedKeys,
             onBack = { selectedNotebook = null },
             onOpenCleaner = { showTranscriptStudio = true },
             onToggleBookmark = onToggleBookmark,
+            onToggleVerified = onToggleVerified,
             modifier = modifier
         )
         return
@@ -192,8 +202,45 @@ fun KnowledgeHubScreen(
                 }
             }
 
+            // Separate Section: My Library Notes (Device-local only)
+            item {
+                Card(
+                    onClick = onOpenLibraryNotes,
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("notebooks_library_notes_section")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MenuBook,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "My Library Notes ($libraryNoteCount · On-Device Only)",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                            Text(
+                                text = "Excerpts & comments saved from imported documents — kept separate from specialty notebooks.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
+                            )
+                        }
+                    }
+                }
+            }
+
             items(filteredNotebooks, key = { it.id }) { spec ->
-                val noteCount = notes.count { it.notebookId == spec.id }
+                val noteCount = notes.count { it.notebookId == spec.id && it.sourceDocumentId.isBlank() }
                 Card(
                     onClick = { selectedNotebook = spec },
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -249,9 +296,11 @@ fun KnowledgeHubScreen(
 private fun NotebookDetailView(
     spec: NotebookSpec,
     notes: List<NotebookNoteEntity>,
+    verifiedKeys: Set<String>,
     onBack: () -> Unit,
     onOpenCleaner: () -> Unit,
     onToggleBookmark: (NotebookNoteEntity) -> Unit,
+    onToggleVerified: (key: String, verified: Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val clipboard = LocalClipboardManager.current
@@ -389,7 +438,13 @@ private fun NotebookDetailView(
                 }
             } else {
                 items(notes, key = { it.id }) { note ->
-                    NoteAuditCard(note = note, onToggleBookmark = { onToggleBookmark(note) })
+                    val verifyKey = AiVerificationKeys.note(note.id)
+                    NoteAuditCard(
+                        note = note,
+                        isVerified = verifyKey in verifiedKeys,
+                        onToggleVerified = { checked -> onToggleVerified(verifyKey, checked) },
+                        onToggleBookmark = { onToggleBookmark(note) }
+                    )
                 }
             }
         }
@@ -399,6 +454,8 @@ private fun NotebookDetailView(
 @Composable
 private fun NoteAuditCard(
     note: NotebookNoteEntity,
+    isVerified: Boolean,
+    onToggleVerified: (Boolean) -> Unit,
     onToggleBookmark: () -> Unit
 ) {
     Card(
@@ -471,6 +528,14 @@ private fun NoteAuditCard(
                         style = MaterialTheme.typography.labelSmall
                     )
                 }
+            }
+
+            if (note.isUserIngested) {
+                AiContentVerificationBar(
+                    isVerified = isVerified,
+                    onToggleVerified = onToggleVerified,
+                    switchTestTag = "verify_note_${note.id}"
+                )
             }
 
             Text(
