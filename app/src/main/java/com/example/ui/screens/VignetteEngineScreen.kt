@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,19 +20,21 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.RuleFolder
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -56,11 +57,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.local.AiVerificationKeys
 import com.example.data.local.VignetteAttemptEntity
 import com.example.data.local.VignetteEntity
+import com.example.data.local.WrongAnswerLogEntity
+import com.example.data.model.ActiveTestBlockState
+import com.example.data.model.BlockMode
 import com.example.data.model.ExamTrack
+import com.example.data.model.QBankSourceFilter
 import com.example.data.model.SubjectTrack
+import com.example.data.model.TestBlockResults
+import com.example.data.model.TimerOption
 import com.example.ui.AiTaskState
+import com.example.ui.components.AiContentVerificationBar
+import com.example.ui.components.ErrorTypeTaggerCard
+import com.example.ui.components.OnCourseExplanationPanel
 
 private enum class SourceFilter(val label: String, val tagKey: String) {
     ALL("All Sources", "all"),
@@ -74,16 +85,72 @@ private enum class SourceFilter(val label: String, val tagKey: String) {
 fun VignetteEngineScreen(
     vignettes: List<VignetteEntity>,
     attempts: List<VignetteAttemptEntity>,
+    wrongAnswerLogs: List<WrongAnswerLogEntity>,
+    verifiedKeys: Set<String>,
     selectedSubject: SubjectTrack?,
     selectedExamTrack: ExamTrack,
     generatorState: AiTaskState,
+    activeBlockState: ActiveTestBlockState?,
+    resumableTestBlock: ActiveTestBlockState?,
+    lastSubmittedResults: TestBlockResults?,
+    blockLaunchMessage: String?,
     onSelectSubject: (SubjectTrack?) -> Unit,
     onSelectOption: (VignetteEntity, String) -> Unit,
+    onToggleVerified: (key: String, verified: Boolean) -> Unit,
     onGenerateVignette: (topic: String, subject: SubjectTrack, useHighThinking: Boolean) -> Unit,
     onClearGeneratorBanner: () -> Unit,
+    onStartTestBlock: (SubjectTrack?, QBankSourceFilter, Int, BlockMode, TimerOption) -> Unit,
+    onResumeSavedBlock: (ActiveTestBlockState) -> Unit,
+    onDiscardSavedBlock: (String) -> Unit,
+    onSelectOptionInBlock: (VignetteEntity, String) -> Unit,
+    onToggleFlagInBlock: (String) -> Unit,
+    onGoToBlockQuestion: (Int) -> Unit,
+    onTickBlockTimer: () -> Unit,
+    onPersistBlockNow: () -> Unit,
+    onPauseActiveBlock: () -> Unit,
+    onSubmitActiveBlock: () -> Unit,
+    onDismissBlockResults: () -> Unit,
+    onTagWrongAnswer: (vignetteId: String, errorType: String, note: String) -> Unit,
+    onNavigateWrongAnswers: () -> Unit,
+    onNavigateProgress: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val vignettesById = remember(vignettes) { vignettes.associateBy { it.id } }
+
+    if (activeBlockState != null) {
+        Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            ActiveTestBlockView(
+                blockState = activeBlockState,
+                vignettesById = vignettesById,
+                wrongAnswerLogs = wrongAnswerLogs,
+                verifiedKeys = verifiedKeys,
+                onSelectOption = onSelectOptionInBlock,
+                onToggleFlag = onToggleFlagInBlock,
+                onGoToQuestion = onGoToBlockQuestion,
+                onTickTimer = onTickBlockTimer,
+                onPersistBlockNow = onPersistBlockNow,
+                onSubmitBlock = onSubmitActiveBlock,
+                onPauseAndExitBlock = onPauseActiveBlock,
+                onTagWrongAnswer = onTagWrongAnswer,
+                onToggleVerified = onToggleVerified
+            )
+        }
+        return
+    }
+
+    if (lastSubmittedResults != null) {
+        TestResultsScreen(
+            results = lastSubmittedResults,
+            wrongAnswerLogs = wrongAnswerLogs,
+            onTagWrongAnswer = onTagWrongAnswer,
+            onDone = onDismissBlockResults,
+            modifier = modifier
+        )
+        return
+    }
+
     var showGenerator by remember { mutableStateOf(false) }
+    var showTestSetup by remember { mutableStateOf(true) }
     var topicInput by remember { mutableStateOf("") }
     var useHighThinking by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -120,6 +187,7 @@ fun VignetteEngineScreen(
         filteredVignettes.take(visibleLimit)
     }
     val attemptsMap = remember(attempts) { attempts.associateBy { it.vignetteId } }
+    val wrongLogsMap = remember(wrongAnswerLogs) { wrongAnswerLogs.associateBy { it.vignetteId } }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -130,35 +198,139 @@ fun VignetteEngineScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "OnCourse 5-Phase QBank",
-                            style = MaterialTheme.typography.headlineMedium
-                        )
-                        Text(
-                            text = "Calibrated for ${selectedExamTrack.label} · 3rd-Order Clinical Reasoning",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            onClearGeneratorBanner()
-                            showGenerator = !showGenerator
-                        },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("toggle_vignette_generator")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("AI Case")
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "OnCourse 5-Phase QBank",
+                                style = MaterialTheme.typography.headlineMedium
+                            )
+                            Text(
+                                text = "Calibrated for ${selectedExamTrack.label} · 3rd-Order Clinical Reasoning",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                onClearGeneratorBanner()
+                                showGenerator = !showGenerator
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("toggle_vignette_generator")
+                        ) {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("AI Case")
+                        }
                     }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { showTestSetup = !showTestSetup },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("toggle_test_setup_button")
+                        ) {
+                            Text(if (showTestSetup) "Hide Test Setup" else "Test Mode Setup")
+                        }
+                        OutlinedButton(
+                            onClick = onNavigateWrongAnswers,
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("qbank_wrong_answers_shortcut")
+                        ) {
+                            Icon(Icons.Default.RuleFolder, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Missed (${wrongAnswerLogs.size})")
+                        }
+                        OutlinedButton(
+                            onClick = onNavigateProgress,
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("qbank_progress_shortcut")
+                        ) {
+                            Icon(Icons.Default.BarChart, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Progress")
+                        }
+                    }
+                }
+            }
+
+            // Resume Unfinished Test/Practice Block Banner
+            if (resumableTestBlock != null) {
+                item {
+                    ElevatedCard(
+                        colors = CardDefaults.elevatedCardColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("resume_block_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Unfinished ${resumableTestBlock.mode.label} Block",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Question ${resumableTestBlock.currentIndex + 1} of ${resumableTestBlock.questionIds.size} · " +
+                                    "${resumableTestBlock.selectedOptions.size} answered · ${resumableTestBlock.sourceFilter.label}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = { onResumeSavedBlock(resumableTestBlock) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("resume_block_button")
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Resume block")
+                                }
+                                OutlinedButton(
+                                    onClick = { onDiscardSavedBlock(resumableTestBlock.id) },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("discard_block_button")
+                                ) {
+                                    Text("Discard")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Test / Practice Mode Setup Card
+            item {
+                AnimatedVisibility(visible = showTestSetup) {
+                    TestModeSetupCard(
+                        vignettes = vignettes,
+                        initialSubject = selectedSubject,
+                        launchMessage = blockLaunchMessage,
+                        onStartBlock = onStartTestBlock
+                    )
                 }
             }
 
@@ -379,10 +551,15 @@ fun VignetteEngineScreen(
                 }
             } else {
                 items(visibleVignettes, key = { it.id }) { vignette ->
+                    val verifyKey = AiVerificationKeys.vignette(vignette.id)
                     OnCourseVignetteCard(
                         vignette = vignette,
                         attempt = attemptsMap[vignette.id],
-                        onSelectOption = { opt -> onSelectOption(vignette, opt) }
+                        wrongLog = wrongLogsMap[vignette.id],
+                        isVerified = verifyKey in verifiedKeys,
+                        onToggleVerified = { checked -> onToggleVerified(verifyKey, checked) },
+                        onSelectOption = { opt -> onSelectOption(vignette, opt) },
+                        onTagWrongAnswer = onTagWrongAnswer
                     )
                 }
 
@@ -409,10 +586,14 @@ fun VignetteEngineScreen(
 private fun OnCourseVignetteCard(
     vignette: VignetteEntity,
     attempt: VignetteAttemptEntity?,
-    onSelectOption: (String) -> Unit
+    wrongLog: WrongAnswerLogEntity?,
+    isVerified: Boolean,
+    onToggleVerified: (Boolean) -> Unit,
+    onSelectOption: (String) -> Unit,
+    onTagWrongAnswer: (vignetteId: String, errorType: String, note: String) -> Unit
 ) {
     var showProbeHint by remember(vignette.id) { mutableStateOf(false) }
-    var showSimilarFollowup by remember(vignette.id) { mutableStateOf(false) }
+    var hideSkippedTagger by remember(vignette.id) { mutableStateOf(false) }
     val subjectName = SubjectTrack.entries.find { it.id == vignette.subjectTrackId }?.displayName ?: vignette.subjectTrackId
 
     val options = remember(vignette) {
@@ -461,6 +642,13 @@ private fun OnCourseVignetteCard(
             }
 
             Text(text = vignette.title, style = MaterialTheme.typography.titleMedium)
+            if (vignette.isAiGenerated) {
+                AiContentVerificationBar(
+                    isVerified = isVerified,
+                    onToggleVerified = onToggleVerified,
+                    switchTestTag = "verify_vignette_${vignette.id}"
+                )
+            }
             Text(text = vignette.clinicalVignette, style = MaterialTheme.typography.bodyLarge)
 
             // PHASE 1: PROBE (Socratic Hint before options)
@@ -570,142 +758,21 @@ private fun OnCourseVignetteCard(
                 }
             }
 
-            // PHASES 2-5 (Revealed after attempting an option)
+            // PHASES 2-5 (Revealed after attempting an option) + Wrong-Answer Error Tagger
             AnimatedVisibility(visible = attempt != null) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    HorizontalDivider()
-
-                    // PHASE 2: SOLVE (Deductive Reasoning Chain)
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = "Phase 2 · Solve (Deductive Reasoning Chain — Correct: ${vignette.correctOption})",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = vignette.phase2DeductiveChain,
-                            style = MaterialTheme.typography.bodyMedium
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (attempt != null && !attempt.isCorrect && !hideSkippedTagger) {
+                        ErrorTypeTaggerCard(
+                            vignetteId = vignette.id,
+                            existingLog = wrongLog,
+                            onSaveTagAndNote = onTagWrongAnswer,
+                            onSkip = { hideSkippedTagger = true }
                         )
                     }
-
-                    // PHASE 3: AUDIT (Distractor Analysis for EVERY option)
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "Phase 3 · Audit (Confusion Clarification — All ${options.size} Options)",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        vignette.phase3DistractorAudit.split(";;").filter { it.contains("||") }.forEach { row ->
-                            val parts = row.split("||", limit = 2)
-                            val optLetter = parts[0].trim()
-                            val explanation = parts.getOrElse(1) { "" }
-                            val isRight = optLetter == vignette.correctOption
-                            Surface(
-                                color = if (isRight) {
-                                    MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.4f)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                                },
-                                shape = MaterialTheme.shapes.extraSmall,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = "$optLetter: $explanation",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.padding(8.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    // PHASE 4: REVISION TABLE & ETHIOPIAN STG VS INTERNATIONAL
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "Phase 4 · Revision Matrix & Protocol Audit",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        vignette.phase4RevisionRows.split(";;").filter { it.contains("||") }.forEach { row ->
-                            val cols = row.split("||")
-                            Surface(
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                shape = MaterialTheme.shapes.extraSmall,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(modifier = Modifier.padding(8.dp)) {
-                                    Text(
-                                        text = cols.getOrElse(0) { "" },
-                                        style = MaterialTheme.typography.labelLarge
-                                    )
-                                    Text(
-                                        text = "Intl: ${cols.getOrElse(1) { "" }}",
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                    Text(
-                                        text = "Local/Pearl: ${cols.getOrElse(2) { "" }}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-                        }
-                        Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                            shape = MaterialTheme.shapes.small,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "Ethiopian STG / 2025 Proclamation vs International: ${vignette.ethiopianVsInternational}",
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.padding(10.dp)
-                            )
-                        }
-                    }
-
-                    // PHASE 5: SYNAPSES & SIMILAR CONCEPT
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
-                        shape = MaterialTheme.shapes.small,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Hub,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                    tint = MaterialTheme.colorScheme.secondary
-                                )
-                                Text(
-                                    text = "Phase 5 · Synapses & Transfer",
-                                    style = MaterialTheme.typography.titleSmall
-                                )
-                            }
-                            Text(
-                                text = vignette.phase5SynapseLink,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            TextButton(
-                                onClick = { showSimilarFollowup = !showSimilarFollowup },
-                                contentPadding = PaddingValues(0.dp)
-                            ) {
-                                Text(if (showSimilarFollowup) "Hide Similar Concept" else "Test Similar Concept Follow-up")
-                            }
-                            AnimatedVisibility(visible = showSimilarFollowup) {
-                                Text(
-                                    text = vignette.similarConceptFollowup,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
-                    }
+                    OnCourseExplanationPanel(
+                        vignette = vignette,
+                        optionCount = options.size
+                    )
                 }
             }
         }

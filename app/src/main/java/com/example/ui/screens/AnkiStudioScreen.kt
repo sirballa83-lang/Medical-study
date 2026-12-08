@@ -56,16 +56,23 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.local.AiVerificationKeys
 import com.example.data.local.AnkiCardEntity
+import com.example.data.local.DocumentEntity
 import com.example.data.model.AnkiCardTrack
 import com.example.data.model.SubjectTrack
+import com.example.data.model.formatLibrarySourceLabel
 import com.example.ui.AiTaskState
+import com.example.ui.components.AiContentVerificationBar
 
 @Composable
 fun AnkiStudioScreen(
     cards: List<AnkiCardEntity>,
+    documentsById: Map<String, DocumentEntity> = emptyMap(),
+    verifiedKeys: Set<String>,
     ankiGenState: AiTaskState,
     onToggleMastered: (AnkiCardEntity) -> Unit,
+    onToggleVerified: (key: String, verified: Boolean) -> Unit,
     onDeleteCard: (String) -> Unit,
     onGenerateFastAnkiPair: (topic: String, subject: SubjectTrack) -> Unit,
     modifier: Modifier = Modifier
@@ -81,17 +88,31 @@ fun AnkiStudioScreen(
         cards.filter { it.track == activeTrack.name }
     }
 
-    val exportPayload = remember(trackCards, activeTrack) {
+    val exportPayload = remember(trackCards, activeTrack, documentsById) {
         if (activeTrack == AnkiCardTrack.CLOZE_TSV) {
             trackCards.joinToString("\n") { card ->
                 val cleanFront = card.front.replace("\t", " ").replace("\n", " ")
-                val cleanExtra = "${card.back} | ${card.extra}".replace("\t", " ").replace("\n", " ")
+                val resolvedExtra = if (card.sourceDocumentId.isNotBlank()) {
+                    formatLibrarySourceLabel(
+                        activeDocumentTitle = documentsById[card.sourceDocumentId]?.title,
+                        fallbackDocumentTitle = card.extra,
+                        page = card.sourcePage
+                    )
+                } else card.extra
+                val cleanExtra = "${card.back} | $resolvedExtra".replace("\t", " ").replace("\n", " ")
                 "$cleanFront\t$cleanExtra"
             }
         } else {
             trackCards.joinToString("\n") { card ->
                 val cleanFront = card.front.replace("|", "/").replace("\n", "<br>")
-                val cleanBack = "${card.back}<br><br><i>${card.extra}</i>".replace("|", "/").replace("\n", "<br>")
+                val resolvedExtra = if (card.sourceDocumentId.isNotBlank()) {
+                    formatLibrarySourceLabel(
+                        activeDocumentTitle = documentsById[card.sourceDocumentId]?.title,
+                        fallbackDocumentTitle = card.extra,
+                        page = card.sourcePage
+                    )
+                } else card.extra
+                val cleanBack = "${card.back}<br><br><i>$resolvedExtra</i>".replace("|", "/").replace("\n", "<br>")
                 "$cleanFront | $cleanBack"
             }
         }
@@ -266,9 +287,13 @@ fun AnkiStudioScreen(
             }
 
             items(trackCards, key = { it.id }) { card ->
+                val verifyKey = AiVerificationKeys.ankiCard(card.id)
                 AnkiStudyCardItem(
                     card = card,
+                    documentsById = documentsById,
                     isCloze = selectedTab == 0,
+                    isVerified = verifyKey in verifiedKeys,
+                    onToggleVerified = { checked -> onToggleVerified(verifyKey, checked) },
                     onToggleMastered = { onToggleMastered(card) },
                     onDelete = { onDeleteCard(card.id) }
                 )
@@ -280,7 +305,10 @@ fun AnkiStudioScreen(
 @Composable
 private fun AnkiStudyCardItem(
     card: AnkiCardEntity,
+    documentsById: Map<String, DocumentEntity>,
     isCloze: Boolean,
+    isVerified: Boolean,
+    onToggleVerified: (Boolean) -> Unit,
     onToggleMastered: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -340,6 +368,28 @@ private fun AnkiStudyCardItem(
                 style = MaterialTheme.typography.bodyLarge
             )
 
+            if (card.sourceDocumentId.isNotBlank()) {
+                val sourceLabel = formatLibrarySourceLabel(
+                    activeDocumentTitle = documentsById[card.sourceDocumentId]?.title,
+                    fallbackDocumentTitle = card.extra,
+                    page = card.sourcePage
+                )
+                Text(
+                    text = sourceLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.testTag("anki_source_${card.id}")
+                )
+            }
+
+            if (card.isAiGenerated) {
+                AiContentVerificationBar(
+                    isVerified = isVerified,
+                    onToggleVerified = onToggleVerified,
+                    switchTestTag = "verify_anki_${card.id}"
+                )
+            }
+
             AnimatedVisibility(visible = revealed) {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
@@ -354,7 +404,7 @@ private fun AnkiStudyCardItem(
                             text = card.back.replace("<br>", "\n").replace("<b>", "").replace("</b>", "").replace("<i>", "").replace("</i>", ""),
                             style = MaterialTheme.typography.bodyMedium
                         )
-                        if (card.extra.isNotBlank()) {
+                        if (card.sourceDocumentId.isBlank() && card.extra.isNotBlank()) {
                             Text(
                                 text = "Pearl: ${card.extra}",
                                 style = MaterialTheme.typography.bodySmall,

@@ -1,21 +1,57 @@
 package com.example.ui
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ai.MedAiService
 import com.example.data.local.AnkiCardEntity
+import com.example.data.local.AskQuotaStore
+import com.example.data.local.DocumentBookmarkEntity
+import com.example.data.local.DocumentEntity
+import com.example.data.local.DocumentPageEntity
+import com.example.data.local.DocumentSummaryEntity
+import com.example.data.local.LibraryAskCoordinator
+import com.example.data.local.LibraryAskUiState
+import com.example.data.local.LibraryImportOutcome
+import com.example.data.local.LibrarySummaryCoordinator
+import com.example.data.local.LibrarySummaryUiState
 import com.example.data.local.MedRepository
 import com.example.data.local.NotebookNoteEntity
 import com.example.data.local.SeedNotebookData
+import com.example.data.local.StudyPreferencesStore
+import com.example.data.local.SummaryQuotaStore
 import com.example.data.local.TutorMessageEntity
 import com.example.data.local.VignetteAttemptEntity
 import com.example.data.local.VignetteEntity
+import com.example.data.local.WrongAnswerLogEntity
+import com.example.data.model.ActiveTestBlockState
+import com.example.data.model.AnkiCardTrack
+import com.example.data.model.BlockMode
 import com.example.data.model.ExamTrack
+import com.example.data.model.LibraryImportState
+import com.example.data.model.LibrarySearchResult
+import com.example.data.model.PlannerExamTarget
+import com.example.data.model.QBankSourceFilter
+import com.example.data.model.SUBJECT_OTHER_ID
+import com.example.data.model.StudyPlannerState
+import com.example.data.model.SubjectDailyGoal
 import com.example.data.model.SubjectTrack
+import com.example.data.model.SummaryLength
+import com.example.data.model.TestBlockResults
+import com.example.data.model.TestSessionEngine
+import com.example.data.model.TimerOption
 import com.example.data.remote.FirestoreRepository
+import com.example.notifications.StudyReminderScheduler
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +60,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -46,6 +87,8 @@ sealed interface CloudSyncState {
 
 class MedMasteryViewModel(
     private val repository: MedRepository,
+    private val studyPrefsStore: StudyPreferencesStore,
+    private val appContext: Context,
     private val firestoreRepository: FirestoreRepository?,
     private val currentUserId: String?,
     private val currentUserDisplayName: String,
@@ -56,6 +99,11 @@ class MedMasteryViewModel(
         get() = currentUserId.isNullOrBlank() || firestoreRepository == null
 
     private val aiService by lazy { MedAiService() }
+
+    val plannerState: StateFlow<StudyPlannerState> = studyPrefsStore.plannerState
+    val readResourceIds: StateFlow<Set<String>> = studyPrefsStore.readResourceIds
+    val notebookLmLinks: StateFlow<Map<String, String>> = studyPrefsStore.notebookLmLinks
+    val verifiedItemKeys: StateFlow<Set<String>> = studyPrefsStore.verifiedItemKeys
 
     val notes: StateFlow<List<NotebookNoteEntity>> = repository.allNotes
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -71,6 +119,94 @@ class MedMasteryViewModel(
 
     val tutorMessages: StateFlow<List<TutorMessageEntity>> = repository.tutorMessages
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val wrongAnswerLogs: StateFlow<List<WrongAnswerLogEntity>> = repository.wrongAnswerLogs
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val resumableTestBlock: StateFlow<ActiveTestBlockState?> = repository.unfinishedTestBlock
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val libraryDocuments: StateFlow<List<DocumentEntity>> = repository.allDocuments
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val documentBookmarks: StateFlow<List<DocumentBookmarkEntity>> = repository.allDocumentBookmarks
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val documentSummaries: StateFlow<List<DocumentSummaryEntity>> = repository.allDocumentSummaries
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val summaryQuotaStore by lazy { SummaryQuotaStore(appContext) }
+
+    private val summaryCoordinator by lazy {
+        LibrarySummaryCoordinator(
+            repository = repository,
+            quotaStore = summaryQuotaStore,
+            serviceHandlesTransientFallback = true
+        ) { pagesText, chunk, length, instructionPrompt ->
+            aiService.summarizeLibraryPages(
+                pagesText = pagesText,
+                startPage = chunk.startPage,
+                endPage = chunk.endPage,
+                lengthOutputHint = length.outputHint,
+                instructionPrompt = instructionPrompt
+            )
+        }
+    }
+
+    val librarySummaryState: StateFlow<LibrarySummaryUiState>
+        get() = summaryCoordinator.uiState
+
+    private val askQuotaStore by lazy { AskQuotaStore(appContext) }
+
+    private val askCoordinator by lazy {
+        LibraryAskCoordinator(
+            repository = repository,
+            quotaStore = askQuotaStore,
+            serviceHandlesTransientFallback = true
+        ) { pagesText, startPage, endPage, question, history, instructionPrompt ->
+            aiService.askAboutLibraryPages(
+                pagesText = pagesText,
+                startPage = startPage,
+                endPage = endPage,
+                question = question,
+                conversationHistory = history,
+                instructionPrompt = instructionPrompt
+            )
+        }
+    }
+
+    val libraryAskState: StateFlow<LibraryAskUiState>
+        get() = askCoordinator.uiState
+
+    private val _libraryImportState = MutableStateFlow<LibraryImportState>(LibraryImportState.Idle)
+    val libraryImportState: StateFlow<LibraryImportState> = _libraryImportState.asStateFlow()
+
+    private val _librarySearchQuery = MutableStateFlow("")
+    val librarySearchQuery: StateFlow<String> = _librarySearchQuery.asStateFlow()
+
+    @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
+    val librarySearchResults: StateFlow<List<LibrarySearchResult>> = combine(
+        _librarySearchQuery
+            .map { it.trim() }
+            .debounce(300L)
+            .distinctUntilChanged(),
+        libraryDocuments
+    ) { query, _ -> query }
+        .mapLatest { query ->
+            if (query.isEmpty()) emptyList() else repository.searchLibraryDocuments(query)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _activeBlockState = MutableStateFlow<ActiveTestBlockState?>(null)
+    val activeBlockState: StateFlow<ActiveTestBlockState?> = _activeBlockState.asStateFlow()
+
+    private val _lastSubmittedResults = MutableStateFlow<TestBlockResults?>(null)
+    val lastSubmittedResults: StateFlow<TestBlockResults?> = _lastSubmittedResults.asStateFlow()
+
+    private val _blockLaunchMessage = MutableStateFlow<String?>(null)
+    val blockLaunchMessage: StateFlow<String?> = _blockLaunchMessage.asStateFlow()
+
+    private var timerTickCounter = 0
 
     private val _cloudSyncState = MutableStateFlow<CloudSyncState>(
         if (isGuestMode) CloudSyncState.Guest else CloudSyncState.Syncing
@@ -96,6 +232,21 @@ class MedMasteryViewModel(
     val ankiGenState: StateFlow<AiTaskState> = _ankiGenState.asStateFlow()
 
     init {
+        val currentPlanner = studyPrefsStore.plannerState.value
+        if (currentPlanner.reminderEnabled) {
+            val canPost = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(
+                    appContext,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+            if (canPost) {
+                StudyReminderScheduler.scheduleDailyReminder(
+                    appContext,
+                    currentPlanner.reminderHour,
+                    currentPlanner.reminderMinute
+                )
+            }
+        }
         if (isGuestMode) {
             initializeGuestMode()
         } else {
@@ -146,12 +297,21 @@ class MedMasteryViewModel(
                     }
                 }
                 for (attempt in guestSnapshot.attempts) {
-                    val res = cloudRepo.saveAttempt(
-                        vignetteId = attempt.vignetteId,
-                        subjectTrackId = attempt.subjectTrackId,
-                        selectedOption = attempt.selectedOption,
-                        isCorrect = attempt.isCorrect
-                    )
+                    if (!attempt.isUnanswered && attempt.selectedOption in listOf("A", "B", "C", "D", "E")) {
+                        val res = cloudRepo.saveAttempt(
+                            vignetteId = attempt.vignetteId,
+                            subjectTrackId = attempt.subjectTrackId,
+                            selectedOption = attempt.selectedOption,
+                            isCorrect = attempt.isCorrect
+                        )
+                        if (res.isFailure) {
+                            allUploadsSucceeded = false
+                            syncError = syncError ?: res.exceptionOrNull()
+                        }
+                    }
+                }
+                repository.buildPhase2SyncNote()?.let { phase2Note ->
+                    val res = cloudRepo.saveNote(phase2Note)
                     if (res.isFailure) {
                         allUploadsSucceeded = false
                         syncError = syncError ?: res.exceptionOrNull()
@@ -315,12 +475,47 @@ class MedMasteryViewModel(
         _selectedSubjectFilter.value = subject
     }
 
+    fun selectPlannerExamTarget(target: PlannerExamTarget) {
+        studyPrefsStore.setExamTarget(target)
+    }
+
+    fun updatePlannerExamDate(millis: Long) {
+        studyPrefsStore.setExamDateMillis(millis)
+    }
+
+    fun updateSubjectDailyGoal(calendarDay: Int, subjectTrackId: String, goal: SubjectDailyGoal) {
+        studyPrefsStore.updateSubjectDailyGoal(calendarDay, subjectTrackId, goal)
+    }
+
+    fun updateReminderSettings(enabled: Boolean, hour: Int, minute: Int) {
+        studyPrefsStore.setReminderSettings(enabled, hour, minute)
+        if (enabled) {
+            StudyReminderScheduler.scheduleDailyReminder(appContext, hour, minute)
+        } else {
+            StudyReminderScheduler.cancelDailyReminder(appContext)
+        }
+    }
+
+    fun toggleResourceRead(resourceId: String, isRead: Boolean) {
+        studyPrefsStore.setResourceRead(resourceId, isRead)
+    }
+
+    fun updateNotebookLmLink(notebookId: String, url: String) {
+        studyPrefsStore.setNotebookLmLink(notebookId, url)
+    }
+
+    fun toggleAiItemVerified(itemKey: String, verified: Boolean) {
+        studyPrefsStore.setAiItemVerified(itemKey, verified)
+    }
+
     fun toggleBookmark(note: NotebookNoteEntity) {
         val nextBookmarked = !note.isBookmarked
         viewModelScope.launch {
             repository.toggleBookmark(note.id, nextBookmarked)
-            firestoreRepository?.let { cloudRepo ->
-                handleWriteResult(cloudRepo.saveNote(note.copy(isBookmarked = nextBookmarked)))
+            if (note.sourceDocumentId.isBlank()) {
+                firestoreRepository?.let { cloudRepo ->
+                    handleWriteResult(cloudRepo.saveNote(note.copy(isBookmarked = nextBookmarked)))
+                }
             }
         }
     }
@@ -334,6 +529,22 @@ class MedMasteryViewModel(
                 selectedOption = selectedOption,
                 isCorrect = isCorrect
             )
+            if (!isCorrect) {
+                val existingLog = wrongAnswerLogs.value.firstOrNull { it.vignetteId == vignette.id }
+                repository.upsertWrongAnswerLog(
+                    WrongAnswerLogEntity(
+                        vignetteId = vignette.id,
+                        loggedAt = System.currentTimeMillis(),
+                        subjectTrackId = vignette.subjectTrackId,
+                        sourceTag = QBankSourceFilter.fromVignetteId(vignette.id).name,
+                        userAnswer = selectedOption,
+                        correctAnswer = vignette.correctOption,
+                        errorType = existingLog?.errorType.orEmpty(),
+                        note = existingLog?.note.orEmpty(),
+                        timeSpentSeconds = existingLog?.timeSpentSeconds ?: 0
+                    )
+                )
+            }
             firestoreRepository?.let { cloudRepo ->
                 handleWriteResult(
                     cloudRepo.saveAttempt(
@@ -343,16 +554,292 @@ class MedMasteryViewModel(
                         isCorrect = isCorrect
                     )
                 )
+                if (!isCorrect) {
+                    syncPhase2PayloadIfSignedIn()
+                }
             }
         }
+    }
+
+    fun clearBlockLaunchMessage() {
+        _blockLaunchMessage.value = null
+    }
+
+    fun startTestBlock(
+        subjectFilter: SubjectTrack?,
+        sourceFilter: QBankSourceFilter,
+        questionCount: Int,
+        mode: BlockMode,
+        timerOption: TimerOption,
+        specificQuestionIds: List<String>? = null
+    ): Boolean {
+        val created = TestSessionEngine.createBlock(
+            allVignettes = vignettes.value,
+            subjectFilter = subjectFilter,
+            sourceFilter = sourceFilter,
+            questionCount = questionCount,
+            mode = mode,
+            timerOption = timerOption,
+            specificQuestionIds = specificQuestionIds
+        )
+        if (created == null) {
+            _blockLaunchMessage.value = "No matching questions found for this block configuration."
+            return false
+        }
+        _blockLaunchMessage.value = null
+        _lastSubmittedResults.value = null
+        _activeBlockState.value = created
+        timerTickCounter = 0
+        viewModelScope.launch {
+            repository.saveActiveTestBlock(created)
+        }
+        return true
+    }
+
+    fun resumeSavedBlock(saved: ActiveTestBlockState) {
+        _lastSubmittedResults.value = null
+        _activeBlockState.value = saved
+        timerTickCounter = 0
+    }
+
+    fun pauseActiveBlockToSetup() {
+        val current = _activeBlockState.value ?: return
+        _activeBlockState.value = null
+        if (!current.isSubmitted) {
+            viewModelScope.launch {
+                repository.saveActiveTestBlock(current)
+            }
+        }
+    }
+
+    fun discardSavedBlock(blockId: String) {
+        if (_activeBlockState.value?.id == blockId) {
+            _activeBlockState.value = null
+        }
+        viewModelScope.launch {
+            repository.deleteTestBlock(blockId)
+        }
+    }
+
+    fun selectOptionInBlock(vignette: VignetteEntity, originalOptionLetter: String) {
+        val current = _activeBlockState.value ?: return
+        val updated = TestSessionEngine.selectOption(current, vignette.id, originalOptionLetter)
+        if (updated == current) return
+        _activeBlockState.value = updated
+        viewModelScope.launch {
+            repository.saveActiveTestBlock(updated)
+            if (updated.mode == BlockMode.PRACTICE) {
+                val timeSpent = updated.timeSpentSeconds[vignette.id] ?: 0
+                val isCorrect = originalOptionLetter.equals(vignette.correctOption, ignoreCase = true)
+                repository.recordAttempt(
+                    vignetteId = vignette.id,
+                    subjectTrackId = vignette.subjectTrackId,
+                    selectedOption = originalOptionLetter,
+                    isCorrect = isCorrect,
+                    timeSpentSeconds = timeSpent,
+                    isUnanswered = false
+                )
+                if (!isCorrect) {
+                    val existing = wrongAnswerLogs.value.firstOrNull { it.vignetteId == vignette.id }
+                    repository.upsertWrongAnswerLog(
+                        WrongAnswerLogEntity(
+                            vignetteId = vignette.id,
+                            loggedAt = System.currentTimeMillis(),
+                            subjectTrackId = vignette.subjectTrackId,
+                            sourceTag = QBankSourceFilter.fromVignetteId(vignette.id).name,
+                            userAnswer = originalOptionLetter,
+                            correctAnswer = vignette.correctOption,
+                            errorType = existing?.errorType.orEmpty(),
+                            note = existing?.note.orEmpty(),
+                            timeSpentSeconds = timeSpent
+                        )
+                    )
+                }
+                firestoreRepository?.let { cloudRepo ->
+                    handleWriteResult(
+                        cloudRepo.saveAttempt(
+                            vignetteId = vignette.id,
+                            subjectTrackId = vignette.subjectTrackId,
+                            selectedOption = originalOptionLetter,
+                            isCorrect = isCorrect
+                        )
+                    )
+                    syncPhase2PayloadIfSignedIn()
+                }
+            }
+        }
+    }
+
+    fun toggleFlagInBlock(questionId: String) {
+        val current = _activeBlockState.value ?: return
+        val updated = TestSessionEngine.toggleFlag(current, questionId)
+        _activeBlockState.value = updated
+        viewModelScope.launch {
+            repository.saveActiveTestBlock(updated)
+        }
+    }
+
+    fun goToBlockQuestion(targetIndex: Int) {
+        val current = _activeBlockState.value ?: return
+        val updated = TestSessionEngine.moveToQuestion(current, targetIndex)
+        _activeBlockState.value = updated
+        timerTickCounter = 0
+        viewModelScope.launch {
+            repository.saveActiveTestBlock(updated)
+        }
+    }
+
+    fun tickBlockTimer() {
+        val current = _activeBlockState.value ?: return
+        if (current.isSubmitted) return
+        val afterSecond = TestSessionEngine.recordOneSecondElapsed(current)
+        if (afterSecond.isTimerEnabled() && afterSecond.remainingSecondsOnCurrent <= 0) {
+            val (expiredState, shouldAutoSubmit) = TestSessionEngine.onTimerExpired(afterSecond)
+            if (shouldAutoSubmit) {
+                submitActiveBlock(expiredState)
+            } else {
+                _activeBlockState.value = expiredState
+                timerTickCounter = 0
+                viewModelScope.launch {
+                    repository.saveActiveTestBlock(expiredState)
+                }
+            }
+        } else {
+            _activeBlockState.value = afterSecond
+            timerTickCounter++
+            if (timerTickCounter % 5 == 0) {
+                viewModelScope.launch {
+                    repository.saveActiveTestBlock(afterSecond)
+                }
+            }
+        }
+    }
+
+    fun persistActiveBlockNow() {
+        val current = _activeBlockState.value ?: return
+        if (current.isSubmitted) return
+        viewModelScope.launch {
+            repository.saveActiveTestBlock(current)
+        }
+    }
+
+    fun submitActiveBlock(overrideState: ActiveTestBlockState? = null) {
+        val base = overrideState ?: _activeBlockState.value ?: return
+        val submitted = TestSessionEngine.markSubmitted(base)
+        val vignettesById = vignettes.value.associateBy { it.id }
+        val results = TestSessionEngine.computeResults(submitted, vignettesById)
+
+        _activeBlockState.value = null
+        _lastSubmittedResults.value = results
+
+        val existingLogs = wrongAnswerLogs.value.associateBy { it.vignetteId }
+        val now = System.currentTimeMillis()
+        val attemptEntities = results.items.map { item ->
+            VignetteAttemptEntity(
+                vignetteId = item.vignette.id,
+                subjectTrackId = item.vignette.subjectTrackId,
+                selectedOption = item.selectedOriginalOption ?: TestSessionEngine.UNANSWERED_OPTION,
+                isCorrect = item.isCorrect,
+                timeSpentSeconds = item.timeSpentSeconds,
+                isUnanswered = item.isUnanswered,
+                attemptedAt = now
+            )
+        }
+        val wrongLogsToSave = results.items
+            .filter { !it.isCorrect }
+            .map { item ->
+                val prev = existingLogs[item.vignette.id]
+                WrongAnswerLogEntity(
+                    vignetteId = item.vignette.id,
+                    loggedAt = now,
+                    subjectTrackId = item.vignette.subjectTrackId,
+                    sourceTag = QBankSourceFilter.fromVignetteId(item.vignette.id).name,
+                    userAnswer = item.selectedOriginalOption ?: TestSessionEngine.UNANSWERED_OPTION,
+                    correctAnswer = item.vignette.correctOption,
+                    errorType = prev?.errorType.orEmpty(),
+                    note = prev?.note.orEmpty(),
+                    timeSpentSeconds = item.timeSpentSeconds
+                )
+            }
+
+        viewModelScope.launch {
+            repository.saveActiveTestBlock(submitted)
+            repository.recordAttemptsBatch(attemptEntities)
+            if (wrongLogsToSave.isNotEmpty()) {
+                repository.upsertWrongAnswerLogs(wrongLogsToSave)
+            }
+            firestoreRepository?.let { cloudRepo ->
+                attemptEntities.forEach { att ->
+                    if (!att.isUnanswered && att.selectedOption in listOf("A", "B", "C", "D", "E")) {
+                        handleWriteResult(
+                            cloudRepo.saveAttempt(
+                                vignetteId = att.vignetteId,
+                                subjectTrackId = att.subjectTrackId,
+                                selectedOption = att.selectedOption,
+                                isCorrect = att.isCorrect
+                            )
+                        )
+                    }
+                }
+                syncPhase2PayloadIfSignedIn()
+            }
+        }
+    }
+
+    fun dismissBlockResults() {
+        _lastSubmittedResults.value = null
+    }
+
+    fun tagWrongAnswer(vignetteId: String, errorType: String, note: String) {
+        val cleanNote = note.trim().take(200)
+        viewModelScope.launch {
+            val existing = wrongAnswerLogs.value.firstOrNull { it.vignetteId == vignetteId }
+            if (existing != null) {
+                repository.updateWrongAnswerTagAndNote(vignetteId, errorType, cleanNote)
+            } else {
+                val vignette = vignettes.value.firstOrNull { it.id == vignetteId }
+                if (vignette != null) {
+                    val attempt = attempts.value.firstOrNull { it.vignetteId == vignetteId }
+                    repository.upsertWrongAnswerLog(
+                        WrongAnswerLogEntity(
+                            vignetteId = vignetteId,
+                            loggedAt = System.currentTimeMillis(),
+                            subjectTrackId = vignette.subjectTrackId,
+                            sourceTag = QBankSourceFilter.fromVignetteId(vignetteId).name,
+                            userAnswer = attempt?.selectedOption ?: TestSessionEngine.UNANSWERED_OPTION,
+                            correctAnswer = vignette.correctOption,
+                            errorType = errorType,
+                            note = cleanNote,
+                            timeSpentSeconds = attempt?.timeSpentSeconds ?: 0
+                        )
+                    )
+                }
+            }
+            syncPhase2PayloadIfSignedIn()
+        }
+    }
+
+    fun deleteWrongAnswerLog(vignetteId: String) {
+        viewModelScope.launch {
+            repository.deleteWrongAnswerLog(vignetteId)
+            syncPhase2PayloadIfSignedIn()
+        }
+    }
+
+    private suspend fun syncPhase2PayloadIfSignedIn() {
+        val cloudRepo = firestoreRepository ?: return
+        val syncNote = repository.buildPhase2SyncNote() ?: return
+        handleWriteResult(cloudRepo.saveNote(syncNote))
     }
 
     fun toggleAnkiMastered(card: AnkiCardEntity) {
         val nextMastered = !card.isMastered
         viewModelScope.launch {
             repository.toggleAnkiMastered(card.id, nextMastered)
-            firestoreRepository?.let { cloudRepo ->
-                handleWriteResult(cloudRepo.saveAnkiCard(card.copy(isMastered = nextMastered)))
+            if (card.sourceDocumentId.isBlank()) {
+                firestoreRepository?.let { cloudRepo ->
+                    handleWriteResult(cloudRepo.saveAnkiCard(card.copy(isMastered = nextMastered)))
+                }
             }
         }
     }
@@ -361,7 +848,7 @@ class MedMasteryViewModel(
         viewModelScope.launch {
             val existing = repository.getAnkiCardById(cardId)
             repository.deleteAnkiCard(cardId)
-            if (existing != null) {
+            if (existing != null && existing.sourceDocumentId.isBlank()) {
                 firestoreRepository?.let { cloudRepo ->
                     handleWriteResult(cloudRepo.deleteAnkiCard(cardId))
                 }
@@ -562,5 +1049,194 @@ class MedMasteryViewModel(
                 _ankiGenState.value = AiTaskState.Error(e.localizedMessage ?: "Failed to generate Anki cards.")
             }
         }
+    }
+
+    // --- Phase 3A: My Library (device-local only, no Firestore or AI calls) ---
+
+    fun updateLibrarySearchQuery(query: String) {
+        _librarySearchQuery.value = query
+    }
+
+    fun dismissLibraryImportStatus() {
+        _libraryImportState.value = LibraryImportState.Idle
+    }
+
+    fun importLibraryUri(uri: Uri, subjectTrackId: String = SUBJECT_OTHER_ID) {
+        viewModelScope.launch {
+            var activeFileName = "document"
+            _libraryImportState.value = LibraryImportState.Copying(activeFileName)
+            val outcome = repository.importLibraryDocument(
+                uri = uri,
+                subjectTrackId = subjectTrackId,
+                onCopying = { resolvedName ->
+                    activeFileName = resolvedName
+                    _libraryImportState.value = LibraryImportState.Copying(resolvedName)
+                },
+                onExtractingProgress = { currentPage, totalPages ->
+                    _libraryImportState.value = LibraryImportState.Extracting(
+                        fileName = activeFileName,
+                        currentPage = currentPage,
+                        totalPages = totalPages
+                    )
+                }
+            )
+            _libraryImportState.value = when (outcome) {
+                is LibraryImportOutcome.Success -> LibraryImportState.Success(outcome.message)
+                is LibraryImportOutcome.ScannedPdf -> LibraryImportState.Warning(outcome.message)
+                is LibraryImportOutcome.Error -> LibraryImportState.Error(outcome.message)
+            }
+        }
+    }
+
+    fun renameLibraryDocument(documentId: String, newTitle: String) {
+        viewModelScope.launch {
+            repository.renameLibraryDocument(documentId, newTitle)
+        }
+    }
+
+    fun changeLibraryDocumentSubject(documentId: String, subjectTrackId: String) {
+        viewModelScope.launch {
+            repository.updateLibraryDocumentSubject(documentId, subjectTrackId)
+        }
+    }
+
+    fun deleteLibraryDocument(document: DocumentEntity, deleteNotesAndCards: Boolean = false) {
+        viewModelScope.launch {
+            repository.deleteLibraryDocument(document, deleteNotesAndCards)
+        }
+    }
+
+    // --- Phase 3B: Reader, Bookmarks, Library Notes, and Manual Anki Cards (strictly device-local) ---
+
+    fun observeDocumentPages(documentId: String): Flow<List<DocumentPageEntity>> =
+        repository.observeDocumentPages(documentId)
+
+    fun updateDocumentLastPageRead(documentId: String, page: Int) {
+        viewModelScope.launch {
+            repository.updateDocumentLastPageRead(documentId, page)
+        }
+    }
+
+    fun toggleDocumentBookmark(documentId: String, page: Int) {
+        viewModelScope.launch {
+            repository.toggleDocumentBookmark(documentId, page)
+        }
+    }
+
+    fun saveLibraryNote(
+        document: DocumentEntity,
+        page: Int,
+        selectedText: String,
+        comment: String
+    ) {
+        viewModelScope.launch {
+            repository.saveLibraryNote(document, page, selectedText, comment)
+        }
+    }
+
+    fun updateLibraryNote(noteId: String, excerpt: String, comment: String) {
+        viewModelScope.launch {
+            repository.updateLibraryNote(noteId, excerpt, comment)
+        }
+    }
+
+    fun deleteLibraryNote(noteId: String) {
+        viewModelScope.launch {
+            repository.deleteLibraryNote(noteId)
+        }
+    }
+
+    fun createAnkiCardFromLibraryNote(
+        note: NotebookNoteEntity,
+        documentTitleSnapshot: String,
+        front: String,
+        back: String,
+        track: AnkiCardTrack = AnkiCardTrack.VIGNETTE_BASIC_HTML
+    ) {
+        viewModelScope.launch {
+            repository.createAnkiCardFromLibraryNote(
+                note = note,
+                documentTitleSnapshot = documentTitleSnapshot,
+                front = front,
+                back = back,
+                track = track
+            )
+        }
+    }
+
+    // --- Phase 3C: Library Document Summaries (user-initiated, chunked <= 20 pages, max 10/doc/day, local-only) ---
+
+    fun openSummarizeSetup(document: DocumentEntity) {
+        summaryCoordinator.openSetup(document)
+    }
+
+    fun updateSummarizeConfig(startPage: Int, endPage: Int, length: SummaryLength) {
+        summaryCoordinator.updateRangeAndLength(startPage, endPage, length)
+    }
+
+    fun confirmAndStartSummary() {
+        viewModelScope.launch {
+            summaryCoordinator.confirmAndStart()
+        }
+    }
+
+    fun continueNextSummaryChunk() {
+        viewModelScope.launch {
+            summaryCoordinator.continueWithNextChunk()
+        }
+    }
+
+    fun dismissSummaryFlow() {
+        summaryCoordinator.dismiss()
+    }
+
+    fun deleteDocumentSummary(summaryId: String) {
+        viewModelScope.launch {
+            repository.deleteDocumentSummary(summaryId)
+        }
+    }
+
+    // --- Phase 3F: Ask About This Document (user-initiated, <= 20 pages, max 20/doc/day, in-memory 6-turn chat) ---
+
+    fun openAskSheet(document: DocumentEntity, currentPage: Int? = null) {
+        askCoordinator.openSheet(document, currentPage)
+    }
+
+    fun updateAskRange(startPage: Int, endPage: Int) {
+        askCoordinator.updateRange(startPage, endPage)
+    }
+
+    fun updateAskQuestionDraft(question: String) {
+        askCoordinator.updateQuestionDraft(question)
+    }
+
+    fun setAskAllowGeneralKnowledge(allowed: Boolean) {
+        askCoordinator.setAllowGeneralKnowledge(allowed)
+    }
+
+    fun requestOrSendAskQuestion() {
+        viewModelScope.launch {
+            askCoordinator.requestOrSendQuestion()
+        }
+    }
+
+    fun confirmAndSendAskQuestion() {
+        viewModelScope.launch {
+            askCoordinator.confirmAndSend()
+        }
+    }
+
+    fun cancelAskConfirmation() {
+        askCoordinator.cancelConfirmation()
+    }
+
+    fun saveAskTurnAsNote(turnId: String) {
+        viewModelScope.launch {
+            askCoordinator.saveTurnAsNote(turnId)
+        }
+    }
+
+    fun dismissAskSheet() {
+        askCoordinator.dismiss()
     }
 }

@@ -28,6 +28,9 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.BookmarkAdded
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
@@ -36,12 +39,14 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.RuleFolder
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.Button
@@ -89,7 +94,10 @@ import com.example.data.local.SeedNotebookData
 import com.example.data.local.VignetteAttemptEntity
 import com.example.data.local.VignetteEntity
 import com.example.data.model.ExamTrack
+import com.example.data.model.ResourceHubCatalog
+import com.example.data.model.StudyPlannerState
 import com.example.data.model.SubjectTrack
+import com.example.data.model.formatLibrarySize
 import com.example.ui.CloudSyncState
 import com.example.ui.theme.SlateNavy
 import com.google.firebase.FirebaseApp
@@ -98,9 +106,12 @@ import java.util.UUID
 @Composable
 fun CommandHubScreen(
     selectedExamTrack: ExamTrack,
+    plannerState: StudyPlannerState,
+    readResourceCount: Int,
     notes: List<NotebookNoteEntity>,
     vignettes: List<VignetteEntity>,
     attempts: List<VignetteAttemptEntity>,
+    wrongAnswerCount: Int,
     ankiCards: List<AnkiCardEntity>,
     userDisplayName: String,
     userEmail: String,
@@ -112,6 +123,13 @@ fun CommandHubScreen(
     onNavigateNotebooks: () -> Unit,
     onNavigateTutor: () -> Unit,
     onNavigateAnki: () -> Unit,
+    onNavigatePlanner: () -> Unit,
+    onNavigateResources: () -> Unit,
+    onNavigateWrongAnswers: () -> Unit,
+    onNavigateProgress: () -> Unit,
+    libraryDocumentCount: Int,
+    libraryTotalBytes: Long,
+    onNavigateLibrary: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val uriHandler = LocalUriHandler.current
@@ -266,6 +284,74 @@ fun CommandHubScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
+            }
+
+            // Planner & Resource Hub Quick Access Row
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    StatQuickCard(
+                        title = "Study Planner",
+                        value = plannerState.examTarget.label,
+                        subtitle = if (plannerState.reminderEnabled) "Reminder active" else "Weekly goals & dates",
+                        icon = Icons.Default.CalendarMonth,
+                        onClick = onNavigatePlanner,
+                        testTag = "dash_planner_card",
+                        modifier = Modifier.weight(1f)
+                    )
+                    StatQuickCard(
+                        title = "Resource Hub",
+                        value = "$readResourceCount/${ResourceHubCatalog.items.size}",
+                        subtitle = "Guidelines, links & NotebookLM",
+                        icon = Icons.Default.BookmarkAdded,
+                        onClick = onNavigateResources,
+                        testTag = "dash_resources_card",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            // Wrong Answers & Progress Analytics Row
+            item {
+                val accPct = if (attempts.isNotEmpty()) (correctCount * 100) / attempts.size else 0
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    StatQuickCard(
+                        title = "Wrong answers",
+                        value = "$wrongAnswerCount",
+                        subtitle = "Error tags, re-do & Anki TSV",
+                        icon = Icons.Default.RuleFolder,
+                        onClick = onNavigateWrongAnswers,
+                        testTag = "dash_wrong_answers_card",
+                        modifier = Modifier.weight(1f)
+                    )
+                    StatQuickCard(
+                        title = "Progress",
+                        value = if (attempts.isNotEmpty()) "$accPct%" else "—",
+                        subtitle = "10-subject accuracy & charts",
+                        icon = Icons.Default.BarChart,
+                        onClick = onNavigateProgress,
+                        testTag = "dash_progress_card",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            // Phase 3A: My Library Entry Card (On-device PDF / TXT / MD)
+            item {
+                StatQuickCard(
+                    title = "Library",
+                    value = "$libraryDocumentCount ${if (libraryDocumentCount == 1) "file" else "files"}",
+                    subtitle = "On-device PDF/TXT/MD · ${formatLibrarySize(libraryTotalBytes)}",
+                    icon = Icons.Default.FolderOpen,
+                    onClick = onNavigateLibrary,
+                    testTag = "dash_library_card",
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             // Socratic AI Mentor Shortcut

@@ -1,6 +1,8 @@
 package com.example.data.local
 
 import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 @Entity(tableName = "notebook_notes")
@@ -18,7 +20,10 @@ data class NotebookNoteEntity(
     val auditCorrectionNote: String,
     val isBookmarked: Boolean = false,
     val isUserIngested: Boolean = false,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val sourceDocumentId: String = "",
+    val sourcePage: Int = 0,
+    val userComment: String = ""
 )
 
 @Entity(tableName = "vignettes")
@@ -57,7 +62,42 @@ data class VignetteAttemptEntity(
     val subjectTrackId: String,
     val selectedOption: String,
     val isCorrect: Boolean,
+    val timeSpentSeconds: Int = 0,
+    val isUnanswered: Boolean = false,
     val attemptedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "test_blocks")
+data class TestBlockEntity(
+    @PrimaryKey val id: String,
+    val subjectFilterId: String,
+    val sourceFilterKey: String,
+    val mode: String, // "PRACTICE" or "TEST"
+    val timerSecondsPerQuestion: Int, // 45, 60, 90, or 0 (Off)
+    val questionIdsJson: String,
+    val shuffledOrdersJson: String,
+    val selectedOptionsJson: String,
+    val timeSpentJson: String,
+    val flaggedIdsJson: String,
+    val currentIndex: Int = 0,
+    val remainingSecondsOnCurrent: Int = 60,
+    val isSubmitted: Boolean = false,
+    val startedAt: Long = System.currentTimeMillis(),
+    val submittedAt: Long = 0L,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "wrong_answer_logs")
+data class WrongAnswerLogEntity(
+    @PrimaryKey val vignetteId: String,
+    val loggedAt: Long,
+    val subjectTrackId: String,
+    val sourceTag: String,
+    val userAnswer: String, // "A".."E" or "UNANSWERED"
+    val correctAnswer: String,
+    val errorType: String, // ErrorType.name or "" (skipped)
+    val note: String = "",
+    val timeSpentSeconds: Int = 0
 )
 
 @Entity(tableName = "anki_cards")
@@ -71,7 +111,9 @@ data class AnkiCardEntity(
     val confidenceTag: String,
     val isMastered: Boolean = false,
     val isAiGenerated: Boolean = false,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val sourceDocumentId: String = "",
+    val sourcePage: Int = 0
 )
 
 @Entity(tableName = "tutor_messages")
@@ -82,4 +124,78 @@ data class TutorMessageEntity(
     val modeLabel: String, // e.g., "Socratic Grounded", "High Thinking", "Fast Recall"
     val groundingSources: String = "",
     val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "documents")
+data class DocumentEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val originalFileName: String,
+    val storedFileName: String,
+    val mimeType: String,
+    val subjectTrackId: String, // SubjectTrack.id or "other"
+    val pageCount: Int,
+    val characterCount: Int,
+    val fileSizeBytes: Long,
+    val hasExtractableText: Boolean,
+    val importedAt: Long = System.currentTimeMillis(),
+    val lastPageRead: Int = 1
+)
+
+@Entity(
+    tableName = "document_pages",
+    foreignKeys = [
+        ForeignKey(
+            entity = DocumentEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["documentId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index(value = ["documentId"])]
+)
+data class DocumentPageEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val documentId: String,
+    val pageNumber: Int,
+    val text: String
+)
+
+@Entity(
+    tableName = "document_bookmarks",
+    primaryKeys = ["documentId", "page"],
+    foreignKeys = [
+        ForeignKey(
+            entity = DocumentEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["documentId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ]
+)
+data class DocumentBookmarkEntity(
+    val documentId: String,
+    val page: Int,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "document_summaries",
+    foreignKeys = [
+        ForeignKey(
+            entity = DocumentEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["documentId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index(value = ["documentId"])]
+)
+data class DocumentSummaryEntity(
+    @PrimaryKey val id: String,
+    val documentId: String,
+    val startPage: Int,
+    val endPage: Int,
+    val createdAt: Long = System.currentTimeMillis(),
+    val text: String
 )

@@ -5,6 +5,11 @@
     <string name="nav_qbank">OnCourse</string>
     <string name="nav_tutor">Tutor</string>
     <string name="nav_anki">Anki</string>
+    <string name="nav_planner">Planner</string>
+    <string name="nav_resources">Resources</string>
+    <string name="nav_wrong_answers">Wrong answers</string>
+    <string name="nav_progress">Progress</string>
+    <string name="nav_library">Library</string>
     <string name="audit_banner_warning">UNVERIFIED TRANSCRIPT — VERIFY DOSES &amp; CUTOFFS AGAINST PRIMARY GUIDELINES</string>
     <string name="cd_hero_banner">Clinical command center diagnostic telemetry illustration</string>
     <string name="cd_back">Navigate back</string>

@@ -4,26 +4,182 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
         NotebookNoteEntity::class,
         VignetteEntity::class,
         VignetteAttemptEntity::class,
+        TestBlockEntity::class,
+        WrongAnswerLogEntity::class,
         AnkiCardEntity::class,
-        TutorMessageEntity::class
+        TutorMessageEntity::class,
+        DocumentEntity::class,
+        DocumentPageEntity::class,
+        DocumentBookmarkEntity::class,
+        DocumentSummaryEntity::class
     ],
-    version = 1,
+    version = 5,
     exportSchema = false
 )
 abstract class MedMasteryDatabase : RoomDatabase() {
     abstract fun notebookNoteDao(): NotebookNoteDao
     abstract fun vignetteDao(): VignetteDao
     abstract fun vignetteAttemptDao(): VignetteAttemptDao
+    abstract fun testBlockDao(): TestBlockDao
+    abstract fun wrongAnswerLogDao(): WrongAnswerLogDao
     abstract fun ankiCardDao(): AnkiCardDao
     abstract fun tutorMessageDao(): TutorMessageDao
+    abstract fun documentDao(): DocumentDao
+    abstract fun documentBookmarkDao(): DocumentBookmarkDao
+    abstract fun documentSummaryDao(): DocumentSummaryDao
 
     companion object {
+        val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE vignette_attempts ADD COLUMN timeSpentSeconds INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "ALTER TABLE vignette_attempts ADD COLUMN isUnanswered INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `test_blocks` (
+                        `id` TEXT NOT NULL,
+                        `subjectFilterId` TEXT NOT NULL,
+                        `sourceFilterKey` TEXT NOT NULL,
+                        `mode` TEXT NOT NULL,
+                        `timerSecondsPerQuestion` INTEGER NOT NULL,
+                        `questionIdsJson` TEXT NOT NULL,
+                        `shuffledOrdersJson` TEXT NOT NULL,
+                        `selectedOptionsJson` TEXT NOT NULL,
+                        `timeSpentJson` TEXT NOT NULL,
+                        `flaggedIdsJson` TEXT NOT NULL,
+                        `currentIndex` INTEGER NOT NULL,
+                        `remainingSecondsOnCurrent` INTEGER NOT NULL,
+                        `isSubmitted` INTEGER NOT NULL,
+                        `startedAt` INTEGER NOT NULL,
+                        `submittedAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `wrong_answer_logs` (
+                        `vignetteId` TEXT NOT NULL,
+                        `loggedAt` INTEGER NOT NULL,
+                        `subjectTrackId` TEXT NOT NULL,
+                        `sourceTag` TEXT NOT NULL,
+                        `userAnswer` TEXT NOT NULL,
+                        `correctAnswer` TEXT NOT NULL,
+                        `errorType` TEXT NOT NULL,
+                        `note` TEXT NOT NULL,
+                        `timeSpentSeconds` INTEGER NOT NULL,
+                        PRIMARY KEY(`vignetteId`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `documents` (
+                        `id` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `originalFileName` TEXT NOT NULL,
+                        `storedFileName` TEXT NOT NULL,
+                        `mimeType` TEXT NOT NULL,
+                        `subjectTrackId` TEXT NOT NULL,
+                        `pageCount` INTEGER NOT NULL,
+                        `characterCount` INTEGER NOT NULL,
+                        `fileSizeBytes` INTEGER NOT NULL,
+                        `hasExtractableText` INTEGER NOT NULL,
+                        `importedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `document_pages` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `documentId` TEXT NOT NULL,
+                        `pageNumber` INTEGER NOT NULL,
+                        `text` TEXT NOT NULL,
+                        FOREIGN KEY(`documentId`) REFERENCES `documents`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_document_pages_documentId` ON `document_pages` (`documentId`)"
+                )
+            }
+        }
+
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE documents ADD COLUMN lastPageRead INTEGER NOT NULL DEFAULT 1"
+                )
+                db.execSQL(
+                    "ALTER TABLE notebook_notes ADD COLUMN sourceDocumentId TEXT NOT NULL DEFAULT ''"
+                )
+                db.execSQL(
+                    "ALTER TABLE notebook_notes ADD COLUMN sourcePage INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "ALTER TABLE notebook_notes ADD COLUMN userComment TEXT NOT NULL DEFAULT ''"
+                )
+                db.execSQL(
+                    "ALTER TABLE anki_cards ADD COLUMN sourceDocumentId TEXT NOT NULL DEFAULT ''"
+                )
+                db.execSQL(
+                    "ALTER TABLE anki_cards ADD COLUMN sourcePage INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `document_bookmarks` (
+                        `documentId` TEXT NOT NULL,
+                        `page` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`documentId`, `page`),
+                        FOREIGN KEY(`documentId`) REFERENCES `documents`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `document_summaries` (
+                        `id` TEXT NOT NULL,
+                        `documentId` TEXT NOT NULL,
+                        `startPage` INTEGER NOT NULL,
+                        `endPage` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `text` TEXT NOT NULL,
+                        PRIMARY KEY(`id`),
+                        FOREIGN KEY(`documentId`) REFERENCES `documents`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_document_summaries_documentId` ON `document_summaries` (`documentId`)"
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: MedMasteryDatabase? = null
 
@@ -33,7 +189,8 @@ abstract class MedMasteryDatabase : RoomDatabase() {
                     context.applicationContext,
                     MedMasteryDatabase::class.java,
                     "med_mastery_pro.db"
-                ).fallbackToDestructiveMigration(dropAllTables = true)
+                )
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { INSTANCE = it }
             }
