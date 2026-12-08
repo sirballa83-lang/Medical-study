@@ -24,6 +24,9 @@ import com.example.data.local.LibrarySummaryUiState
 import com.example.data.local.MedRepository
 import com.example.data.local.NotebookNoteEntity
 import com.example.data.local.SeedNotebookData
+import com.example.data.local.SendToAiCoordinator
+import com.example.data.local.SendToAiDispatchResult
+import com.example.data.local.SendToAiUiState
 import com.example.data.local.StudyPreferencesStore
 import com.example.data.local.SummaryQuotaStore
 import com.example.data.local.TutorMessageEntity
@@ -39,6 +42,8 @@ import com.example.data.model.LibrarySearchResult
 import com.example.data.model.PlannerExamTarget
 import com.example.data.model.QBankSourceFilter
 import com.example.data.model.SUBJECT_OTHER_ID
+import com.example.data.model.SendToAiSourceRequest
+import com.example.data.model.SendToAiTemplate
 import com.example.data.model.StudyPlannerState
 import com.example.data.model.SubjectDailyGoal
 import com.example.data.model.SubjectTrack
@@ -177,6 +182,10 @@ class MedMasteryViewModel(
 
     val libraryAskState: StateFlow<LibraryAskUiState>
         get() = askCoordinator.uiState
+
+    private val sendToAiCoordinator = SendToAiCoordinator()
+    val sendToAiState: StateFlow<SendToAiUiState>
+        get() = sendToAiCoordinator.uiState
 
     private val _libraryImportState = MutableStateFlow<LibraryImportState>(LibraryImportState.Idle)
     val libraryImportState: StateFlow<LibraryImportState> = _libraryImportState.asStateFlow()
@@ -1238,5 +1247,43 @@ class MedMasteryViewModel(
 
     fun dismissAskSheet() {
         askCoordinator.dismiss()
+    }
+
+    // --- Phase 3G: Send to AI (local-only clipboard / plain-text chooser, zero Gemini or network calls) ---
+
+    fun openSendToAi(request: SendToAiSourceRequest) {
+        sendToAiCoordinator.openSheet(request)
+    }
+
+    fun selectSendToAiTemplate(template: SendToAiTemplate) {
+        sendToAiCoordinator.selectTemplate(template)
+    }
+
+    fun updateSendToAiCustomQuestion(question: String) {
+        sendToAiCoordinator.updateCustomQuestion(question)
+    }
+
+    fun updateSendToAiPreviewText(text: String) {
+        sendToAiCoordinator.updatePreviewText(text)
+    }
+
+    fun requestSendToAiCopy(): SendToAiDispatchResult {
+        return sendToAiCoordinator.requestCopy()
+    }
+
+    fun requestSendToAiShare(): SendToAiDispatchResult {
+        return sendToAiCoordinator.requestShare()
+    }
+
+    fun confirmSendToAiPrivacyAndContinue(): SendToAiDispatchResult? {
+        return sendToAiCoordinator.confirmPrivacyAndContinue()
+    }
+
+    fun cancelSendToAiPrivacyConfirmation() {
+        sendToAiCoordinator.cancelPrivacyConfirmation()
+    }
+
+    fun dismissSendToAiSheet() {
+        sendToAiCoordinator.dismiss()
     }
 }

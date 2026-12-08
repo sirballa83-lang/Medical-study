@@ -46,6 +46,8 @@ import com.example.data.local.DocumentEntity
 import com.example.data.local.NotebookNoteEntity
 import com.example.data.model.AnkiCardTrack
 import com.example.data.model.LibrarySubjects
+import com.example.data.model.SendToAiSourceRequest
+import com.example.data.model.formatLibrarySourceLabel
 import com.example.ui.components.EditLibraryNoteDialog
 import com.example.ui.components.LibraryNoteCard
 import com.example.ui.components.MakeAnkiCardFromNoteDialog
@@ -59,6 +61,7 @@ fun LibraryNotesScreen(
     onUpdateNote: (noteId: String, excerpt: String, comment: String) -> Unit,
     onDeleteNote: (noteId: String) -> Unit,
     onCreateAnkiCard: (note: NotebookNoteEntity, docTitleSnapshot: String, front: String, back: String, track: AnkiCardTrack) -> Unit,
+    onSendToAi: (SendToAiSourceRequest) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -211,7 +214,27 @@ fun LibraryNotesScreen(
                             documentsById = documentsById,
                             onEdit = { noteToEdit = it },
                             onDelete = { onDeleteNote(it.id) },
-                            onMakeAnkiCard = { noteForAnki = it }
+                            onMakeAnkiCard = { noteForAnki = it },
+                            onSendToAi = { target ->
+                                val sourceLabel = formatLibrarySourceLabel(
+                                    activeDocumentTitle = documentsById[target.sourceDocumentId]?.title,
+                                    fallbackDocumentTitle = target.speakerFaculty,
+                                    page = target.sourcePage
+                                )
+                                val bodyText = buildString {
+                                    append(target.cleanedMarkdown.trim())
+                                    if (target.userComment.isNotBlank()) {
+                                        append("\n\nComment: ${target.userComment.trim()}")
+                                    }
+                                }
+                                onSendToAi(
+                                    SendToAiSourceRequest(
+                                        contentTitle = target.title.ifBlank { "Library Note" },
+                                        bodyText = bodyText,
+                                        sourceLabel = sourceLabel
+                                    )
+                                )
+                            }
                         )
                         if (canJumpToDoc) {
                             Row(

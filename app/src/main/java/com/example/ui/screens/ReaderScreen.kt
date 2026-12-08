@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.QuestionAnswer
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -81,6 +82,8 @@ import com.example.data.model.AnkiCardTrack
 import com.example.data.model.LibrarySubjects
 import com.example.data.model.MAX_LIBRARY_NOTE_CHARS
 import com.example.data.model.ReaderFontSize
+import com.example.data.model.SendToAiSourceRequest
+import com.example.data.model.formatLibrarySourceLabel
 import com.example.ui.components.EditLibraryNoteDialog
 import com.example.ui.components.LibraryNoteCard
 import com.example.ui.components.MakeAnkiCardFromNoteDialog
@@ -102,6 +105,7 @@ fun ReaderScreen(
     onDeleteNote: (noteId: String) -> Unit,
     onCreateAnkiCard: (note: NotebookNoteEntity, docTitleSnapshot: String, front: String, back: String, track: AnkiCardTrack) -> Unit,
     onOpenAsk: (document: DocumentEntity, currentPage: Int) -> Unit,
+    onSendToAi: (SendToAiSourceRequest) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (document == null) {
@@ -131,6 +135,7 @@ fun ReaderScreen(
     var selectionCopyAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var selectionSelectAllAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var captureNextCopyForNote by remember { mutableStateOf(false) }
+    var captureNextCopyForSendToAi by remember { mutableStateOf(false) }
 
     var pendingNoteText by remember { mutableStateOf<String?>(null) }
     var noteToEdit by remember { mutableStateOf<NotebookNoteEntity?>(null) }
@@ -156,16 +161,33 @@ fun ReaderScreen(
     val bookmarkedPages = remember(bookmarks) { bookmarks.map { it.page }.toSet() }
     val isCurrentPageBookmarked = currentPage in bookmarkedPages
 
-    // Custom ClipboardManager that intercepts Copy when the user taps "Save as note" in the selection toolbar
-    val interceptingClipboard = remember(realClipboard, currentPage) {
+    // Custom ClipboardManager that intercepts Copy when the user taps "Save as note" or "Send to AI"
+    val interceptingClipboard = remember(realClipboard, document.id, document.title, currentPage) {
         object : ClipboardManager {
             override fun setText(annotatedString: AnnotatedString) {
                 val text = annotatedString.text
-                if (captureNextCopyForNote) {
-                    captureNextCopyForNote = false
-                    pendingNoteText = text.take(MAX_LIBRARY_NOTE_CHARS)
-                } else {
-                    realClipboard.setText(annotatedString)
+                when {
+                    captureNextCopyForNote -> {
+                        captureNextCopyForNote = false
+                        pendingNoteText = text.take(MAX_LIBRARY_NOTE_CHARS)
+                    }
+                    captureNextCopyForSendToAi -> {
+                        captureNextCopyForSendToAi = false
+                        onSendToAi(
+                            SendToAiSourceRequest(
+                                contentTitle = "${document.title} (p. $currentPage)",
+                                bodyText = text,
+                                sourceLabel = formatLibrarySourceLabel(
+                                    activeDocumentTitle = document.title,
+                                    fallbackDocumentTitle = document.title,
+                                    page = currentPage
+                                )
+                            )
+                        )
+                    }
+                    else -> {
+                        realClipboard.setText(annotatedString)
+                    }
                 }
             }
 
@@ -479,6 +501,46 @@ fun ReaderScreen(
                                 Text("Save as note")
                             }
 
+                            OutlinedButton(
+                                onClick = {
+                                    val copyFn = selectionCopyAction
+                                    if (copyFn != null) {
+                                        captureNextCopyForNote = false
+                                        captureNextCopyForSendToAi = true
+                                        copyFn.invoke()
+                                        selectionMenuVisible = false
+                                    } else {
+                                        val fallbackText = currentPageText.trim()
+                                        if (fallbackText.isEmpty()) {
+                                            Toast.makeText(context, "No extracted text on this page.", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            onSendToAi(
+                                                SendToAiSourceRequest(
+                                                    contentTitle = "${document.title} (p. $currentPage)",
+                                                    bodyText = fallbackText,
+                                                    sourceLabel = formatLibrarySourceLabel(
+                                                        activeDocumentTitle = document.title,
+                                                        fallbackDocumentTitle = document.title,
+                                                        page = currentPage
+                                                    )
+                                                )
+                                            )
+                                        }
+                                    }
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("reader_send_to_ai_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Send,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("Send to AI")
+                            }
+
                             if (selectionCopyAction != null) {
                                 OutlinedButton(
                                     onClick = {
@@ -596,7 +658,27 @@ fun ReaderScreen(
                         documentsById = documentsById,
                         onEdit = { noteToEdit = it },
                         onDelete = { onDeleteNote(it.id) },
-                        onMakeAnkiCard = { noteForAnki = it }
+                        onMakeAnkiCard = { noteForAnki = it },
+                        onSendToAi = { target ->
+                            val sourceLabel = formatLibrarySourceLabel(
+                                activeDocumentTitle = documentsById[target.sourceDocumentId]?.title ?: document.title,
+                                fallbackDocumentTitle = target.speakerFaculty,
+                                page = target.sourcePage
+                            )
+                            val bodyText = buildString {
+                                append(target.cleanedMarkdown.trim())
+                                if (target.userComment.isNotBlank()) {
+                                    append("\n\nComment: ${target.userComment.trim()}")
+                                }
+                            }
+                            onSendToAi(
+                                SendToAiSourceRequest(
+                                    contentTitle = target.title.ifBlank { "Library Note" },
+                                    bodyText = bodyText,
+                                    sourceLabel = sourceLabel
+                                )
+                            )
+                        }
                     )
                 }
             }

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -46,6 +47,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -72,6 +74,7 @@ import com.example.data.local.AiVerificationKeys
 import com.example.data.local.NotebookNoteEntity
 import com.example.data.local.SeedNotebookData
 import com.example.data.model.NotebookSpec
+import com.example.data.model.SendToAiSourceRequest
 import com.example.ui.AiTaskState
 import com.example.ui.components.AiContentVerificationBar
 
@@ -86,6 +89,7 @@ fun KnowledgeHubScreen(
     onCleanAndSaveTranscript: (raw: String, notebookId: String, examFocus: String) -> Unit,
     onClearTranscriptBanner: () -> Unit,
     onOpenLibraryNotes: () -> Unit = {},
+    onSendToAi: (SendToAiSourceRequest) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedNotebook by remember { mutableStateOf<NotebookSpec?>(null) }
@@ -119,6 +123,7 @@ fun KnowledgeHubScreen(
             onOpenCleaner = { showTranscriptStudio = true },
             onToggleBookmark = onToggleBookmark,
             onToggleVerified = onToggleVerified,
+            onSendToAi = onSendToAi,
             modifier = modifier
         )
         return
@@ -301,6 +306,7 @@ private fun NotebookDetailView(
     onOpenCleaner: () -> Unit,
     onToggleBookmark: (NotebookNoteEntity) -> Unit,
     onToggleVerified: (key: String, verified: Boolean) -> Unit,
+    onSendToAi: (SendToAiSourceRequest) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val clipboard = LocalClipboardManager.current
@@ -443,7 +449,24 @@ private fun NotebookDetailView(
                         note = note,
                         isVerified = verifyKey in verifiedKeys,
                         onToggleVerified = { checked -> onToggleVerified(verifyKey, checked) },
-                        onToggleBookmark = { onToggleBookmark(note) }
+                        onToggleBookmark = { onToggleBookmark(note) },
+                        onSendToAi = {
+                            val bodyText = buildString {
+                                append(note.title)
+                                append("\n\n")
+                                append(note.cleanedMarkdown.trim())
+                                if (note.auditCorrectionNote.isNotBlank()) {
+                                    append("\n\nAudit Note: ${note.auditCorrectionNote.trim()}")
+                                }
+                            }
+                            onSendToAi(
+                                SendToAiSourceRequest(
+                                    contentTitle = note.title,
+                                    bodyText = bodyText,
+                                    sourceLabel = null
+                                )
+                            )
+                        }
                     )
                 }
             }
@@ -456,7 +479,8 @@ private fun NoteAuditCard(
     note: NotebookNoteEntity,
     isVerified: Boolean,
     onToggleVerified: (Boolean) -> Unit,
-    onToggleBookmark: () -> Unit
+    onToggleBookmark: () -> Unit,
+    onSendToAi: () -> Unit
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -555,6 +579,26 @@ private fun NoteAuditCard(
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.padding(8.dp)
                     )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                OutlinedButton(
+                    onClick = onSendToAi,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("notebook_note_send_to_ai_${note.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Send,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Send to AI")
                 }
             }
         }

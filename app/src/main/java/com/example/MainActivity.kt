@@ -72,6 +72,7 @@ import androidx.navigation.navArgument
 import com.example.data.local.LibraryAskUiState
 import com.example.data.local.MedMasteryDatabase
 import com.example.data.local.MedRepository
+import com.example.data.local.SendToAiUiState
 import com.example.data.local.StudyPreferencesStore
 import com.example.data.remote.FirestoreRepository
 import com.example.data.remote.authStateFlow
@@ -80,6 +81,7 @@ import com.example.data.model.QBankSourceFilter
 import com.example.data.model.TimerOption
 import com.example.ui.MedMasteryViewModel
 import com.example.ui.components.LibraryAskBottomSheet
+import com.example.ui.components.SendToAiBottomSheet
 import com.example.ui.screens.AnkiStudioScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CommandHubScreen
@@ -327,6 +329,7 @@ private fun MedMasteryAppShell(
     val documentSummaries by viewModel.documentSummaries.collectAsStateWithLifecycle()
     val librarySummaryState by viewModel.librarySummaryState.collectAsStateWithLifecycle()
     val libraryAskState by viewModel.libraryAskState.collectAsStateWithLifecycle()
+    val sendToAiState by viewModel.sendToAiState.collectAsStateWithLifecycle()
     val documentsById = remember(libraryDocuments) { libraryDocuments.associateBy { it.id } }
     val libraryImportState by viewModel.libraryImportState.collectAsStateWithLifecycle()
     val librarySearchQuery by viewModel.librarySearchQuery.collectAsStateWithLifecycle()
@@ -530,7 +533,8 @@ private fun MedMasteryAppShell(
                             onOpenDocumentPage = { docId, page -> openReader(docId, page) },
                             onUpdateNote = viewModel::updateLibraryNote,
                             onDeleteNote = viewModel::deleteLibraryNote,
-                            onCreateAnkiCard = viewModel::createAnkiCardFromLibraryNote
+                            onCreateAnkiCard = viewModel::createAnkiCardFromLibraryNote,
+                            onSendToAi = viewModel::openSendToAi
                         )
                     }
                     composable(
@@ -570,7 +574,8 @@ private fun MedMasteryAppShell(
                             onUpdateNote = viewModel::updateLibraryNote,
                             onDeleteNote = viewModel::deleteLibraryNote,
                             onCreateAnkiCard = viewModel::createAnkiCardFromLibraryNote,
-                            onOpenAsk = { doc, page -> viewModel.openAskSheet(doc, page) }
+                            onOpenAsk = { doc, page -> viewModel.openAskSheet(doc, page) },
+                            onSendToAi = viewModel::openSendToAi
                         )
                     }
                     composable(AppDestination.Notebooks.route) {
@@ -582,7 +587,8 @@ private fun MedMasteryAppShell(
                             onToggleVerified = viewModel::toggleAiItemVerified,
                             onCleanAndSaveTranscript = viewModel::cleanAndSaveTranscript,
                             onClearTranscriptBanner = viewModel::clearTranscriptBanner,
-                            onOpenLibraryNotes = openLibraryNotes
+                            onOpenLibraryNotes = openLibraryNotes,
+                            onSendToAi = viewModel::openSendToAi
                         )
                     }
                     composable(AppDestination.QBank.route) {
@@ -618,7 +624,8 @@ private fun MedMasteryAppShell(
                             onDismissBlockResults = viewModel::dismissBlockResults,
                             onTagWrongAnswer = viewModel::tagWrongAnswer,
                             onNavigateWrongAnswers = { navigateTo(AppDestination.WrongAnswers.route) },
-                            onNavigateProgress = { navigateTo(AppDestination.Progress.route) }
+                            onNavigateProgress = { navigateTo(AppDestination.Progress.route) },
+                            onSendToAi = viewModel::openSendToAi
                         )
                     }
                     composable(AppDestination.WrongAnswers.route) {
@@ -639,7 +646,8 @@ private fun MedMasteryAppShell(
                                 }
                             },
                             onTagWrongAnswer = viewModel::tagWrongAnswer,
-                            onDeleteLog = viewModel::deleteWrongAnswerLog
+                            onDeleteLog = viewModel::deleteWrongAnswerLog,
+                            onSendToAi = viewModel::openSendToAi
                         )
                     }
                     composable(AppDestination.Progress.route) {
@@ -697,7 +705,8 @@ private fun MedMasteryAppShell(
                             onToggleMastered = viewModel::toggleAnkiMastered,
                             onToggleVerified = viewModel::toggleAiItemVerified,
                             onDeleteCard = viewModel::deleteAnkiCard,
-                            onGenerateFastAnkiPair = viewModel::generateFastAnkiPair
+                            onGenerateFastAnkiPair = viewModel::generateFastAnkiPair,
+                            onSendToAi = viewModel::openSendToAi
                         )
                     }
                 }
@@ -715,6 +724,20 @@ private fun MedMasteryAppShell(
                 onCancelConfirmation = viewModel::cancelAskConfirmation,
                 onSaveAnswerAsNote = viewModel::saveAskTurnAsNote,
                 onDismiss = viewModel::dismissAskSheet
+            )
+        }
+
+        if (sendToAiState is SendToAiUiState.Active) {
+            SendToAiBottomSheet(
+                state = sendToAiState,
+                onSelectTemplate = viewModel::selectSendToAiTemplate,
+                onUpdateCustomQuestion = viewModel::updateSendToAiCustomQuestion,
+                onUpdatePreviewText = viewModel::updateSendToAiPreviewText,
+                onRequestCopy = viewModel::requestSendToAiCopy,
+                onRequestShare = viewModel::requestSendToAiShare,
+                onConfirmPrivacyAndContinue = viewModel::confirmSendToAiPrivacyAndContinue,
+                onCancelPrivacyConfirmation = viewModel::cancelSendToAiPrivacyConfirmation,
+                onDismiss = viewModel::dismissSendToAiSheet
             )
         }
     }
