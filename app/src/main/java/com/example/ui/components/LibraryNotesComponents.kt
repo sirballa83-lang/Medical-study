@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -56,6 +57,7 @@ fun LibraryNoteCard(
     onEdit: (NotebookNoteEntity) -> Unit,
     onDelete: (NotebookNoteEntity) -> Unit,
     onMakeAnkiCard: (NotebookNoteEntity) -> Unit,
+    onSendToAi: (NotebookNoteEntity) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val activeTitle = documentsById[note.sourceDocumentId]?.title
@@ -185,19 +187,42 @@ fun LibraryNoteCard(
                 )
             }
 
-            OutlinedButton(
-                onClick = { onMakeAnkiCard(note) },
+            Row(
                 modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("make_anki_from_note_${note.id}")
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Default.Style,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text("Make Anki card")
+                OutlinedButton(
+                    onClick = { onMakeAnkiCard(note) },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("make_anki_from_note_${note.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Style,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Make Anki card")
+                }
+
+                OutlinedButton(
+                    onClick = { onSendToAi(note) },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("note_send_to_ai_${note.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Send,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Send to AI")
+                }
             }
         }
     }

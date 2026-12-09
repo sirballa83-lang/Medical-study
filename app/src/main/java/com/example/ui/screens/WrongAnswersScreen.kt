@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -55,6 +56,7 @@ import com.example.data.local.VignetteEntity
 import com.example.data.local.WrongAnswerLogEntity
 import com.example.data.model.ErrorType
 import com.example.data.model.QBankSourceFilter
+import com.example.data.model.SendToAiSourceRequest
 import com.example.data.model.SubjectTrack
 import com.example.data.model.TestSessionEngine
 import com.example.ui.components.ErrorTypeTaggerCard
@@ -72,6 +74,7 @@ fun WrongAnswersScreen(
     onRedoMissedBlock: (List<String>) -> Unit,
     onTagWrongAnswer: (vignetteId: String, errorType: String, note: String) -> Unit,
     onDeleteLog: (String) -> Unit,
+    onSendToAi: (SendToAiSourceRequest) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -415,8 +418,11 @@ fun WrongAnswersScreen(
                             }
 
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 TextButton(
                                     onClick = {
@@ -433,6 +439,59 @@ fun WrongAnswersScreen(
                                     ) {
                                         Text("Review 5-Phase")
                                     }
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val title = vignette?.title ?: "Question ${log.vignetteId}"
+                                        val bodyText = buildString {
+                                            append(title)
+                                            if (vignette != null) {
+                                                append("\n\n")
+                                                append(vignette.clinicalVignette)
+                                                val opts = TestSessionEngine.availableOptions(vignette)
+                                                if (opts.isNotEmpty()) {
+                                                    append("\n\nOptions:")
+                                                    opts.forEach { (letter, optText) ->
+                                                        append("\n$letter. $optText")
+                                                    }
+                                                }
+                                            }
+                                            append("\n\nYour answer: ${log.userAnswer} · Correct answer: ${log.correctAnswer}")
+                                            if (errLabel != "Untagged") {
+                                                append("\nError type: $errLabel")
+                                            }
+                                            if (log.note.isNotBlank()) {
+                                                append("\nMy note: ${log.note}")
+                                            }
+                                            if (vignette != null) {
+                                                append("\n\nDeductive reasoning: ${vignette.phase2DeductiveChain}")
+                                                if (vignette.ethiopianVsInternational.isNotBlank()) {
+                                                    append("\nGuideline note: ${vignette.ethiopianVsInternational}")
+                                                }
+                                                if (vignette.phase5SynapseLink.isNotBlank()) {
+                                                    append("\nSynapse link: ${vignette.phase5SynapseLink}")
+                                                }
+                                            }
+                                        }
+                                        onSendToAi(
+                                            SendToAiSourceRequest(
+                                                contentTitle = title,
+                                                bodyText = bodyText,
+                                                sourceLabel = null
+                                            )
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("wrong_log_send_to_ai_${log.vignetteId}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Send,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Send to AI")
                                 }
                             }
 

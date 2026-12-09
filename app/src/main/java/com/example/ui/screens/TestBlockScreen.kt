@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.OutlinedFlag
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -69,6 +70,7 @@ import com.example.data.model.ActiveTestBlockState
 import com.example.data.model.BlockMode
 import com.example.data.model.ErrorType
 import com.example.data.model.QBankSourceFilter
+import com.example.data.model.SendToAiSourceRequest
 import com.example.data.model.SubjectTrack
 import com.example.data.model.TestBlockResults
 import com.example.data.model.TestResultItem
@@ -810,6 +812,7 @@ fun TestResultsScreen(
     wrongAnswerLogs: List<WrongAnswerLogEntity>,
     onTagWrongAnswer: (vignetteId: String, errorType: String, note: String) -> Unit,
     onDone: () -> Unit,
+    onSendToAi: (SendToAiSourceRequest) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var reviewingItem by remember { mutableStateOf<TestResultItem?>(null) }
@@ -941,15 +944,32 @@ fun TestResultsScreen(
                                 text = "Q${item.index + 1} · $statusLabel · ${item.timeSpentSeconds}s",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = statusColor,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f)
                             )
-                            OutlinedButton(
-                                onClick = { reviewingItem = item },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("result_review_btn_${item.index}")
-                            ) {
-                                Text("Review")
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(
+                                    onClick = { onSendToAi(buildTestResultSendRequest(item, log)) },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("result_send_to_ai_${item.index}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Send,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Send to AI")
+                                }
+                                OutlinedButton(
+                                    onClick = { reviewingItem = item },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("result_review_btn_${item.index}")
+                                ) {
+                                    Text("Review")
+                                }
                             }
                         }
                         Text(item.vignette.title, style = MaterialTheme.typography.titleSmall)
@@ -982,13 +1002,54 @@ fun TestResultsScreen(
     }
 
     reviewingItem?.let { item ->
+        val log = logsById[item.vignette.id]
         ResultExplanationDialog(
             item = item,
-            existingLog = logsById[item.vignette.id],
+            existingLog = log,
             onTagWrongAnswer = onTagWrongAnswer,
+            onSendToAi = { onSendToAi(buildTestResultSendRequest(item, log)) },
             onDismiss = { reviewingItem = null }
         )
     }
+}
+
+private fun buildTestResultSendRequest(
+    item: TestResultItem,
+    log: WrongAnswerLogEntity?
+): SendToAiSourceRequest {
+    val v = item.vignette
+    val bodyText = buildString {
+        append(v.title)
+        append("\n\n")
+        append(v.clinicalVignette)
+        val opts = TestSessionEngine.availableOptions(v)
+        if (opts.isNotEmpty()) {
+            append("\n\nOptions:")
+            opts.forEach { (letter, optText) ->
+                append("\n$letter. $optText")
+            }
+        }
+        append("\n\nYour answer: ${item.selectedOriginalOption ?: "Unanswered"} · Correct answer: ${v.correctOption}")
+        val errTag = ErrorType.fromStored(log?.errorType.orEmpty())?.tag
+        if (!errTag.isNullOrBlank()) {
+            append("\nError type: $errTag")
+        }
+        if (!log?.note.isNullOrBlank()) {
+            append("\nMy note: ${log?.note}")
+        }
+        append("\n\nDeductive reasoning: ${v.phase2DeductiveChain}")
+        if (v.ethiopianVsInternational.isNotBlank()) {
+            append("\nGuideline note: ${v.ethiopianVsInternational}")
+        }
+        if (v.phase5SynapseLink.isNotBlank()) {
+            append("\nSynapse link: ${v.phase5SynapseLink}")
+        }
+    }
+    return SendToAiSourceRequest(
+        contentTitle = "Q${item.index + 1} · ${v.title}",
+        bodyText = bodyText,
+        sourceLabel = null
+    )
 }
 
 @Composable
@@ -1008,6 +1069,7 @@ fun ResultExplanationDialog(
     item: TestResultItem,
     existingLog: WrongAnswerLogEntity?,
     onTagWrongAnswer: (vignetteId: String, errorType: String, note: String) -> Unit,
+    onSendToAi: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val optionsCount = TestSessionEngine.availableOptions(item.vignette).size
@@ -1059,6 +1121,22 @@ fun ResultExplanationDialog(
         confirmButton = {
             Button(onClick = onDismiss) {
                 Text("Close")
+            }
+        },
+        dismissButton = {
+            OutlinedButton(
+                onClick = onSendToAi,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("result_dialog_send_to_ai_${item.index}")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Send,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(4.dp))
+                Text("Send to AI")
             }
         }
     )

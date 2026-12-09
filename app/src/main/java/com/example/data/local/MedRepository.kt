@@ -3,6 +3,7 @@ package com.example.data.local
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import androidx.room.withTransaction
 import com.example.data.model.ActiveTestBlockState
 import com.example.data.model.AnkiCardTrack
 import com.example.data.model.ExamTrack
@@ -828,6 +829,49 @@ class MedRepository(
         } catch (e: Exception) {
             Log.e(TAG, "Failed to search library documents", e)
             emptyList()
+        }
+    }
+
+    // --- Phase 3E: Knowledge JSON Import (local-only, deterministic IDs) ---
+
+    suspend fun saveImportedKnowledge(
+        notes: List<NotebookNoteEntity>,
+        ankiCards: List<AnkiCardEntity>
+    ): Boolean = withContext(Dispatchers.IO) {
+        try {
+            db.withTransaction {
+                if (notes.isNotEmpty()) {
+                    db.notebookNoteDao().insertAll(notes)
+                }
+                if (ankiCards.isNotEmpty()) {
+                    db.ankiCardDao().insertAll(ankiCards)
+                }
+            }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to save imported knowledge batch", e)
+            false
+        }
+    }
+
+    suspend fun moveImportedNoteToNotebook(
+        noteId: String,
+        targetNotebookId: String
+    ): Boolean = withContext(Dispatchers.IO) {
+        val spec = SeedNotebookData.notebookSpecs.firstOrNull { it.id == targetNotebookId }
+            ?: return@withContext false
+        try {
+            val existing = db.notebookNoteDao().getById(noteId) ?: return@withContext false
+            db.notebookNoteDao().insert(
+                existing.copy(
+                    notebookId = spec.id,
+                    subjectTrackId = spec.subjectTrack.id
+                )
+            )
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to move imported note $noteId to $targetNotebookId", e)
+            false
         }
     }
 }

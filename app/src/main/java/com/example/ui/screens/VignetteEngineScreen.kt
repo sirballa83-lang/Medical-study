@@ -65,6 +65,7 @@ import com.example.data.model.ActiveTestBlockState
 import com.example.data.model.BlockMode
 import com.example.data.model.ExamTrack
 import com.example.data.model.QBankSourceFilter
+import com.example.data.model.SendToAiSourceRequest
 import com.example.data.model.SubjectTrack
 import com.example.data.model.TestBlockResults
 import com.example.data.model.TimerOption
@@ -113,6 +114,7 @@ fun VignetteEngineScreen(
     onTagWrongAnswer: (vignetteId: String, errorType: String, note: String) -> Unit,
     onNavigateWrongAnswers: () -> Unit,
     onNavigateProgress: () -> Unit,
+    onSendToAi: (SendToAiSourceRequest) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val vignettesById = remember(vignettes) { vignettes.associateBy { it.id } }
@@ -144,6 +146,7 @@ fun VignetteEngineScreen(
             wrongAnswerLogs = wrongAnswerLogs,
             onTagWrongAnswer = onTagWrongAnswer,
             onDone = onDismissBlockResults,
+            onSendToAi = onSendToAi,
             modifier = modifier
         )
         return

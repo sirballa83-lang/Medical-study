@@ -1,7 +1,10 @@
 package com.example.ui.screens
 
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -31,6 +34,9 @@ import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -46,6 +52,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -69,11 +76,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.AiVerificationKeys
+import com.example.data.local.KnowledgeImportUiState
 import com.example.data.local.NotebookNoteEntity
 import com.example.data.local.SeedNotebookData
 import com.example.data.model.NotebookSpec
+import com.example.data.model.SendToAiSourceRequest
 import com.example.ui.AiTaskState
 import com.example.ui.components.AiContentVerificationBar
+import com.example.ui.components.KnowledgeImportReviewDialog
+import com.example.ui.components.MoveImportedNoteNotebookDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -86,11 +97,27 @@ fun KnowledgeHubScreen(
     onCleanAndSaveTranscript: (raw: String, notebookId: String, examFocus: String) -> Unit,
     onClearTranscriptBanner: () -> Unit,
     onOpenLibraryNotes: () -> Unit = {},
+    onSendToAi: (SendToAiSourceRequest) -> Unit = {},
+    knowledgeImportState: KnowledgeImportUiState = KnowledgeImportUiState.Idle,
+    onImportKnowledgeJsonUri: (Uri) -> Unit = {},
+    onUpdateImportedNoteNotebook: (noteId: String, targetNotebookId: String) -> Unit = { _, _ -> },
+    onUpdateImportedAnkiNotebook: (cardId: String, targetNotebookId: String) -> Unit = { _, _ -> },
+    onConfirmSaveKnowledgeImport: () -> Unit = {},
+    onDismissKnowledgeImport: () -> Unit = {},
+    onMoveNoteToNotebook: (noteId: String, targetNotebookId: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     var selectedNotebook by remember { mutableStateOf<NotebookSpec?>(null) }
     var showTranscriptStudio by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+
+    val jsonPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            onImportKnowledgeJsonUri(uri)
+        }
+    }
 
     val libraryNoteCount = remember(notes) { notes.count { it.sourceDocumentId.isNotBlank() } }
 
@@ -119,6 +146,8 @@ fun KnowledgeHubScreen(
             onOpenCleaner = { showTranscriptStudio = true },
             onToggleBookmark = onToggleBookmark,
             onToggleVerified = onToggleVerified,
+            onSendToAi = onSendToAi,
+            onMoveNoteToNotebook = onMoveNoteToNotebook,
             modifier = modifier
         )
         return
@@ -162,7 +191,112 @@ fun KnowledgeHubScreen(
                             .fillMaxWidth()
                             .testTag("notebook_search_input")
                     )
+                    Button(
+                        onClick = { jsonPickerLauncher.launch(arrayOf("application/json")) },
+                        enabled = knowledgeImportState !is KnowledgeImportUiState.Loading,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("import_knowledge_json_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.UploadFile,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Import knowledge JSON")
+                    }
                 }
+            }
+
+            when (knowledgeImportState) {
+                is KnowledgeImportUiState.Loading -> {
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Text(knowledgeImportState.fileName, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
+                is KnowledgeImportUiState.Error -> {
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("knowledge_import_error_banner")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = knowledgeImportState.message,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    TextButton(onClick = onDismissKnowledgeImport) {
+                                        Text("Dismiss")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                is KnowledgeImportUiState.Saved -> {
+                    item {
+                        val summary = knowledgeImportState.summary
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("knowledge_import_saved_banner")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Imported ${summary.totalNotesSaved} note(s) and ${summary.totalAnkiCardsSaved} Cloze card(s) from ${summary.fileName}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                                )
+                                summary.countsPerNotebook.forEach { count ->
+                                    Text(
+                                        text = "• ${count.notebookTitle}: ${count.noteCount} notes, ${count.ankiCardCount} cards",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                }
+                                if (summary.unsortedBlockLabels.isNotEmpty()) {
+                                    Text(
+                                        text = "Items without automatic keyword match (assigned via review): ${summary.unsortedBlockLabels.joinToString("; ")}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    TextButton(onClick = onDismissKnowledgeImport) {
+                                        Text("Dismiss")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                else -> Unit
             }
 
             // Transcript Cleaner Studio Card
@@ -290,6 +424,16 @@ fun KnowledgeHubScreen(
             }
         }
     }
+
+    if (knowledgeImportState is KnowledgeImportUiState.Review) {
+        KnowledgeImportReviewDialog(
+            draft = knowledgeImportState.draft,
+            onUpdateNoteNotebook = onUpdateImportedNoteNotebook,
+            onUpdateAnkiNotebook = onUpdateImportedAnkiNotebook,
+            onConfirmSave = onConfirmSaveKnowledgeImport,
+            onCancel = onDismissKnowledgeImport
+        )
+    }
 }
 
 @Composable
@@ -301,12 +445,15 @@ private fun NotebookDetailView(
     onOpenCleaner: () -> Unit,
     onToggleBookmark: (NotebookNoteEntity) -> Unit,
     onToggleVerified: (key: String, verified: Boolean) -> Unit,
+    onSendToAi: (SendToAiSourceRequest) -> Unit = {},
+    onMoveNoteToNotebook: (noteId: String, targetNotebookId: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     var showPrompt by remember { mutableStateOf(false) }
+    var notePendingMove by remember { mutableStateOf<NotebookNoteEntity?>(null) }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -443,11 +590,45 @@ private fun NotebookDetailView(
                         note = note,
                         isVerified = verifyKey in verifiedKeys,
                         onToggleVerified = { checked -> onToggleVerified(verifyKey, checked) },
-                        onToggleBookmark = { onToggleBookmark(note) }
+                        onToggleBookmark = { onToggleBookmark(note) },
+                        onMoveToNotebook = if (note.id.startsWith("import_")) {
+                            { notePendingMove = note }
+                        } else {
+                            null
+                        },
+                        onSendToAi = {
+                            val bodyText = buildString {
+                                append(note.title)
+                                append("\n\n")
+                                append(note.cleanedMarkdown.trim())
+                                if (note.auditCorrectionNote.isNotBlank()) {
+                                    append("\n\nAudit Note: ${note.auditCorrectionNote.trim()}")
+                                }
+                            }
+                            onSendToAi(
+                                SendToAiSourceRequest(
+                                    contentTitle = note.title,
+                                    bodyText = bodyText,
+                                    sourceLabel = null
+                                )
+                            )
+                        }
                     )
                 }
             }
         }
+    }
+
+    notePendingMove?.let { movingNote ->
+        MoveImportedNoteNotebookDialog(
+            noteTitle = movingNote.title,
+            currentNotebookId = movingNote.notebookId,
+            onSelectTargetNotebook = { targetId ->
+                onMoveNoteToNotebook(movingNote.id, targetId)
+                notePendingMove = null
+            },
+            onDismiss = { notePendingMove = null }
+        )
     }
 }
 
@@ -456,7 +637,9 @@ private fun NoteAuditCard(
     note: NotebookNoteEntity,
     isVerified: Boolean,
     onToggleVerified: (Boolean) -> Unit,
-    onToggleBookmark: () -> Unit
+    onToggleBookmark: () -> Unit,
+    onMoveToNotebook: (() -> Unit)? = null,
+    onSendToAi: () -> Unit
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -555,6 +738,43 @@ private fun NoteAuditCard(
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.padding(8.dp)
                     )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (onMoveToNotebook != null) {
+                    OutlinedButton(
+                        onClick = onMoveToNotebook,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("move_note_notebook_${note.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SwapHoriz,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Move to notebook")
+                    }
+                }
+                OutlinedButton(
+                    onClick = onSendToAi,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("notebook_note_send_to_ai_${note.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Send,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Send to AI")
                 }
             }
         }

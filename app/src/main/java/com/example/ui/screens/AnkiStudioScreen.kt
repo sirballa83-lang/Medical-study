@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -60,6 +61,7 @@ import com.example.data.local.AiVerificationKeys
 import com.example.data.local.AnkiCardEntity
 import com.example.data.local.DocumentEntity
 import com.example.data.model.AnkiCardTrack
+import com.example.data.model.SendToAiSourceRequest
 import com.example.data.model.SubjectTrack
 import com.example.data.model.formatLibrarySourceLabel
 import com.example.ui.AiTaskState
@@ -75,6 +77,7 @@ fun AnkiStudioScreen(
     onToggleVerified: (key: String, verified: Boolean) -> Unit,
     onDeleteCard: (String) -> Unit,
     onGenerateFastAnkiPair: (topic: String, subject: SubjectTrack) -> Unit,
+    onSendToAi: (SendToAiSourceRequest) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -295,12 +298,52 @@ fun AnkiStudioScreen(
                     isVerified = verifyKey in verifiedKeys,
                     onToggleVerified = { checked -> onToggleVerified(verifyKey, checked) },
                     onToggleMastered = { onToggleMastered(card) },
-                    onDelete = { onDeleteCard(card.id) }
+                    onDelete = { onDeleteCard(card.id) },
+                    onSendToAi = {
+                        val cleanFront = cleanAnkiHtml(card.front)
+                        val cleanBack = cleanAnkiHtml(card.back)
+                        val sourceLabel = if (card.sourceDocumentId.isNotBlank()) {
+                            formatLibrarySourceLabel(
+                                activeDocumentTitle = documentsById[card.sourceDocumentId]?.title,
+                                fallbackDocumentTitle = card.extra,
+                                page = card.sourcePage
+                            )
+                        } else {
+                            null
+                        }
+                        val bodyText = buildString {
+                            append("Front: ")
+                            append(cleanFront)
+                            append("\n\nBack: ")
+                            append(cleanBack)
+                            if (card.sourceDocumentId.isBlank() && card.extra.isNotBlank()) {
+                                append("\n\nPearl: ")
+                                append(cleanAnkiHtml(card.extra))
+                            }
+                        }
+                        onSendToAi(
+                            SendToAiSourceRequest(
+                                contentTitle = "Anki Card",
+                                bodyText = bodyText,
+                                sourceLabel = sourceLabel
+                            )
+                        )
+                    }
                 )
             }
         }
     }
 }
+
+private fun cleanAnkiHtml(raw: String): String =
+    raw.replace("<br>", "\n")
+        .replace("<br/>", "\n")
+        .replace("<br />", "\n")
+        .replace("<b>", "")
+        .replace("</b>", "")
+        .replace("<i>", "")
+        .replace("</i>", "")
+        .trim()
 
 @Composable
 private fun AnkiStudyCardItem(
@@ -310,7 +353,8 @@ private fun AnkiStudyCardItem(
     isVerified: Boolean,
     onToggleVerified: (Boolean) -> Unit,
     onToggleMastered: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onSendToAi: () -> Unit
 ) {
     var revealed by remember(card.id) { mutableStateOf(false) }
     val subjectLabel = SubjectTrack.entries.find { it.id == card.subjectTrackId }?.shortName ?: card.subjectTrackId
@@ -415,11 +459,32 @@ private fun AnkiStudyCardItem(
                 }
             }
 
-            TextButton(
-                onClick = { revealed = !revealed },
-                contentPadding = PaddingValues(0.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(if (revealed) "Hide Answer" else "Tap Card to Reveal Answer")
+                TextButton(
+                    onClick = { revealed = !revealed },
+                    contentPadding = PaddingValues(0.dp)
+                ) {
+                    Text(if (revealed) "Hide Answer" else "Tap Card to Reveal Answer")
+                }
+
+                OutlinedButton(
+                    onClick = onSendToAi,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("anki_send_to_ai_${card.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Send,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Send to AI")
+                }
             }
         }
     }
