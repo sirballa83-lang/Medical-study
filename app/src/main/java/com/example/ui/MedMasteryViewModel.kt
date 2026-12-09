@@ -16,6 +16,10 @@ import com.example.data.local.DocumentBookmarkEntity
 import com.example.data.local.DocumentEntity
 import com.example.data.local.DocumentPageEntity
 import com.example.data.local.DocumentSummaryEntity
+import com.example.data.local.KnowledgeImportResultSummary
+import com.example.data.local.KnowledgeImportUiState
+import com.example.data.local.KnowledgeJsonImporter
+import com.example.data.local.KnowledgeJsonParseOutcome
 import com.example.data.local.LibraryAskCoordinator
 import com.example.data.local.LibraryAskUiState
 import com.example.data.local.LibraryImportOutcome
@@ -55,6 +59,7 @@ import com.example.data.remote.FirestoreRepository
 import com.example.notifications.StudyReminderScheduler
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.TimeoutCancellationException
@@ -72,6 +77,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val TAG = "MedMasteryViewModel"
 
@@ -189,6 +195,9 @@ class MedMasteryViewModel(
 
     private val _libraryImportState = MutableStateFlow<LibraryImportState>(LibraryImportState.Idle)
     val libraryImportState: StateFlow<LibraryImportState> = _libraryImportState.asStateFlow()
+
+    private val _knowledgeImportState = MutableStateFlow<KnowledgeImportUiState>(KnowledgeImportUiState.Idle)
+    val knowledgeImportState: StateFlow<KnowledgeImportUiState> = _knowledgeImportState.asStateFlow()
 
     private val _librarySearchQuery = MutableStateFlow("")
     val librarySearchQuery: StateFlow<String> = _librarySearchQuery.asStateFlow()
@@ -1285,5 +1294,83 @@ class MedMasteryViewModel(
 
     fun dismissSendToAiSheet() {
         sendToAiCoordinator.dismiss()
+    }
+
+    // --- Phase 3E: Knowledge JSON Import (no Gemini, no network, no Room schema changes) ---
+
+    fun importKnowledgeJsonUri(uri: Uri) {
+        viewModelScope.launch {
+            _knowledgeImportState.value = KnowledgeImportUiState.Loading("Reading JSON file...")
+            val outcome = withContext(Dispatchers.IO) {
+                KnowledgeJsonImporter.parseFromUri(appContext, uri)
+            }
+            _knowledgeImportState.value = when (outcome) {
+                is KnowledgeJsonParseOutcome.Success -> KnowledgeImportUiState.Review(outcome.draft)
+                is KnowledgeJsonParseOutcome.Error -> KnowledgeImportUiState.Error(outcome.message)
+            }
+        }
+    }
+
+    fun parseKnowledgeJsonText(rawJson: String, fileName: String) {
+        _knowledgeImportState.value = when (val outcome = KnowledgeJsonImporter.parseJson(rawJson, fileName)) {
+            is KnowledgeJsonParseOutcome.Success -> KnowledgeImportUiState.Review(outcome.draft)
+            is KnowledgeJsonParseOutcome.Error -> KnowledgeImportUiState.Error(outcome.message)
+        }
+    }
+
+    fun updateImportedNoteNotebook(noteId: String, targetNotebookId: String) {
+        val current = _knowledgeImportState.value as? KnowledgeImportUiState.Review ?: return
+        val updatedNotes = current.draft.notes.map { note ->
+            if (note.id == noteId) note.copy(selectedNotebookId = targetNotebookId) else note
+        }
+        _knowledgeImportState.value = KnowledgeImportUiState.Review(
+            current.draft.copy(notes = updatedNotes)
+        )
+    }
+
+    fun updateImportedAnkiNotebook(cardId: String, targetNotebookId: String) {
+        val current = _knowledgeImportState.value as? KnowledgeImportUiState.Review ?: return
+        val updatedCards = current.draft.ankiCards.map { card ->
+            if (card.id == cardId) card.copy(selectedNotebookId = targetNotebookId) else card
+        }
+        _knowledgeImportState.value = KnowledgeImportUiState.Review(
+            current.draft.copy(ankiCards = updatedCards)
+        )
+    }
+
+    fun confirmSaveKnowledgeImport() {
+        val current = _knowledgeImportState.value as? KnowledgeImportUiState.Review ?: return
+        val draft = current.draft
+        viewModelScope.launch {
+            val noteEntities = KnowledgeJsonImporter.toNoteEntities(draft)
+            val cardEntities = KnowledgeJsonImporter.toAnkiCardEntities(draft)
+            val ok = repository.saveImportedKnowledge(noteEntities, cardEntities)
+            if (ok) {
+                _knowledgeImportState.value = KnowledgeImportUiState.Saved(
+                    KnowledgeImportResultSummary(
+                        fileName = draft.fileName,
+                        totalNotesSaved = noteEntities.size,
+                        totalAnkiCardsSaved = cardEntities.size,
+                        countsPerNotebook = draft.countsPerNotebook(),
+                        unsortedBlockLabels = draft.unsortedBlockLabels,
+                        skippedMalformedAnkiRows = draft.skippedMalformedAnkiRows
+                    )
+                )
+            } else {
+                _knowledgeImportState.value = KnowledgeImportUiState.Error(
+                    "Failed to save imported knowledge into local database."
+                )
+            }
+        }
+    }
+
+    fun dismissKnowledgeImport() {
+        _knowledgeImportState.value = KnowledgeImportUiState.Idle
+    }
+
+    fun moveNoteToNotebook(noteId: String, targetNotebookId: String) {
+        viewModelScope.launch {
+            repository.moveImportedNoteToNotebook(noteId, targetNotebookId)
+        }
     }
 }

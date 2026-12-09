@@ -332,6 +332,7 @@ private fun MedMasteryAppShell(
     val sendToAiState by viewModel.sendToAiState.collectAsStateWithLifecycle()
     val documentsById = remember(libraryDocuments) { libraryDocuments.associateBy { it.id } }
     val libraryImportState by viewModel.libraryImportState.collectAsStateWithLifecycle()
+    val knowledgeImportState by viewModel.knowledgeImportState.collectAsStateWithLifecycle()
     val librarySearchQuery by viewModel.librarySearchQuery.collectAsStateWithLifecycle()
     val librarySearchResults by viewModel.librarySearchResults.collectAsStateWithLifecycle()
 
@@ -588,7 +589,14 @@ private fun MedMasteryAppShell(
                             onCleanAndSaveTranscript = viewModel::cleanAndSaveTranscript,
                             onClearTranscriptBanner = viewModel::clearTranscriptBanner,
                             onOpenLibraryNotes = openLibraryNotes,
-                            onSendToAi = viewModel::openSendToAi
+                            onSendToAi = viewModel::openSendToAi,
+                            knowledgeImportState = knowledgeImportState,
+                            onImportKnowledgeJsonUri = viewModel::importKnowledgeJsonUri,
+                            onUpdateImportedNoteNotebook = viewModel::updateImportedNoteNotebook,
+                            onUpdateImportedAnkiNotebook = viewModel::updateImportedAnkiNotebook,
+                            onConfirmSaveKnowledgeImport = viewModel::confirmSaveKnowledgeImport,
+                            onDismissKnowledgeImport = viewModel::dismissKnowledgeImport,
+                            onMoveNoteToNotebook = viewModel::moveNoteToNotebook
                         )
                     }
                     composable(AppDestination.QBank.route) {
