@@ -274,7 +274,7 @@ fun AuthScreen(
                     ) {
                         AuthHighlightRow(
                             icon = Icons.Default.Quiz,
-                            title = "609+ OnCourse Clinical Vignettes",
+                            title = "1,490+ OnCourse Clinical Vignettes",
                             subtitle = "5-phase reasoning chains, distractor audits & STG/ATLS comparisons"
                         )
                         AuthHighlightRow(

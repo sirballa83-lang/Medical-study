@@ -12,13 +12,17 @@ import kotlin.random.Random
 enum class QBankSourceFilter(val label: String, val tagKey: String) {
     ALL("All", "all"),
     STEP_3("Step 3 Core", "step3"),
+    ERMP_2022("ERMP 2022", "ermp2022"),
+    EMLE_2021("EMLE 2021", "emle2021"),
     ERMP_2021("ERMP 2021", "ermp2021"),
     ERMP_2020("ERMP 2020", "ermp2020"),
     ERMP_2019("ERMP 2019", "ermp2019");
 
     fun matches(vignetteId: String): Boolean = when (this) {
         ALL -> true
-        STEP_3 -> !vignetteId.startsWith("ermp_")
+        STEP_3 -> !vignetteId.startsWith("ermp_") && !vignetteId.startsWith("emle_")
+        ERMP_2022 -> vignetteId.startsWith("ermp_2022_")
+        EMLE_2021 -> vignetteId.startsWith("emle_2021_")
         ERMP_2021 -> vignetteId.startsWith("ermp_2021_")
         ERMP_2020 -> vignetteId.startsWith("ermp_2020_")
         ERMP_2019 -> vignetteId.startsWith("ermp_2019_")
@@ -26,6 +30,8 @@ enum class QBankSourceFilter(val label: String, val tagKey: String) {
 
     companion object {
         fun fromVignetteId(vignetteId: String): QBankSourceFilter = when {
+            vignetteId.startsWith("ermp_2022_") -> ERMP_2022
+            vignetteId.startsWith("emle_2021_") -> EMLE_2021
             vignetteId.startsWith("ermp_2021_") -> ERMP_2021
             vignetteId.startsWith("ermp_2020_") -> ERMP_2020
             vignetteId.startsWith("ermp_2019_") -> ERMP_2019

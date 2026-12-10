@@ -22,7 +22,7 @@ import org.json.JSONObject
 import java.util.UUID
 
 private const val TAG = "MedRepository"
-private const val EXPECTED_BASE_VIGNETTE_COUNT = 609 // 10 Step 3 + 599 ERMP
+private const val EXPECTED_BASE_VIGNETTE_COUNT = 1494 // 10 Step 3 + 599 ERMP 2019-2021 + 156 ERMP 2022 + 729 EMLE 2021
 private const val PREFS_SYNC_META = "med_mastery_sync_meta"
 private const val KEY_LAST_UID = "last_synced_uid"
 private const val KEY_GUEST_EXAM_TRACK = "guest_exam_track"
@@ -402,43 +402,49 @@ class MedRepository(
     }
 
     private fun loadErmpVignettesFromAssets(): List<VignetteEntity> {
-        return try {
-            val rawJson = context.assets.open("ermp_vignettes.json").bufferedReader().use { it.readText() }
-            val array = JSONArray(rawJson)
-            val result = ArrayList<VignetteEntity>(array.length())
-            for (i in 0 until array.length()) {
-                val obj = array.getJSONObject(i)
-                result.add(
-                    VignetteEntity(
-                        id = obj.getString("id"),
-                        subjectTrackId = obj.getString("subjectTrackId"),
-                        examTracksCsv = obj.getString("examTracksCsv"),
-                        confidenceTag = obj.getString("confidenceTag"),
-                        title = obj.getString("title"),
-                        clinicalVignette = obj.getString("clinicalVignette"),
-                        optionA = obj.optString("optionA", ""),
-                        optionB = obj.optString("optionB", ""),
-                        optionC = obj.optString("optionC", ""),
-                        optionD = obj.optString("optionD", ""),
-                        optionE = obj.optString("optionE", ""),
-                        correctOption = obj.getString("correctOption"),
-                        phase1ProbeHint = obj.getString("phase1ProbeHint"),
-                        phase2DeductiveChain = obj.getString("phase2DeductiveChain"),
-                        phase3DistractorAudit = obj.getString("phase3DistractorAudit"),
-                        phase4RevisionRows = obj.getString("phase4RevisionRows"),
-                        ethiopianVsInternational = obj.getString("ethiopianVsInternational"),
-                        phase5SynapseLink = obj.getString("phase5SynapseLink"),
-                        similarConceptFollowup = obj.getString("similarConceptFollowup"),
-                        isAiGenerated = false,
-                        createdAt = obj.getLong("createdAt")
+        val assetFiles = listOf(
+            "ermp_vignettes.json",
+            "ermp_2022_vignettes.json",
+            "emle_2021_vignettes.json"
+        )
+        val result = ArrayList<VignetteEntity>(1500)
+        for (fileName in assetFiles) {
+            try {
+                val rawJson = context.assets.open(fileName).bufferedReader().use { it.readText() }
+                val array = JSONArray(rawJson)
+                for (i in 0 until array.length()) {
+                    val obj = array.getJSONObject(i)
+                    result.add(
+                        VignetteEntity(
+                            id = obj.getString("id"),
+                            subjectTrackId = obj.getString("subjectTrackId"),
+                            examTracksCsv = obj.getString("examTracksCsv"),
+                            confidenceTag = obj.getString("confidenceTag"),
+                            title = obj.getString("title"),
+                            clinicalVignette = obj.getString("clinicalVignette"),
+                            optionA = obj.optString("optionA", ""),
+                            optionB = obj.optString("optionB", ""),
+                            optionC = obj.optString("optionC", ""),
+                            optionD = obj.optString("optionD", ""),
+                            optionE = obj.optString("optionE", ""),
+                            correctOption = obj.getString("correctOption"),
+                            phase1ProbeHint = obj.getString("phase1ProbeHint"),
+                            phase2DeductiveChain = obj.getString("phase2DeductiveChain"),
+                            phase3DistractorAudit = obj.getString("phase3DistractorAudit"),
+                            phase4RevisionRows = obj.getString("phase4RevisionRows"),
+                            ethiopianVsInternational = obj.getString("ethiopianVsInternational"),
+                            phase5SynapseLink = obj.getString("phase5SynapseLink"),
+                            similarConceptFollowup = obj.getString("similarConceptFollowup"),
+                            isAiGenerated = false,
+                            createdAt = obj.getLong("createdAt")
+                        )
                     )
-                )
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to parse $fileName from assets", e)
             }
-            result
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to parse ermp_vignettes.json from assets", e)
-            emptyList()
         }
+        return result
     }
 
     suspend fun toggleBookmark(noteId: String, bookmarked: Boolean) = withContext(Dispatchers.IO) {

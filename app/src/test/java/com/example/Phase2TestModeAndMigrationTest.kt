@@ -8,11 +8,14 @@ import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.AnkiTsvExporter
 import com.example.data.local.MedMasteryDatabase
+import com.example.data.local.MedRepository
+import com.example.data.local.VignetteAttemptEntity
 import com.example.data.local.VignetteEntity
 import com.example.data.local.WrongAnswerLogEntity
 import com.example.data.model.BlockMode
 import com.example.data.model.ErrorType
 import com.example.data.model.QBankSourceFilter
+import com.example.data.model.SubjectTrack
 import com.example.data.model.TestSessionEngine
 import com.example.data.model.TimerOption
 import kotlinx.coroutines.test.runTest
@@ -329,5 +332,88 @@ class Phase2TestModeAndMigrationTest {
         assertTrue(back.contains("B) Immediate needle decompression"))
         assertTrue(back.contains(ErrorType.DOSE_DETAIL.tag))
         assertTrue(back.contains("&lt;depth&gt;<br>second line"))
+    }
+
+    @Test
+    fun `source filters accurately distinguish ERMP 2022 EMLE 2021 and Step 3 vignettes`() {
+        assertTrue(QBankSourceFilter.ERMP_2022.matches("ermp_2022_q001"))
+        assertFalse(QBankSourceFilter.ERMP_2022.matches("emle_2021_q001"))
+        assertFalse(QBankSourceFilter.STEP_3.matches("ermp_2022_q001"))
+        assertFalse(QBankSourceFilter.STEP_3.matches("emle_2021_q001"))
+        assertTrue(QBankSourceFilter.EMLE_2021.matches("emle_2021_q729"))
+
+        assertEquals(QBankSourceFilter.ERMP_2022, QBankSourceFilter.fromVignetteId("ermp_2022_q154"))
+        assertEquals(QBankSourceFilter.EMLE_2021, QBankSourceFilter.fromVignetteId("emle_2021_q007"))
+        assertEquals(QBankSourceFilter.STEP_3, QBankSourceFilter.fromVignetteId("st3_cardio_001"))
+    }
+
+    @Test
+    fun `repository seeds all 1494 vignettes including ERMP 2022 and EMLE 2021 cleanly with valid 5-phase fields`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, MedMasteryDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo = MedRepository(db, context)
+            repo.ensureSeeded()
+
+            val all = db.vignetteDao().getAllOnce()
+            assertEquals(1494, all.size)
+
+            val ermp2022 = all.filter { QBankSourceFilter.ERMP_2022.matches(it.id) }
+            val emle2021 = all.filter { QBankSourceFilter.EMLE_2021.matches(it.id) }
+            assertEquals(156, ermp2022.size)
+            assertEquals(729, emle2021.size)
+
+            val validSubjects = SubjectTrack.entries.map { it.id }.toSet()
+            val idRegex = Regex("^[a-zA-Z0-9_-]{1,128}$")
+            (ermp2022 + emle2021).forEach { v ->
+                assertTrue("Invalid ID ${v.id}", idRegex.matches(v.id))
+                assertTrue("Invalid subject ${v.subjectTrackId} on ${v.id}", v.subjectTrackId in validSubjects)
+                val opts = TestSessionEngine.availableOptions(v).toMap()
+                assertTrue("Expected >= 4 options on ${v.id}", opts.size >= 4)
+                assertTrue("Missing correctOption ${v.correctOption} on ${v.id}", opts.containsKey(v.correctOption))
+                assertTrue("Empty Phase 1 on ${v.id}", v.phase1ProbeHint.isNotBlank())
+                assertTrue("Empty Phase 2 on ${v.id}", v.phase2DeductiveChain.isNotBlank())
+                assertTrue("Malformed Phase 3 on ${v.id}", v.phase3DistractorAudit.contains("||"))
+                assertTrue("Malformed Phase 4 on ${v.id}", v.phase4RevisionRows.contains("||"))
+                assertTrue("Empty Phase 5 on ${v.id}", v.phase5SynapseLink.isNotBlank())
+            }
+
+            // Record an attempt and confirm re-seeding is idempotent and preserves user attempt
+            repo.recordAttempt("ermp_2022_q001", "internal_medicine", "A", isCorrect = true)
+            repo.ensureSeeded()
+            assertEquals(1494, db.vignetteDao().count())
+            assertEquals(1, db.vignetteAttemptDao().getAllOnce().size)
+
+            // Verify timed Test Block creation from new banks
+            val ermpBlock = TestSessionEngine.createBlock(
+                allVignettes = all,
+                subjectFilter = null,
+                sourceFilter = QBankSourceFilter.ERMP_2022,
+                questionCount = 20,
+                mode = BlockMode.TEST,
+                timerOption = TimerOption.SEC_60,
+                random = Random(7)
+            )
+            assertNotNull(ermpBlock)
+            assertEquals(20, ermpBlock!!.questionIds.size)
+            assertTrue(ermpBlock.questionIds.all { it.startsWith("ermp_2022_") })
+
+            val emleBlock = TestSessionEngine.createBlock(
+                allVignettes = all,
+                subjectFilter = null,
+                sourceFilter = QBankSourceFilter.EMLE_2021,
+                questionCount = 40,
+                mode = BlockMode.PRACTICE,
+                timerOption = TimerOption.OFF,
+                random = Random(9)
+            )
+            assertNotNull(emleBlock)
+            assertEquals(40, emleBlock!!.questionIds.size)
+            assertTrue(emleBlock.questionIds.all { it.startsWith("emle_2021_") })
+        } finally {
+            db.close()
+        }
     }
 }
