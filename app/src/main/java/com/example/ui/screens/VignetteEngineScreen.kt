@@ -74,14 +74,6 @@ import com.example.ui.components.AiContentVerificationBar
 import com.example.ui.components.ErrorTypeTaggerCard
 import com.example.ui.components.OnCourseExplanationPanel
 
-private enum class SourceFilter(val label: String, val tagKey: String) {
-    ALL("All Sources", "all"),
-    STEP_3("Step 3 Core", "step3"),
-    ERMP_2021("ERMP 2021", "ermp2021"),
-    ERMP_2020("ERMP 2020", "ermp2020"),
-    ERMP_2019("ERMP 2019", "ermp2019")
-}
-
 @Composable
 fun VignetteEngineScreen(
     vignettes: List<VignetteEntity>,
@@ -157,7 +149,7 @@ fun VignetteEngineScreen(
     var topicInput by remember { mutableStateOf("") }
     var useHighThinking by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
-    var sourceFilter by remember { mutableStateOf(SourceFilter.ALL) }
+    var sourceFilter by remember { mutableStateOf(QBankSourceFilter.ALL) }
     var visibleLimit by remember { mutableIntStateOf(30) }
 
     LaunchedEffect(selectedSubject, searchQuery, sourceFilter) {
@@ -167,21 +159,21 @@ fun VignetteEngineScreen(
     val subjectCounts = remember(vignettes) {
         vignettes.groupingBy { it.subjectTrackId }.eachCount()
     }
+    val sourceCounts = remember(vignettes) {
+        QBankSourceFilter.entries.associateWith { src ->
+            vignettes.count { src.matches(it.id) }
+        }
+    }
 
     val filteredVignettes = remember(vignettes, selectedSubject, searchQuery, sourceFilter) {
         val query = searchQuery.trim().lowercase()
         vignettes.filter { v ->
             val matchesSubject = selectedSubject == null || v.subjectTrackId == selectedSubject.id
-            val matchesSource = when (sourceFilter) {
-                SourceFilter.ALL -> true
-                SourceFilter.STEP_3 -> !v.id.startsWith("ermp_")
-                SourceFilter.ERMP_2021 -> v.id.startsWith("ermp_2021_")
-                SourceFilter.ERMP_2020 -> v.id.startsWith("ermp_2020_")
-                SourceFilter.ERMP_2019 -> v.id.startsWith("ermp_2019_")
-            }
+            val matchesSource = sourceFilter.matches(v.id)
             val matchesQuery = query.isEmpty() ||
                 v.title.lowercase().contains(query) ||
                 v.clinicalVignette.lowercase().contains(query) ||
+                v.examTracksCsv.lowercase().contains(query) ||
                 v.id.lowercase().contains(query)
             matchesSubject && matchesSource && matchesQuery
         }
@@ -456,11 +448,13 @@ fun VignetteEngineScreen(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        SourceFilter.entries.forEach { src ->
+                        QBankSourceFilter.entries.forEach { src ->
+                            val chipName = if (src == QBankSourceFilter.ALL) "All Sources" else src.label
+                            val srcCount = sourceCounts[src] ?: 0
                             FilterChip(
                                 selected = sourceFilter == src,
                                 onClick = { sourceFilter = src },
-                                label = { Text(src.label) },
+                                label = { Text("$chipName ($srcCount)") },
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .testTag("qbank_source_${src.tagKey}")
@@ -515,11 +509,11 @@ fun VignetteEngineScreen(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (selectedSubject != null || sourceFilter != SourceFilter.ALL || searchQuery.isNotBlank()) {
+                    if (selectedSubject != null || sourceFilter != QBankSourceFilter.ALL || searchQuery.isNotBlank()) {
                         TextButton(
                             onClick = {
                                 onSelectSubject(null)
-                                sourceFilter = SourceFilter.ALL
+                                sourceFilter = QBankSourceFilter.ALL
                                 searchQuery = ""
                             },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)

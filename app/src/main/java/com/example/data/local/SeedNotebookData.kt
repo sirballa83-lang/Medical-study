@@ -55,13 +55,13 @@ object SeedNotebookData {
     val internalGuidelines: List<InternalGuidelineDoc> = listOf(
         InternalGuidelineDoc(
             id = "doc_ermp_papers",
-            title = "ERMP Past Papers (2019, 2020, 2021) Synthesis",
+            title = "ERMP Past Papers (2019-2022) & EMLE 2021 QBank",
             category = "ERMP 2027 Core",
-            summary = "Consolidated third-order recall patterns from ERMP 2019-2021 across Surgery, OB/GYN, Pediatrics, Internal Medicine, and Ethics.",
+            summary = "Consolidated third-order vignettes & 5-phase case analyses from ERMP 2019-2022 and 10 EMLE Sep-Oct 2021 trial exams (1,484 QBank cases).",
             keyHighlights = listOf(
-                "Trauma & Acute Abdomen: Sigmoid volvulus endoscopic detorsion vs. gangrene Hartmann; typhoid ileal perforation resuscitation before laparotomy.",
-                "Infectious Diseases: Ethiopian TLD first-line ART, timing ART in TB vs. cryptococcal meningitis (IRIS prevention), IV artesunate in severe malaria.",
-                "Pediatrics: SAM F-75 stabilization (no iron initially), hypoglycemia <54 mg/dL 5 mL/kg D10W, Plan C dehydration volume."
+                "ERMP 2022 Recalls Audited: Fixed White-Coat vs Masked HTN, Salbutamol rescue vs Prednisolone in acute asthma, Nephrogenic DI vs Psychogenic Polydipsia, MgSO4 seizures vs Hydralazine/Labetalol anti-HTN in severe preeclampsia, COHb vs false-normal SpO2, and EGD-first for melena.",
+                "EMLE 2021 Trial Papers (Sep 1-5 & Oct 1-5): Deduplicated 729 clinical vignettes across IM, Surgery, OB/GYN, Pediatrics, and subspecialties with repaired clue cells (BV) and vascular dementia keys.",
+                "Trauma, ID & Peds High-Yield: Sigmoid volvulus endoscopic detorsion vs Hartmann; TLD ART & IRIS timing; SAM F-75 stabilization (no initial iron) and Plan B 75 mL/kg ORS."
             )
         ),
         InternalGuidelineDoc(
