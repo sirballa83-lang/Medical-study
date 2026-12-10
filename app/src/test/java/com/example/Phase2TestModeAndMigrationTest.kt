@@ -335,20 +335,26 @@ class Phase2TestModeAndMigrationTest {
     }
 
     @Test
-    fun `source filters accurately distinguish ERMP 2022 EMLE 2021 and Step 3 vignettes`() {
+    fun `source filters accurately distinguish ERMP 2022 EMLE 2021 ERMP legacy and Step 3 vignettes`() {
         assertTrue(QBankSourceFilter.ERMP_2022.matches("ermp_2022_q001"))
-        assertFalse(QBankSourceFilter.ERMP_2022.matches("emle_2021_q001"))
+        assertTrue(QBankSourceFilter.ERMP_2022.matches("ermp_2022_u01"))
+        assertFalse(QBankSourceFilter.ERMP_2022.matches("ermp_2021_p2_q001"))
+        assertTrue(QBankSourceFilter.EMLE_2021.matches("emle_2021_q001"))
+        assertTrue(QBankSourceFilter.EMLE_2021.matches("emle_2021_q668"))
+        assertFalse(QBankSourceFilter.EMLE_2021.matches("ermp_2022_q001"))
         assertFalse(QBankSourceFilter.STEP_3.matches("ermp_2022_q001"))
+        assertFalse(QBankSourceFilter.STEP_3.matches("ermp_2020_7"))
         assertFalse(QBankSourceFilter.STEP_3.matches("emle_2021_q001"))
-        assertTrue(QBankSourceFilter.EMLE_2021.matches("emle_2021_q729"))
+        assertTrue(QBankSourceFilter.STEP_3.matches("st3_cardio_001"))
 
-        assertEquals(QBankSourceFilter.ERMP_2022, QBankSourceFilter.fromVignetteId("ermp_2022_q154"))
-        assertEquals(QBankSourceFilter.EMLE_2021, QBankSourceFilter.fromVignetteId("emle_2021_q007"))
+        assertEquals(QBankSourceFilter.ERMP_2022, QBankSourceFilter.fromVignetteId("ermp_2022_u12"))
+        assertEquals(QBankSourceFilter.EMLE_2021, QBankSourceFilter.fromVignetteId("emle_2021_q668"))
+        assertEquals(QBankSourceFilter.ERMP_2021, QBankSourceFilter.fromVignetteId("ermp_2021_p2_q001"))
         assertEquals(QBankSourceFilter.STEP_3, QBankSourceFilter.fromVignetteId("st3_cardio_001"))
     }
 
     @Test
-    fun `repository seeds all 1494 vignettes including ERMP 2022 and EMLE 2021 cleanly with valid 5-phase fields`() = runTest {
+    fun `repository seeds all 1417 vignettes including bespoke ERMP 2022 and EMLE 2021 and purges stale rows on v4 upgrade`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, MedMasteryDatabase::class.java)
             .allowMainThreadQueries()
@@ -358,37 +364,79 @@ class Phase2TestModeAndMigrationTest {
             repo.ensureSeeded()
 
             val all = db.vignetteDao().getAllOnce()
-            assertEquals(1494, all.size)
+            assertEquals(1417, all.size)
 
             val ermp2022 = all.filter { QBankSourceFilter.ERMP_2022.matches(it.id) }
             val emle2021 = all.filter { QBankSourceFilter.EMLE_2021.matches(it.id) }
-            assertEquals(156, ermp2022.size)
-            assertEquals(729, emle2021.size)
+            assertEquals(140, ermp2022.size)
+            assertEquals(668, emle2021.size)
 
             val validSubjects = SubjectTrack.entries.map { it.id }.toSet()
             val idRegex = Regex("^[a-zA-Z0-9_-]{1,128}$")
-            (ermp2022 + emle2021).forEach { v ->
-                assertTrue("Invalid ID ${v.id}", idRegex.matches(v.id))
-                assertTrue("Invalid subject ${v.subjectTrackId} on ${v.id}", v.subjectTrackId in validSubjects)
-                val opts = TestSessionEngine.availableOptions(v).toMap()
-                assertTrue("Expected >= 4 options on ${v.id}", opts.size >= 4)
-                assertTrue("Missing correctOption ${v.correctOption} on ${v.id}", opts.containsKey(v.correctOption))
-                assertTrue("Empty Phase 1 on ${v.id}", v.phase1ProbeHint.isNotBlank())
-                assertTrue("Empty Phase 2 on ${v.id}", v.phase2DeductiveChain.isNotBlank())
-                assertTrue("Malformed Phase 3 on ${v.id}", v.phase3DistractorAudit.contains("||"))
-                assertTrue("Malformed Phase 4 on ${v.id}", v.phase4RevisionRows.contains("||"))
-                assertTrue("Empty Phase 5 on ${v.id}", v.phase5SynapseLink.isNotBlank())
+            val bannedBoilerplate = listOf(
+                "Identify the discriminating clinical trigger in",
+                "Less appropriate:",
+                "Differential Traps",
+                "How does management shift if"
+            )
+
+            fun assertBespokeBankValid(vignettes: List<VignetteEntity>, fourOptionIds: Set<String>) {
+                vignettes.forEach { v ->
+                    assertTrue("Invalid ID ${v.id}", idRegex.matches(v.id))
+                    assertTrue("Invalid subject ${v.subjectTrackId} on ${v.id}", v.subjectTrackId in validSubjects)
+                    val opts = TestSessionEngine.availableOptions(v).toMap()
+                    val expectedOpts = if (v.id in fourOptionIds) 4 else 5
+                    assertEquals("Expected $expectedOpts options on ${v.id}", expectedOpts, opts.size)
+                    assertTrue("Missing correctOption ${v.correctOption} on ${v.id}", opts.containsKey(v.correctOption))
+                    assertTrue("Empty Phase 1 on ${v.id}", v.phase1ProbeHint.isNotBlank())
+                    assertTrue("Empty Phase 2 on ${v.id}", v.phase2DeductiveChain.isNotBlank())
+                    val auditRows = v.phase3DistractorAudit.split(";;").filter { it.contains("||") }
+                    assertEquals("Audit row count mismatch on ${v.id}", expectedOpts, auditRows.size)
+                    val correctAuditRow = auditRows.firstOrNull { it.startsWith("${v.correctOption}||") }
+                    assertNotNull("Missing audit row for correct option ${v.correctOption} on ${v.id}", correctAuditRow)
+                    val correctBody = correctAuditRow!!.split("||", limit = 2)[1].trim()
+                    assertTrue("Correct audit row should start with CORRECT: on ${v.id}", correctBody.startsWith("CORRECT:"))
+                    assertTrue("Malformed Phase 4 on ${v.id}", v.phase4RevisionRows.contains("||"))
+                    v.phase4RevisionRows.split(";;").forEach { row ->
+                        val cols = row.split("||")
+                        assertEquals("Expected 3 columns in Phase 4 row on ${v.id}: $row", 3, cols.size)
+                        assertTrue("Empty Phase 4 column on ${v.id}: $row", cols.all { it.trim().isNotEmpty() })
+                    }
+                    assertTrue("Empty Phase 5 on ${v.id}", v.phase5SynapseLink.isNotBlank())
+                    assertTrue("Followup missing answer arrow on ${v.id}", v.similarConceptFollowup.contains("->"))
+                    val fullText = listOf(
+                        v.phase1ProbeHint,
+                        v.phase2DeductiveChain,
+                        v.phase3DistractorAudit,
+                        v.phase4RevisionRows,
+                        v.phase5SynapseLink,
+                        v.similarConceptFollowup
+                    ).joinToString(" ")
+                    bannedBoilerplate.forEach { bad ->
+                        assertFalse("Unexpected boilerplate '$bad' on ${v.id}", fullText.contains(bad))
+                    }
+                }
             }
 
-            // Record an attempt and confirm re-seeding is idempotent and preserves user attempt
-            repo.recordAttempt("ermp_2022_q001", "internal_medicine", "A", isCorrect = true)
-            repo.ensureSeeded()
-            assertEquals(1494, db.vignetteDao().count())
-            assertEquals(1, db.vignetteAttemptDao().getAllOnce().size)
+            assertBespokeBankValid(ermp2022, emptySet())
+            assertBespokeBankValid(emle2021, setOf("emle_2021_q189"))
 
-            // Verify timed Test Block creation from new banks
+            // Simulate v3 database containing stale ERMP 2022 + stale EMLE 2021 rows + user attempts and verify v4 upgrade cleanup
+            context.getSharedPreferences("med_mastery_sync_meta", Context.MODE_PRIVATE)
+                .edit().putInt("qbank_content_version", 3).apply()
+            db.vignetteDao().insert(sampleVignette("ermp_2022_q999_stale"))
+            db.vignetteDao().insert(sampleVignette("emle_2021_q999_stale"))
+            repo.recordAttempt("ermp_2022_q001", "internal_medicine", "A", isCorrect = true)
+            repo.recordAttempt("emle_2021_q001", "internal_medicine", "B", isCorrect = false)
+            repo.ensureSeeded()
+            val upgradedAll = db.vignetteDao().getAllOnce()
+            assertEquals(1417, upgradedAll.size)
+            assertFalse(upgradedAll.any { it.id == "ermp_2022_q999_stale" || it.id == "emle_2021_q999_stale" })
+            assertEquals(2, db.vignetteAttemptDao().getAllOnce().size)
+
+            // Verify timed Test Block creation from ERMP 2022 and EMLE 2021 banks
             val ermpBlock = TestSessionEngine.createBlock(
-                allVignettes = all,
+                allVignettes = upgradedAll,
                 subjectFilter = null,
                 sourceFilter = QBankSourceFilter.ERMP_2022,
                 questionCount = 20,
@@ -401,16 +449,16 @@ class Phase2TestModeAndMigrationTest {
             assertTrue(ermpBlock.questionIds.all { it.startsWith("ermp_2022_") })
 
             val emleBlock = TestSessionEngine.createBlock(
-                allVignettes = all,
+                allVignettes = upgradedAll,
                 subjectFilter = null,
                 sourceFilter = QBankSourceFilter.EMLE_2021,
-                questionCount = 40,
-                mode = BlockMode.PRACTICE,
-                timerOption = TimerOption.OFF,
-                random = Random(9)
+                questionCount = 25,
+                mode = BlockMode.TEST,
+                timerOption = TimerOption.SEC_60,
+                random = Random(11)
             )
             assertNotNull(emleBlock)
-            assertEquals(40, emleBlock!!.questionIds.size)
+            assertEquals(25, emleBlock!!.questionIds.size)
             assertTrue(emleBlock.questionIds.all { it.startsWith("emle_2021_") })
         } finally {
             db.close()

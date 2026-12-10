@@ -55,13 +55,13 @@ object SeedNotebookData {
     val internalGuidelines: List<InternalGuidelineDoc> = listOf(
         InternalGuidelineDoc(
             id = "doc_ermp_papers",
-            title = "ERMP Past Papers (2019-2022) & EMLE 2021 QBank",
+            title = "ERMP (2019-2022) & EMLE 2021 QBank",
             category = "ERMP 2027 Core",
-            summary = "Consolidated third-order vignettes & 5-phase case analyses from ERMP 2019-2022 and 10 EMLE Sep-Oct 2021 trial exams (1,484 QBank cases).",
+            summary = "Consolidated third-order vignettes & full Socratic 5-phase case analyses across 1,407 QBank asset cases (599 ERMP 2019-2021 + 140 ERMP 2022 + 668 EMLE 2021; 1,417 total base vignettes with 10 Step 3 core cases).",
             keyHighlights = listOf(
-                "ERMP 2022 Recalls Audited: Fixed White-Coat vs Masked HTN, Salbutamol rescue vs Prednisolone in acute asthma, Nephrogenic DI vs Psychogenic Polydipsia, MgSO4 seizures vs Hydralazine/Labetalol anti-HTN in severe preeclampsia, COHb vs false-normal SpO2, and EGD-first for melena.",
-                "EMLE 2021 Trial Papers (Sep 1-5 & Oct 1-5): Deduplicated 729 clinical vignettes across IM, Surgery, OB/GYN, Pediatrics, and subspecialties with repaired clue cells (BV) and vascular dementia keys.",
-                "Trauma, ID & Peds High-Yield: Sigmoid volvulus endoscopic detorsion vs Hartmann; TLD ART & IRIS timing; SAM F-75 stabilization (no initial iron) and Plan B 75 mL/kg ORS."
+                "EMLE 2021 Upgraded Socratic Bank (668 cases, Sep1-Oct5): Individually authored clinical probes, deductive chains, option-by-option distractor audits, 3-column Phase 4 Ethiopian STG vs. international guideline matrices, and cross-system transfer follow-ups.",
+                "ERMP 2022 v2 Clinical Set (140 5-option cases, Q1-Q137 & U1-U12): Bespoke 5-phase reasoning chains & option-by-option distractor audits covering White-Coat vs Masked HTN, Salbutamol rescue vs Prednisolone in acute asthma, Nephrogenic DI, MgSO4 eclampsia prophylaxis, HIV VL <1000 vaginal delivery, and EGD-first for melena.",
+                "ERMP 2019-2021 Recall & Core Archive (599 cases): Full Ethiopian STG 2021, ACC/AHA, ACOG, ATLS 11th Ed., and WHO protocol cross-audits."
             )
         ),
         InternalGuidelineDoc(

@@ -72,6 +72,9 @@ interface VignetteDao {
     @Query("DELETE FROM vignettes WHERE isAiGenerated = 1")
     suspend fun deleteAiGenerated()
 
+    @Query("DELETE FROM vignettes WHERE isAiGenerated = 0 AND (id LIKE 'ermp_2022_%' OR id LIKE 'emle_2021_%')")
+    suspend fun deleteSeededErmp2022AndEmle2021()
+
     @Query("SELECT COUNT(*) FROM vignettes")
     suspend fun count(): Int
 }

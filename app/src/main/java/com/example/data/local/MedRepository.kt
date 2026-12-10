@@ -22,10 +22,12 @@ import org.json.JSONObject
 import java.util.UUID
 
 private const val TAG = "MedRepository"
-private const val EXPECTED_BASE_VIGNETTE_COUNT = 1494 // 10 Step 3 + 599 ERMP 2019-2021 + 156 ERMP 2022 + 729 EMLE 2021
+private const val EXPECTED_BASE_VIGNETTE_COUNT = 1417 // 10 Step 3 + 599 ERMP 2019-2021 + 140 ERMP 2022 + 668 EMLE 2021
+private const val CURRENT_QBANK_CONTENT_VERSION = 4
 private const val PREFS_SYNC_META = "med_mastery_sync_meta"
 private const val KEY_LAST_UID = "last_synced_uid"
 private const val KEY_GUEST_EXAM_TRACK = "guest_exam_track"
+private const val KEY_QBANK_CONTENT_VERSION = "qbank_content_version"
 private const val GUEST_UID = "__GUEST__"
 const val PHASE2_SYNC_NOTE_ID = "sync_phase2_test_log"
 
@@ -171,13 +173,35 @@ class MedRepository(
             if (db.notebookNoteDao().count() == 0) {
                 db.notebookNoteDao().insertAll(SeedNotebookData.seedNotes)
             }
-            if (db.vignetteDao().count() < EXPECTED_BASE_VIGNETTE_COUNT) {
-                db.vignetteDao().insertMissingVignettes(SeedVignetteAndAnkiData.seedVignettes)
+            val prefs = context.getSharedPreferences(PREFS_SYNC_META, Context.MODE_PRIVATE)
+            val storedBankVersion = prefs.getInt(KEY_QBANK_CONTENT_VERSION, 1)
+            val needsBankRefresh = storedBankVersion < CURRENT_QBANK_CONTENT_VERSION
+            if (needsBankRefresh || db.vignetteDao().count() < EXPECTED_BASE_VIGNETTE_COUNT) {
                 val ermpVignettes = loadErmpVignettesFromAssets()
-                if (ermpVignettes.isNotEmpty()) {
-                    ermpVignettes.chunked(100).forEach { batch ->
+                val refreshedV2Banks = ermpVignettes.filter {
+                    it.id.startsWith("ermp_2022_") || it.id.startsWith("emle_2021_")
+                }
+                val legacyBanks = ermpVignettes.filterNot {
+                    it.id.startsWith("ermp_2022_") || it.id.startsWith("emle_2021_")
+                }
+                db.withTransaction {
+                    db.vignetteDao().insertMissingVignettes(SeedVignetteAndAnkiData.seedVignettes)
+                    legacyBanks.chunked(100).forEach { batch ->
                         db.vignetteDao().insertMissingVignettes(batch)
                     }
+                    if (needsBankRefresh && refreshedV2Banks.isNotEmpty()) {
+                        db.vignetteDao().deleteSeededErmp2022AndEmle2021()
+                        refreshedV2Banks.chunked(100).forEach { batch ->
+                            db.vignetteDao().insertAll(batch)
+                        }
+                    } else if (refreshedV2Banks.isNotEmpty()) {
+                        refreshedV2Banks.chunked(100).forEach { batch ->
+                            db.vignetteDao().insertMissingVignettes(batch)
+                        }
+                    }
+                }
+                if (needsBankRefresh) {
+                    prefs.edit().putInt(KEY_QBANK_CONTENT_VERSION, CURRENT_QBANK_CONTENT_VERSION).apply()
                 }
             }
             if (db.ankiCardDao().count() == 0) {
@@ -407,7 +431,7 @@ class MedRepository(
             "ermp_2022_vignettes.json",
             "emle_2021_vignettes.json"
         )
-        val result = ArrayList<VignetteEntity>(1500)
+        val result = ArrayList<VignetteEntity>(1450)
         for (fileName in assetFiles) {
             try {
                 val rawJson = context.assets.open(fileName).bufferedReader().use { it.readText() }
