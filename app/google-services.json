@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "529272204784-8k9ok2c6qgp94p29tb0sr77t6vdp9i7i.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.medmastery.kxmpzq",
+            "certificate_hash": "ab87de1c6b983d74fdc833bb27c9967291bf4002"
+          }
+        },
+        {
           "client_id": "529272204784-jmib7is8vk27njniljfmgpeoqu7l3mer.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
