@@ -15,6 +15,13 @@ enum class ReaderFontSize(val label: String, val sp: Int) {
     LARGE("Large", 21)
 }
 
+enum class ReaderViewMode(val label: String) {
+    PAGE_VIEW("Page view"),
+    TEXT_VIEW("Text view")
+}
+
+const val PAGE_VIEW_NOTE_HINT = "Switch to Text view to select text and save notes."
+
 fun formatLibrarySourceLabel(
     activeDocumentTitle: String?,
     fallbackDocumentTitle: String,
