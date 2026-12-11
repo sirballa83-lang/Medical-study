@@ -22,6 +22,21 @@ private const val KEY_PLANNER_REMINDER_MINUTE = "planner_reminder_minute"
 private const val KEY_READ_RESOURCE_IDS = "resource_hub_read_ids"
 private const val KEY_NOTEBOOKLM_LINKS_JSON = "resource_hub_notebooklm_links_json"
 private const val KEY_VERIFIED_ITEM_KEYS = "ai_verified_item_keys"
+private const val KEY_LAST_IMPORT_REMOVAL_TOTAL = "last_imported_removal_total"
+private const val KEY_LAST_IMPORT_REMOVAL_NOTES = "last_imported_removal_notes"
+private const val KEY_LAST_IMPORT_REMOVAL_CARDS = "last_imported_removal_cards"
+private const val KEY_LAST_IMPORT_REMOVAL_AT = "last_imported_removal_at"
+private const val KEY_LAST_IMPORT_REMOVAL_CLOUD = "last_imported_removal_cloud"
+private const val KEY_LAST_IMPORT_REMOVAL_ERROR = "last_imported_removal_error"
+
+data class ImportedKnowledgeRemovalRecord(
+    val totalRemoved: Int,
+    val notesRemoved: Int,
+    val cardsRemoved: Int,
+    val removedAtMillis: Long,
+    val cloudDeleted: Boolean,
+    val cloudErrorMessage: String? = null
+)
 
 object AiVerificationKeys {
     fun vignette(vignetteId: String): String = "vig_$vignetteId"
@@ -48,6 +63,9 @@ class StudyPreferencesStore(context: Context) {
 
     private val _verifiedItemKeys = MutableStateFlow(loadVerifiedItemKeys())
     val verifiedItemKeys: StateFlow<Set<String>> = _verifiedItemKeys.asStateFlow()
+
+    private val _lastImportedRemoval = MutableStateFlow(loadLastImportedRemoval())
+    val lastImportedRemoval: StateFlow<ImportedKnowledgeRemovalRecord?> = _lastImportedRemoval.asStateFlow()
 
     fun setExamTarget(target: PlannerExamTarget) {
         prefs.edit().putString(KEY_PLANNER_TARGET, target.name).apply()
@@ -116,6 +134,18 @@ class StudyPreferencesStore(context: Context) {
         val immutable = next.toSet()
         prefs.edit().putStringSet(KEY_VERIFIED_ITEM_KEYS, immutable).apply()
         _verifiedItemKeys.value = immutable
+    }
+
+    fun setLastImportedRemoval(record: ImportedKnowledgeRemovalRecord) {
+        prefs.edit()
+            .putInt(KEY_LAST_IMPORT_REMOVAL_TOTAL, record.totalRemoved)
+            .putInt(KEY_LAST_IMPORT_REMOVAL_NOTES, record.notesRemoved)
+            .putInt(KEY_LAST_IMPORT_REMOVAL_CARDS, record.cardsRemoved)
+            .putLong(KEY_LAST_IMPORT_REMOVAL_AT, record.removedAtMillis)
+            .putBoolean(KEY_LAST_IMPORT_REMOVAL_CLOUD, record.cloudDeleted)
+            .putString(KEY_LAST_IMPORT_REMOVAL_ERROR, record.cloudErrorMessage)
+            .apply()
+        _lastImportedRemoval.value = record
     }
 
     private fun loadPlannerState(): StudyPlannerState {
@@ -203,5 +233,19 @@ class StudyPreferencesStore(context: Context) {
 
     private fun loadVerifiedItemKeys(): Set<String> {
         return prefs.getStringSet(KEY_VERIFIED_ITEM_KEYS, emptySet())?.toSet() ?: emptySet()
+    }
+
+    private fun loadLastImportedRemoval(): ImportedKnowledgeRemovalRecord? {
+        if (!prefs.contains(KEY_LAST_IMPORT_REMOVAL_TOTAL)) return null
+        val total = prefs.getInt(KEY_LAST_IMPORT_REMOVAL_TOTAL, -1)
+        if (total < 0) return null
+        return ImportedKnowledgeRemovalRecord(
+            totalRemoved = total,
+            notesRemoved = prefs.getInt(KEY_LAST_IMPORT_REMOVAL_NOTES, 0),
+            cardsRemoved = prefs.getInt(KEY_LAST_IMPORT_REMOVAL_CARDS, 0),
+            removedAtMillis = prefs.getLong(KEY_LAST_IMPORT_REMOVAL_AT, 0L),
+            cloudDeleted = prefs.getBoolean(KEY_LAST_IMPORT_REMOVAL_CLOUD, false),
+            cloudErrorMessage = prefs.getString(KEY_LAST_IMPORT_REMOVAL_ERROR, null)
+        )
     }
 }

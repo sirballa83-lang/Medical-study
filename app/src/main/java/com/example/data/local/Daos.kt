@@ -48,6 +48,12 @@ interface NotebookNoteDao {
     @Query("DELETE FROM notebook_notes WHERE sourceDocumentId = :documentId")
     suspend fun deleteBySourceDocumentId(documentId: String)
 
+    @Query("SELECT id FROM notebook_notes WHERE SUBSTR(id, 1, 7) = 'import_'")
+    suspend fun getImportedNoteIds(): List<String>
+
+    @Query("DELETE FROM notebook_notes WHERE SUBSTR(id, 1, 7) = 'import_'")
+    suspend fun deleteImportedNotes(): Int
+
     @Query("SELECT COUNT(*) FROM notebook_notes")
     suspend fun count(): Int
 }
@@ -131,6 +137,12 @@ interface AnkiCardDao {
 
     @Query("UPDATE anki_cards SET isMastered = 0 WHERE sourceDocumentId = ''")
     suspend fun resetAllMastered()
+
+    @Query("SELECT id FROM anki_cards WHERE SUBSTR(id, 1, 7) = 'import_'")
+    suspend fun getImportedCardIds(): List<String>
+
+    @Query("DELETE FROM anki_cards WHERE SUBSTR(id, 1, 7) = 'import_'")
+    suspend fun deleteImportedCards(): Int
 
     @Query("SELECT COUNT(*) FROM anki_cards")
     suspend fun count(): Int

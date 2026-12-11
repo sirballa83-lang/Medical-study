@@ -333,6 +333,8 @@ private fun MedMasteryAppShell(
     val documentsById = remember(libraryDocuments) { libraryDocuments.associateBy { it.id } }
     val libraryImportState by viewModel.libraryImportState.collectAsStateWithLifecycle()
     val knowledgeImportState by viewModel.knowledgeImportState.collectAsStateWithLifecycle()
+    val removeImportedKnowledgeState by viewModel.removeImportedKnowledgeState.collectAsStateWithLifecycle()
+    val lastImportedRemoval by viewModel.lastImportedKnowledgeRemoval.collectAsStateWithLifecycle()
     val librarySearchQuery by viewModel.librarySearchQuery.collectAsStateWithLifecycle()
     val librarySearchResults by viewModel.librarySearchResults.collectAsStateWithLifecycle()
 
@@ -495,7 +497,12 @@ private fun MedMasteryAppShell(
                             onNavigateProgress = { navigateTo(AppDestination.Progress.route) },
                             libraryDocumentCount = libraryDocuments.size,
                             libraryTotalBytes = libraryDocuments.sumOf { it.fileSizeBytes },
-                            onNavigateLibrary = { navigateTo(AppDestination.Library.route) }
+                            onNavigateLibrary = { navigateTo(AppDestination.Library.route) },
+                            removeImportedKnowledgeState = removeImportedKnowledgeState,
+                            lastImportedRemoval = lastImportedRemoval,
+                            onOpenRemoveImportedKnowledge = viewModel::openRemoveImportedKnowledgeDialog,
+                            onConfirmRemoveImportedKnowledge = viewModel::confirmRemoveImportedKnowledge,
+                            onDismissRemoveImportedKnowledge = viewModel::dismissRemoveImportedKnowledgeDialog
                         )
                     }
                     composable(AppDestination.Library.route) {
