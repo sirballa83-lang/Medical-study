@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.FindInPage
 import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.QuestionAnswer
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
@@ -130,7 +131,10 @@ import com.example.data.model.formatLibrarySourceLabel
 import com.example.ui.components.EditLibraryNoteDialog
 import com.example.ui.components.LibraryNoteCard
 import com.example.ui.components.MakeAnkiCardFromNoteDialog
+import com.example.ui.components.PdfPageSearchResultsOverlay
+import com.example.ui.components.PdfPageSearchTopSection
 import com.example.ui.components.SaveLibraryNoteDialog
+import com.example.ui.components.searchStoredDocumentPages
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -209,6 +213,7 @@ fun ReaderScreen(
     if (isPdf && viewMode == ReaderViewMode.PAGE_VIEW) {
         PdfContinuousPageScreen(
             document = document,
+            pages = pages,
             initialPage = currentPage,
             totalPages = totalPages,
             onBack = onBack,
@@ -878,6 +883,7 @@ private fun ReaderModeToggle(
 @Composable
 private fun PdfContinuousPageScreen(
     document: DocumentEntity,
+    pages: List<DocumentPageEntity>,
     initialPage: Int,
     totalPages: Int,
     onBack: () -> Unit,
@@ -990,6 +996,29 @@ private fun PdfContinuousPageScreen(
     var showGoToPageDialog by remember { mutableStateOf(false) }
     var goToPageInput by remember { mutableStateOf(activePage.toString()) }
 
+    val hasStoredText = remember(pages) { pages.any { it.text.isNotBlank() } }
+    var isSearchOpen by remember(document.id) { mutableStateOf(false) }
+    var searchQuery by remember(document.id) { mutableStateOf("") }
+    var showSearchResults by remember(document.id) { mutableStateOf(false) }
+    var currentMatchIndex by remember(document.id) { mutableIntStateOf(0) }
+    val searchMatches = remember(pages, searchQuery) {
+        searchStoredDocumentPages(pages = pages, query = searchQuery)
+    }
+
+    val jumpToSearchMatch: (Int) -> Unit = { targetIndex ->
+        if (searchMatches.isNotEmpty()) {
+            val wrapped = ((targetIndex % searchMatches.size) + searchMatches.size) % searchMatches.size
+            currentMatchIndex = wrapped
+            val targetPage = searchMatches[wrapped].pageNumber.coerceIn(1, effectiveTotalPages)
+            showSearchResults = false
+            onPageChanged(targetPage)
+            indicatorTrigger++
+            coroutineScope.launch {
+                listState.scrollToItem(targetPage - 1)
+            }
+        }
+    }
+
     val pageStates by (pageCache?.pageStates ?: remember { MutableStateFlow(emptyMap()) })
         .collectAsState()
     val pageAspectRatios by (pageCache?.pageAspectRatios ?: remember { MutableStateFlow(emptyMap()) })
@@ -1058,6 +1087,28 @@ private fun PdfContinuousPageScreen(
 
                     IconButton(
                         onClick = {
+                            if (isSearchOpen) {
+                                isSearchOpen = false
+                                searchQuery = ""
+                                showSearchResults = false
+                                currentMatchIndex = 0
+                            } else {
+                                isSearchOpen = true
+                                showSearchResults = searchQuery.trim().isNotEmpty()
+                            }
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("reader_pdf_search_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = stringResource(id = R.string.reader_search_pdf_cd)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
                             goToPageInput = activePage.toString()
                             showGoToPageDialog = true
                         },
@@ -1095,6 +1146,41 @@ private fun PdfContinuousPageScreen(
                             maxLines = 1
                         )
                     }
+                }
+
+                if (isSearchOpen) {
+                    PdfPageSearchTopSection(
+                        hasStoredText = hasStoredText,
+                        query = searchQuery,
+                        matches = searchMatches,
+                        currentMatchIndex = currentMatchIndex,
+                        isResultsExpanded = showSearchResults,
+                        onQueryChange = { newQuery ->
+                            searchQuery = newQuery
+                            currentMatchIndex = 0
+                            showSearchResults = newQuery.trim().isNotEmpty()
+                        },
+                        onSubmitSearch = {
+                            if (searchMatches.isNotEmpty()) {
+                                jumpToSearchMatch(currentMatchIndex)
+                            }
+                        },
+                        onPreviousMatch = {
+                            jumpToSearchMatch(currentMatchIndex - 1)
+                        },
+                        onNextMatch = {
+                            jumpToSearchMatch(currentMatchIndex + 1)
+                        },
+                        onToggleResultsExpanded = {
+                            showSearchResults = !showSearchResults
+                        },
+                        onClose = {
+                            isSearchOpen = false
+                            searchQuery = ""
+                            showSearchResults = false
+                            currentMatchIndex = 0
+                        }
+                    )
                 }
 
                 // Compact Page view / Text view toggle below top bar
@@ -1197,6 +1283,18 @@ private fun PdfContinuousPageScreen(
                         )
                     }
                 }
+            }
+
+            if (isSearchOpen && hasStoredText && showSearchResults && searchQuery.trim().isNotEmpty()) {
+                PdfPageSearchResultsOverlay(
+                    query = searchQuery,
+                    matches = searchMatches,
+                    selectedMatchIndex = currentMatchIndex,
+                    onSelectMatch = { index, _ ->
+                        jumpToSearchMatch(index)
+                    },
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
             }
         }
     }

@@ -30,4 +30,11 @@
     <string name="reader_go_to_page">Go to page</string>
     <string name="delete_imported_items_label">Delete imported items</string>
     <string name="delete_imported_items_confirm_message">This deletes all cards and notes imported from JSON files. Your own notes and cards are not affected. Continue?</string>
+    <string name="reader_search_pdf_cd">Search in PDF</string>
+    <string name="reader_search_pdf_placeholder">Search in PDF…</string>
+    <string name="reader_search_close_cd">Close search</string>
+    <string name="reader_search_prev_match_cd">Previous match</string>
+    <string name="reader_search_next_match_cd">Next match</string>
+    <string name="reader_search_no_matches">No matches</string>
+    <string name="reader_search_no_text_layer">Search is not available for this document because it has no text layer.</string>
 </resources>
