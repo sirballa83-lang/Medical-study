@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -49,12 +50,16 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RuleFolder
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Style
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +67,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import android.content.Context
 import androidx.compose.runtime.Composable
@@ -89,7 +95,9 @@ import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.local.AnkiCardEntity
+import com.example.data.local.ImportedKnowledgeRemovalRecord
 import com.example.data.local.NotebookNoteEntity
+import com.example.data.local.RemoveImportedKnowledgeDialogState
 import com.example.data.local.SeedNotebookData
 import com.example.data.local.VignetteAttemptEntity
 import com.example.data.local.VignetteEntity
@@ -130,6 +138,11 @@ fun CommandHubScreen(
     libraryDocumentCount: Int,
     libraryTotalBytes: Long,
     onNavigateLibrary: () -> Unit,
+    removeImportedKnowledgeState: RemoveImportedKnowledgeDialogState = RemoveImportedKnowledgeDialogState.Closed,
+    lastImportedRemoval: ImportedKnowledgeRemovalRecord? = null,
+    onOpenRemoveImportedKnowledge: () -> Unit = {},
+    onConfirmRemoveImportedKnowledge: () -> Unit = {},
+    onDismissRemoveImportedKnowledge: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uriHandler = LocalUriHandler.current
@@ -145,7 +158,8 @@ fun CommandHubScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 840.dp),
+                .widthIn(max = 840.dp)
+                .testTag("command_hub_list"),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -602,6 +616,187 @@ fun CommandHubScreen(
                     }
                 }
             }
+
+            // Subtle utility link at bottom of Command Hub
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp, bottom = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                    TextButton(
+                        onClick = onOpenRemoveImportedKnowledge,
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("remove_imported_knowledge_link")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(id = R.string.remove_imported_knowledge_label),
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                    lastImportedRemoval?.let { last ->
+                        val rowWord = if (last.totalRemoved == 1) "row" else "rows"
+                        Text(
+                            text = "Last removal: ${last.totalRemoved} $rowWord removed (${last.notesRemoved} notes, ${last.cardsRemoved} cards)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("last_imported_removal_caption")
+                        )
+                    }
+                }
+            }
+        }
+
+        if (removeImportedKnowledgeState !is RemoveImportedKnowledgeDialogState.Closed) {
+            RemoveImportedKnowledgeDialog(
+                state = removeImportedKnowledgeState,
+                onConfirm = onConfirmRemoveImportedKnowledge,
+                onDismiss = onDismissRemoveImportedKnowledge
+            )
+        }
+    }
+}
+
+@Composable
+private fun RemoveImportedKnowledgeDialog(
+    state: RemoveImportedKnowledgeDialogState,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    when (state) {
+        RemoveImportedKnowledgeDialogState.Closed -> Unit
+        is RemoveImportedKnowledgeDialogState.Confirm -> {
+            AlertDialog(
+                onDismissRequest = onDismiss,
+                title = { Text(stringResource(id = R.string.remove_imported_knowledge_label)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = stringResource(id = R.string.remove_imported_knowledge_confirm_message),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        state.previousRemoval?.let { prev ->
+                            val rowWord = if (prev.totalRemoved == 1) "row" else "rows"
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                shape = MaterialTheme.shapes.small,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Last removal: ${prev.totalRemoved} $rowWord removed (${prev.notesRemoved} notes, ${prev.cardsRemoved} Anki cards).",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .padding(10.dp)
+                                        .testTag("remove_imported_previous_count")
+                                )
+                            }
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("remove_imported_cancel_button")
+                    ) {
+                        Text(stringResource(id = R.string.action_cancel))
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = onConfirm,
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        ),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("remove_imported_continue_button")
+                    ) {
+                        Text(stringResource(id = R.string.action_continue))
+                    }
+                }
+            )
+        }
+        RemoveImportedKnowledgeDialogState.Removing -> {
+            AlertDialog(
+                onDismissRequest = {},
+                title = { Text("Removing imported knowledge") },
+                text = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Text(
+                            text = "Removing imported JSON notes and Anki cards...",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                },
+                confirmButton = {}
+            )
+        }
+        is RemoveImportedKnowledgeDialogState.Result -> {
+            val rec = state.record
+            val rowWord = if (rec.totalRemoved == 1) "row" else "rows"
+            val scopeText = when {
+                !rec.cloudErrorMessage.isNullOrBlank() ->
+                    "Removed locally. Cloud sync warning: ${rec.cloudErrorMessage}"
+                rec.cloudDeleted ->
+                    "Removed from this device and Firestore cloud sync."
+                else ->
+                    "Removed from this device."
+            }
+            AlertDialog(
+                onDismissRequest = onDismiss,
+                title = { Text("Imported knowledge removed") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "${rec.totalRemoved} $rowWord removed (${rec.notesRemoved} notes, ${rec.cardsRemoved} Anki cards).",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.testTag("remove_imported_result_text")
+                        )
+                        Text(
+                            text = scopeText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("remove_imported_done_button")
+                    ) {
+                        Text(stringResource(id = R.string.action_done))
+                    }
+                }
+            )
         }
     }
 }

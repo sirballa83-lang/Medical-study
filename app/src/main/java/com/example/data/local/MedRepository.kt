@@ -41,6 +41,18 @@ data class GuestDataSnapshot(
     val selectedExamTrack: ExamTrack?
 )
 
+data class ImportedKnowledgeIds(
+    val noteIds: List<String>,
+    val cardIds: List<String>
+)
+
+data class ImportedKnowledgeRemovalResult(
+    val notesRemoved: Int,
+    val cardsRemoved: Int
+) {
+    val totalRemoved: Int get() = notesRemoved + cardsRemoved
+}
+
 class MedRepository(
     private val db: MedMasteryDatabase,
     private val context: Context
@@ -902,6 +914,34 @@ class MedRepository(
         } catch (e: Exception) {
             Log.e(TAG, "Failed to move imported note $noteId to $targetNotebookId", e)
             false
+        }
+    }
+
+    suspend fun getImportedKnowledgeIds(): ImportedKnowledgeIds = withContext(Dispatchers.IO) {
+        try {
+            ImportedKnowledgeIds(
+                noteIds = db.notebookNoteDao().getImportedNoteIds(),
+                cardIds = db.ankiCardDao().getImportedCardIds()
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to query imported knowledge IDs", e)
+            ImportedKnowledgeIds(emptyList(), emptyList())
+        }
+    }
+
+    suspend fun removeImportedKnowledge(): ImportedKnowledgeRemovalResult = withContext(Dispatchers.IO) {
+        try {
+            db.withTransaction {
+                val notesRemoved = db.notebookNoteDao().deleteImportedNotes()
+                val cardsRemoved = db.ankiCardDao().deleteImportedCards()
+                ImportedKnowledgeRemovalResult(
+                    notesRemoved = notesRemoved,
+                    cardsRemoved = cardsRemoved
+                )
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to remove imported knowledge from Room", e)
+            ImportedKnowledgeRemovalResult(notesRemoved = 0, cardsRemoved = 0)
         }
     }
 }

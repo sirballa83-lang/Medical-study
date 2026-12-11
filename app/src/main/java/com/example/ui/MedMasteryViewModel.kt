@@ -16,6 +16,7 @@ import com.example.data.local.DocumentBookmarkEntity
 import com.example.data.local.DocumentEntity
 import com.example.data.local.DocumentPageEntity
 import com.example.data.local.DocumentSummaryEntity
+import com.example.data.local.ImportedKnowledgeRemovalRecord
 import com.example.data.local.KnowledgeImportResultSummary
 import com.example.data.local.KnowledgeImportUiState
 import com.example.data.local.KnowledgeJsonImporter
@@ -27,6 +28,8 @@ import com.example.data.local.LibrarySummaryCoordinator
 import com.example.data.local.LibrarySummaryUiState
 import com.example.data.local.MedRepository
 import com.example.data.local.NotebookNoteEntity
+import com.example.data.local.RemoveImportedKnowledgeCoordinator
+import com.example.data.local.RemoveImportedKnowledgeDialogState
 import com.example.data.local.SeedNotebookData
 import com.example.data.local.SendToAiCoordinator
 import com.example.data.local.SendToAiDispatchResult
@@ -56,6 +59,7 @@ import com.example.data.model.TestBlockResults
 import com.example.data.model.TestSessionEngine
 import com.example.data.model.TimerOption
 import com.example.data.remote.FirestoreRepository
+import com.example.data.remote.ImportedKnowledgeCloudCleaner
 import com.example.notifications.StudyReminderScheduler
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -103,7 +107,8 @@ class MedMasteryViewModel(
     private val firestoreRepository: FirestoreRepository?,
     private val currentUserId: String?,
     private val currentUserDisplayName: String,
-    private val currentUserEmail: String
+    private val currentUserEmail: String,
+    private val importedKnowledgeCloudCleaner: ImportedKnowledgeCloudCleaner? = firestoreRepository
 ) : ViewModel() {
 
     private val isGuestMode: Boolean
@@ -198,6 +203,21 @@ class MedMasteryViewModel(
 
     private val _knowledgeImportState = MutableStateFlow<KnowledgeImportUiState>(KnowledgeImportUiState.Idle)
     val knowledgeImportState: StateFlow<KnowledgeImportUiState> = _knowledgeImportState.asStateFlow()
+
+    private val removeImportedKnowledgeCoordinator by lazy {
+        RemoveImportedKnowledgeCoordinator(
+            repository = repository,
+            studyPrefsStore = studyPrefsStore,
+            isSignedIn = { !currentUserId.isNullOrBlank() && importedKnowledgeCloudCleaner != null },
+            cloudCleaner = importedKnowledgeCloudCleaner
+        )
+    }
+
+    val removeImportedKnowledgeState: StateFlow<RemoveImportedKnowledgeDialogState>
+        get() = removeImportedKnowledgeCoordinator.dialogState
+
+    val lastImportedKnowledgeRemoval: StateFlow<ImportedKnowledgeRemovalRecord?>
+        get() = removeImportedKnowledgeCoordinator.lastRemoval
 
     private val _librarySearchQuery = MutableStateFlow("")
     val librarySearchQuery: StateFlow<String> = _librarySearchQuery.asStateFlow()
@@ -1371,6 +1391,23 @@ class MedMasteryViewModel(
     fun moveNoteToNotebook(noteId: String, targetNotebookId: String) {
         viewModelScope.launch {
             repository.moveImportedNoteToNotebook(noteId, targetNotebookId)
+        }
+    }
+
+    fun openRemoveImportedKnowledgeDialog() {
+        removeImportedKnowledgeCoordinator.openConfirmDialog()
+    }
+
+    fun dismissRemoveImportedKnowledgeDialog() {
+        removeImportedKnowledgeCoordinator.dismiss()
+    }
+
+    fun confirmRemoveImportedKnowledge() {
+        viewModelScope.launch {
+            removeImportedKnowledgeCoordinator.confirmAndRemove(
+                onCloudError = { error -> handleWriteResult(Result.failure(error)) },
+                onCloudSuccess = { handleWriteResult(Result.success(Unit)) }
+            )
         }
     }
 }

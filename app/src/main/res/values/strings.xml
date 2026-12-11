@@ -19,4 +19,9 @@
     <string name="cd_bookmark">Bookmark study note</string>
     <string name="cd_add_transcript">Ingest and clean playlist transcript</string>
     <string name="cd_generate_vignette">Generate third-order vignette with AI</string>
+    <string name="remove_imported_knowledge_label">Remove imported knowledge</string>
+    <string name="remove_imported_knowledge_confirm_message">This removes all notes and cards that were imported from JSON files. Your own notes, cards and quiz history stay. Continue?</string>
+    <string name="action_continue">Continue</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_done">Done</string>
 </resources>

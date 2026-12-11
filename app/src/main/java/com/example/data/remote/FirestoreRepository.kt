@@ -37,10 +37,17 @@ internal fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
 
 private val SAFE_DOC_ID_REGEX = Regex("^[a-zA-Z0-9_\\-]{1,128}$")
 
+interface ImportedKnowledgeCloudCleaner {
+    suspend fun deleteImportedKnowledge(
+        noteIds: List<String> = emptyList(),
+        cardIds: List<String> = emptyList()
+    ): Result<Int>
+}
+
 class FirestoreRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth
-) {
+) : ImportedKnowledgeCloudCleaner {
     constructor(context: Context) : this(
         FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
@@ -457,6 +464,68 @@ class FirestoreRepository(
                 batch.commit().await()
             }
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteImportedKnowledge(
+        noteIds: List<String>,
+        cardIds: List<String>
+    ): Result<Int> {
+        val currentUid = auth.currentUser?.uid
+        var docPath = "users/${currentUid ?: "unauthenticated"}/notes"
+        return try {
+            val uid = requireUserId()
+            validateId(uid, "userId")
+            val userDoc = db.collection("users").document(uid)
+            val notesCol = userDoc.collection("notes")
+            val cardsCol = userDoc.collection("anki_cards")
+
+            val refsToDelete = LinkedHashMap<String, com.google.firebase.firestore.DocumentReference>()
+
+            docPath = notesCol.path
+            notesCol.get().await().documents.forEach { doc ->
+                if (doc.id.startsWith("import_") && SAFE_DOC_ID_REGEX.matches(doc.id)) {
+                    refsToDelete[doc.reference.path] = doc.reference
+                }
+            }
+            noteIds.forEach { rawId ->
+                if (rawId.startsWith("import_")) {
+                    val safeId = sanitizeDocId(rawId)
+                    if (safeId.startsWith("import_") && SAFE_DOC_ID_REGEX.matches(safeId)) {
+                        val ref = notesCol.document(safeId)
+                        refsToDelete.putIfAbsent(ref.path, ref)
+                    }
+                }
+            }
+
+            docPath = cardsCol.path
+            cardsCol.get().await().documents.forEach { doc ->
+                if (doc.id.startsWith("import_") && SAFE_DOC_ID_REGEX.matches(doc.id)) {
+                    refsToDelete[doc.reference.path] = doc.reference
+                }
+            }
+            cardIds.forEach { rawId ->
+                if (rawId.startsWith("import_")) {
+                    val safeId = sanitizeDocId(rawId)
+                    if (safeId.startsWith("import_") && SAFE_DOC_ID_REGEX.matches(safeId)) {
+                        val ref = cardsCol.document(safeId)
+                        refsToDelete.putIfAbsent(ref.path, ref)
+                    }
+                }
+            }
+
+            val allRefs = refsToDelete.values.toList()
+            allRefs.chunked(450).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { batch.delete(it) }
+                batch.commit().await()
+            }
+            Result.success(allRefs.size)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
