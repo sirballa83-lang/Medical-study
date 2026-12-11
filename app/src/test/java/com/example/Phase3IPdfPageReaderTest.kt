@@ -7,11 +7,12 @@ import android.graphics.Color
 import android.graphics.Paint
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -21,6 +22,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.swipeUp
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.AndroidPdfDocumentSession
@@ -34,13 +36,11 @@ import com.example.data.local.MedRepository
 import com.example.data.local.NotebookNoteEntity
 import com.example.data.local.PDF_PAGE_ERROR_MESSAGE
 import com.example.data.local.PdfDocumentSession
-import com.example.data.local.PdfPageRenderState
-import com.example.data.local.PdfPageWindowCache
+import com.example.data.local.PdfScrollPageCache
 import com.example.data.local.TestBlockEntity
 import com.example.data.local.VignetteAttemptEntity
 import com.example.data.model.AnkiCardTrack
 import com.example.data.model.LibraryDocFormat
-import com.example.data.model.PAGE_VIEW_NOTE_HINT
 import com.example.data.model.SubjectTrack
 import com.example.ui.screens.ReaderScreen
 import com.example.ui.theme.MedMasteryTheme
@@ -86,7 +86,6 @@ class Phase3IPdfPageReaderTest {
                     val page = PDPage()
                     doc.addPage(page)
                     PDPageContentStream(doc, page).use { stream ->
-                        // Draw table grid lines
                         stream.setLineWidth(1.5f)
                         stream.moveTo(50f, 680f)
                         stream.lineTo(500f, 680f)
@@ -100,14 +99,12 @@ class Phase3IPdfPageReaderTest {
                         stream.lineTo(500f, 640f)
                         stream.stroke()
 
-                        // Draw text inside table
                         stream.beginText()
                         stream.setFont(PDType1Font.HELVETICA_BOLD, 12f)
                         stream.newLineAtOffset(60f, 655f)
                         stream.showText("Drug Class | Dose (Page $pageNum)")
                         stream.endText()
 
-                        // Draw embedded image on page 1
                         if (pageNum == 1) {
                             val pdImage = JPEGFactory.createFromImage(doc, embeddedBitmap)
                             stream.drawImage(pdImage, 50f, 520f, 160f, 80f)
@@ -132,13 +129,13 @@ class Phase3IPdfPageReaderTest {
             if (pageNumber1Based in failingPages) {
                 throw IllegalStateException("Simulated render failure on page $pageNumber1Based")
             }
-            val w = targetWidthPx.coerceIn(320, 1200)
+            val w = targetWidthPx.coerceIn(320, 1600)
             val h = (w * 1.4f).toInt()
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
             canvas.drawColor(Color.WHITE)
 
-            // Draw a mock clinical table + graphic block so pixel inspection verifies visual content
+            // Draw a clinical table grid + image block to verify visual rendering
             val borderPaint = Paint().apply {
                 color = Color.BLACK
                 strokeWidth = 4f
@@ -164,40 +161,56 @@ class Phase3IPdfPageReaderTest {
     }
 
     @Test
-    fun `sliding 3-page window recycles old bitmaps across long 120-page PDF without leaking`() = runTest {
+    fun `lazy scroll cache keeps bounded window and recycles off-screen bitmaps across long 120-page PDF`() = runTest {
         val session = TrackingPdfSession(pageCount = 120)
-        val cache = PdfPageWindowCache(session = session, totalPages = 120)
-        val states = mutableListOf<PdfPageRenderState>()
+        val cache = PdfScrollPageCache(session = session, totalPages = 120)
 
         try {
-            // Sequential turning across pages 1 -> 15
-            for (page in 1..15) {
-                cache.loadPageAndNeighbors(page, targetWidthPx = 720) { states.add(it) }
+            var composed = emptySet<Int>()
+            for (firstVisible in 1..20) {
+                val lastVisible = (firstVisible + 1).coerceAtMost(120)
+                val expectedWindow = cache.computeWindow(firstVisible, lastVisible)
+                composed.filter { it !in expectedWindow }.forEach { cache.markPageDisposed(it) }
+                expectedWindow.forEach { cache.markPageComposed(it) }
+                composed = expectedWindow
+
+                cache.updateVisibleWindow(firstVisible, lastVisible, targetWidthPx = 720)
                 val cachedPages = cache.cachedPageNumbers()
-                assertTrue("Max 3 pages in memory at page $page, got $cachedPages", cachedPages.size <= 3)
-                val expectedWindow = ((page - 1)..(page + 1)).filter { it in 1..120 }.toSet()
-                assertTrue("Cached pages $cachedPages must stay inside $expectedWindow", cachedPages.all { it in expectedWindow })
-                cachedPages.forEach { keptPage ->
-                    val bmp = cache.getCachedBitmap(keptPage)
-                    assertNotNull("Kept page $keptPage bitmap must be present and unrecycled", bmp)
-                    assertFalse(bmp!!.isRecycled)
+                assertTrue(
+                    "Window size must stay <= ${PdfScrollPageCache.MAX_WINDOW_PAGES}, got $cachedPages",
+                    cachedPages.size <= PdfScrollPageCache.MAX_WINDOW_PAGES
+                )
+                assertTrue(
+                    "Cached pages $cachedPages must remain inside $expectedWindow",
+                    cachedPages.all { it in expectedWindow }
+                )
+                cachedPages.forEach { page ->
+                    val bmp = cache.getCachedBitmap(page)
+                    assertNotNull("Cached page $page bitmap must exist", bmp)
+                    assertFalse("Cached page $page bitmap must not be recycled", bmp!!.isRecycled)
                 }
             }
 
-            // Large jump to page 100 and then 101
-            cache.loadPageAndNeighbors(100, targetWidthPx = 720) { states.add(it) }
-            assertEquals(setOf(99, 100, 101), cache.cachedPageNumbers())
+            // Large jump to page 100..101 (simulates fast scroll / Go-to-page jump)
+            composed.forEach { cache.markPageDisposed(it) }
+            val jumpWindow = cache.computeWindow(100, 101)
+            jumpWindow.forEach { cache.markPageComposed(it) }
+            composed = jumpWindow
 
-            // Bitmaps created for earlier pages (e.g. pages 1..95) must all be recycled
-            val recycledOldCount = session.createdBitmaps
-                .filter { (page, _) -> page !in setOf(99, 100, 101) }
-                .count { (_, bmp) -> bmp.isRecycled }
-            val totalOldCount = session.createdBitmaps.count { (page, _) -> page !in setOf(99, 100, 101) }
-            assertEquals("All evicted bitmaps must be recycled", totalOldCount, recycledOldCount)
+            cache.updateVisibleWindow(100, 101, targetWidthPx = 720)
+            assertEquals(setOf(99, 100, 101, 102), cache.cachedPageNumbers())
 
-            // Last page (120) boundary keeps only 119 and 120
-            cache.loadPageAndNeighbors(120, targetWidthPx = 720) { states.add(it) }
-            assertEquals(setOf(119, 120), cache.cachedPageNumbers())
+            val evictedOld = session.createdBitmaps.filter { (page, _) -> page !in setOf(99, 100, 101, 102) }
+            assertTrue("Expected earlier bitmaps to have been created", evictedOld.isNotEmpty())
+            assertTrue(
+                "All off-screen evicted bitmaps must be recycled",
+                evictedOld.all { (_, bmp) -> bmp.isRecycled }
+            )
+
+            // Boundary at end of 120-page book
+            composed.forEach { cache.markPageDisposed(it) }
+            cache.updateVisibleWindow(119, 120, targetWidthPx = 720)
+            assertEquals(setOf(118, 119, 120), cache.cachedPageNumbers())
         } finally {
             cache.close()
         }
@@ -230,11 +243,9 @@ class Phase3IPdfPageReaderTest {
             )
             assertTrue(outcome is LibraryImportOutcome.Success)
 
-            // Reject external/missing paths
             val outsideAttempt = AndroidPdfDocumentSession.openFromLibrary(context, "/sdcard/outside.pdf")
             assertTrue("Non-library file must fail", outsideAttempt.isFailure)
 
-            // Open valid private copy inside filesDir/library/
             val opened = AndroidPdfDocumentSession.openFromLibrary(context, storedFile.name)
             assertTrue(
                 "AndroidPdfDocumentSession should open private PDF from filesDir/library/",
@@ -242,8 +253,6 @@ class Phase3IPdfPageReaderTest {
             )
             val session = opened.getOrThrow()
             try {
-                // Robolectric's ShadowPdfRenderer defaults pageCount to 0 without native PDFium;
-                // on real Android devices pageCount == 3 and renders page 1 cleanly.
                 if (session.pageCount > 0) {
                     assertEquals(3, session.pageCount)
                     val bmp = session.renderPage(pageNumber1Based = 1, targetWidthPx = 640)
@@ -261,25 +270,26 @@ class Phase3IPdfPageReaderTest {
     }
 
     @Test
-    fun `pdf opens in Page view by default, zooms, navigates pages, switches to Text view for notes and bookmarks, and preserves existing data`() {
+    fun `pdf continuous Page view removes clutter, scrolls, zooms, fades indicator, jumps via Go to page, and keeps Text view and existing data`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = openInMemoryDb(context)
         try {
             val repo = MedRepository(db, context)
+            val totalPages = 50
             val doc = DocumentEntity(
-                id = "doc_pdf_ui",
+                id = "doc_pdf_scroll_ui",
                 title = "Harrison Tables & Diagrams",
                 originalFileName = "Harrison_Tables.pdf",
-                storedFileName = "doc_pdf_ui.pdf",
+                storedFileName = "doc_pdf_scroll_ui.pdf",
                 mimeType = "application/pdf",
                 subjectTrackId = SubjectTrack.INTERNAL_MEDICINE.id,
-                pageCount = 25,
-                characterCount = 240,
-                fileSizeBytes = 8192L,
+                pageCount = totalPages,
+                characterCount = 480,
+                fileSizeBytes = 16384L,
                 hasExtractableText = true,
                 lastPageRead = 1
             )
-            val pages = (1..25).map { p ->
+            val pages = (1..totalPages).map { p ->
                 DocumentPageEntity(
                     documentId = doc.id,
                     pageNumber = p,
@@ -337,9 +347,9 @@ class Phase3IPdfPageReaderTest {
 
             // Library full-text search still finds PDF extracted text
             val searchHits = runBlocking { db.documentDao().searchPages("norepinephrine") }
-            assertEquals(25, searchHits.size)
+            assertEquals(totalPages, searchHits.size)
 
-            val fakeSession = TrackingPdfSession(pageCount = 25)
+            val fakeSession = TrackingPdfSession(pageCount = totalPages)
 
             composeRule.setContent {
                 val docs by repo.allDocuments.collectAsState(initial = emptyList())
@@ -380,11 +390,25 @@ class Phase3IPdfPageReaderTest {
 
             composeRule.waitForIdle()
 
-            // Page view is default for PDFs & displays non-blank visual table/image bitmap
+            // Page view is default for PDFs & renders continuous vertical list
             composeRule.onNodeWithTag("reader_mode_page_view").assertIsSelected()
             composeRule.onNodeWithTag("reader_mode_text_view").assertIsNotSelected()
-            composeRule.onNodeWithText(PAGE_VIEW_NOTE_HINT).assertIsDisplayed()
-            composeRule.onNodeWithTag("reader_pdf_page_image").assertIsDisplayed()
+            composeRule.onNodeWithTag("reader_top_bar_title").assertIsDisplayed()
+            composeRule.onNodeWithTag("reader_pdf_scroll_list").assertIsDisplayed()
+            composeRule.onNodeWithTag("reader_pdf_page_image_1").assertIsDisplayed()
+
+            // Clutter removed from Page view
+            composeRule.onNodeWithTag("reader_prev_button").assertDoesNotExist()
+            composeRule.onNodeWithTag("reader_next_button").assertDoesNotExist()
+            composeRule.onNodeWithTag("reader_page_input").assertDoesNotExist()
+            composeRule.onNodeWithTag("reader_go_button").assertDoesNotExist()
+            composeRule.onNodeWithTag("reader_page_view_note_hint").assertDoesNotExist()
+            composeRule.onNodeWithText("Switch to Text view to select text and save notes.").assertDoesNotExist()
+            composeRule.onNodeWithText("Notes from this document (0)").assertDoesNotExist()
+            composeRule.onNodeWithTag("reader_font_small").assertDoesNotExist()
+
+            // Page indicator is hidden initially before scrolling
+            composeRule.onNodeWithTag("reader_scroll_page_indicator").assertDoesNotExist()
 
             val page1Bitmap = fakeSession.createdBitmaps.first { it.first == 1 }.second
             assertTrue(
@@ -392,54 +416,69 @@ class Phase3IPdfPageReaderTest {
                 page1Bitmap.getPixel(24, 40) != Color.WHITE && page1Bitmap.getPixel(60, 300) != Color.WHITE
             )
 
-            // Double-tap zoom and pinch-to-zoom work cleanly
-            composeRule.onNodeWithTag("reader_pdf_zoom_label").assertIsDisplayed()
-            composeRule.onNodeWithTag("reader_pdf_zoom_container").performTouchInput {
-                doubleClick()
-            }
+            // 3-level top bar zoom cycles Fit -> 150% -> 200% -> Fit
+            composeRule.onNodeWithText("Fit").assertIsDisplayed()
+            composeRule.onNodeWithTag("reader_zoom_control_button").performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithText("250%").assertIsDisplayed()
-            composeRule.onNodeWithTag("reader_reset_zoom_button").performClick()
+            composeRule.onNodeWithText("150%").assertIsDisplayed()
+            composeRule.onNodeWithTag("reader_zoom_control_button").performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithText("100%").assertIsDisplayed()
+            composeRule.onNodeWithText("200%").assertIsDisplayed()
+            composeRule.onNodeWithTag("reader_zoom_control_button").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("Fit").assertIsDisplayed()
 
-            // Multi-touch pinch gesture also scales above 100%
-            composeRule.onNodeWithTag("reader_pdf_zoom_container").performTouchInput {
+            // Multi-touch pinch-to-zoom works without breaking vertical scrolling
+            composeRule.onNodeWithTag("reader_pdf_scroll_container").performTouchInput {
                 pinch(
-                    start0 = center + androidx.compose.ui.geometry.Offset(-20f, 0f),
-                    end0 = center + androidx.compose.ui.geometry.Offset(-120f, 0f),
-                    start1 = center + androidx.compose.ui.geometry.Offset(20f, 0f),
-                    end1 = center + androidx.compose.ui.geometry.Offset(120f, 0f)
+                    start0 = center + Offset(-20f, 0f),
+                    end0 = center + Offset(-100f, 0f),
+                    start1 = center + Offset(20f, 0f),
+                    end1 = center + Offset(100f, 0f)
                 )
             }
             composeRule.waitForIdle()
-            composeRule.onNodeWithTag("reader_reset_zoom_button").assertIsDisplayed()
-
-            // Next button & page-number field work in Page view and remember last page read
-            composeRule.onNodeWithTag("reader_next_button").performClick()
+            // Tap zoom control to return cleanly to Fit (if pinched near/above 1.85 -> Fit, else cycle)
+            composeRule.onNodeWithTag("reader_pdf_scroll_list").performTouchInput {
+                swipeUp()
+                swipeUp()
+            }
             composeRule.waitForIdle()
-            assertEquals(2, runBlocking { db.documentDao().getDocumentById(doc.id)?.lastPageRead })
 
-            composeRule.onNodeWithTag("reader_page_input").performTextReplacement("12")
-            composeRule.onNodeWithTag("reader_go_button").performClick()
+            // Scroll indicator appears while/after scrolling and fades out after ~2 seconds
+            composeRule.onNodeWithTag("reader_scroll_page_indicator").assertIsDisplayed()
+            composeRule.mainClock.advanceTimeBy(2500L)
             composeRule.waitForIdle()
-            assertEquals(12, runBlocking { db.documentDao().getDocumentById(doc.id)?.lastPageRead })
+            composeRule.onNodeWithTag("reader_scroll_page_indicator").assertDoesNotExist()
 
-            // Toggle bookmark in Page view
-            composeRule.onNodeWithTag("reader_list")
-                .performScrollToNode(hasTestTag("reader_bookmark_button"))
-            composeRule.onNodeWithTag("reader_bookmark_button").performClick()
+            // "Go to page" icon opens dialog with number field and jumps to page 35
+            composeRule.onNodeWithTag("reader_go_to_page_button").performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithTag("reader_list")
-                .performScrollToNode(hasTestTag("reader_bookmark_chip_12"))
-            composeRule.onNodeWithTag("reader_bookmark_chip_12").assertIsDisplayed()
+            composeRule.onNodeWithTag("reader_go_to_page_dialog").assertIsDisplayed()
+            composeRule.onNodeWithTag("reader_go_to_page_input").performTextReplacement("35")
+            composeRule.onNodeWithTag("reader_go_to_page_confirm").performClick()
+            composeRule.waitForIdle()
 
-            // Switch to Text view -> keeps Select mode, Save as note, and text display
-            composeRule.onNodeWithTag("reader_list")
-                .performScrollToNode(hasTestTag("reader_mode_text_view"))
+            composeRule.onNodeWithTag("reader_pdf_page_image_35").assertIsDisplayed()
+            composeRule.onNodeWithText("35 / 50").assertIsDisplayed()
+            assertEquals(35, runBlocking { db.documentDao().getDocumentById(doc.id)?.lastPageRead })
+
+            composeRule.mainClock.advanceTimeBy(2500L)
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("reader_scroll_page_indicator").assertDoesNotExist()
+
+            // Switch to Text view -> keeps Font size, bookmarks, Select mode, Save as note, and Notes list
             composeRule.onNodeWithTag("reader_mode_text_view").performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("reader_mode_text_view").assertIsSelected()
+            composeRule.onNodeWithTag("reader_font_small").assertIsDisplayed()
+
+            composeRule.onNodeWithTag("reader_bookmark_button").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("reader_list")
+                .performScrollToNode(hasTestTag("reader_bookmark_chip_35"))
+            composeRule.onNodeWithTag("reader_bookmark_chip_35").assertIsDisplayed()
+
             composeRule.onNodeWithTag("reader_list")
                 .performScrollToNode(hasTestTag("reader_page_text"))
             composeRule.onNodeWithTag("reader_page_text").assertIsDisplayed()
@@ -453,10 +492,14 @@ class Phase3IPdfPageReaderTest {
             composeRule.onNodeWithText("Save note").performClick()
             composeRule.waitForIdle()
 
+            composeRule.onNodeWithTag("reader_list")
+                .performScrollToNode(hasText("Notes from this document (1)"))
+            composeRule.onNodeWithText("Notes from this document (1)").assertIsDisplayed()
+
             // Verify saved library note + untouched QBank attempts, notes, Anki cards, and Test Mode blocks
             runBlocking {
                 val allNotes = db.notebookNoteDao().getAllOnce()
-                assertTrue(allNotes.any { it.sourceDocumentId == doc.id && it.sourcePage == 12 })
+                assertTrue(allNotes.any { it.sourceDocumentId == doc.id && it.sourcePage == 35 })
                 assertNotNull(db.notebookNoteDao().getById("existing_note_1"))
                 assertNotNull(db.ankiCardDao().getById("existing_card_1"))
                 assertEquals(1, db.vignetteAttemptDao().getAllOnce().size)
@@ -469,7 +512,7 @@ class Phase3IPdfPageReaderTest {
     }
 
     @Test
-    fun `render error shows friendly message and lets user move to the next page`() {
+    fun `render error shows friendly message in that page slot while surrounding pages render and scroll normally`() {
         val doc = DocumentEntity(
             id = "doc_err_pdf",
             title = "Damaged Page PDF",
@@ -477,21 +520,23 @@ class Phase3IPdfPageReaderTest {
             storedFileName = "doc_err_pdf.pdf",
             mimeType = "application/pdf",
             subjectTrackId = SubjectTrack.SURGERY.id,
-            pageCount = 3,
-            characterCount = 50,
+            pageCount = 4,
+            characterCount = 60,
             fileSizeBytes = 2048L,
             hasExtractableText = true,
             lastPageRead = 1
         )
-        val session = TrackingPdfSession(pageCount = 3, failingPages = setOf(1))
+        val session = TrackingPdfSession(pageCount = 4, failingPages = setOf(2))
 
         composeRule.setContent {
             MedMasteryTheme {
                 ReaderScreen(
                     document = doc,
                     pages = listOf(
-                        DocumentPageEntity(documentId = doc.id, pageNumber = 1, text = "Page 1 fallback text"),
-                        DocumentPageEntity(documentId = doc.id, pageNumber = 2, text = "Page 2 text")
+                        DocumentPageEntity(documentId = doc.id, pageNumber = 1, text = "Page 1 text"),
+                        DocumentPageEntity(documentId = doc.id, pageNumber = 2, text = "Page 2 fallback text"),
+                        DocumentPageEntity(documentId = doc.id, pageNumber = 3, text = "Page 3 text"),
+                        DocumentPageEntity(documentId = doc.id, pageNumber = 4, text = "Page 4 text")
                     ),
                     bookmarks = emptyList(),
                     documentNotes = emptyList(),
@@ -511,18 +556,17 @@ class Phase3IPdfPageReaderTest {
         }
 
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("reader_list")
-            .performScrollToNode(hasTestTag("reader_pdf_error_message"))
+        composeRule.onNodeWithTag("reader_pdf_page_image_1").assertIsDisplayed()
+
+        // Scroll to page 2 -> shows error message in page 2's space
+        composeRule.onNodeWithTag("reader_pdf_scroll_list")
+            .performScrollToNode(hasTestTag("reader_pdf_error_message_2"))
         composeRule.onNodeWithText(PDF_PAGE_ERROR_MESSAGE).assertIsDisplayed()
 
-        // User can move to page 2 smoothly
-        composeRule.onNodeWithTag("reader_list")
-            .performScrollToNode(hasTestTag("reader_next_button"))
-        composeRule.onNodeWithTag("reader_next_button").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("reader_list")
-            .performScrollToNode(hasTestTag("reader_pdf_page_image"))
-        composeRule.onNodeWithTag("reader_pdf_page_image").assertIsDisplayed()
+        // Rest of document keeps scrolling and page 3 renders normally
+        composeRule.onNodeWithTag("reader_pdf_scroll_list")
+            .performScrollToNode(hasTestTag("reader_pdf_page_image_3"))
+        composeRule.onNodeWithTag("reader_pdf_page_image_3").assertIsDisplayed()
     }
 
     @Test
@@ -570,7 +614,7 @@ class Phase3IPdfPageReaderTest {
 
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("reader_mode_toggle").assertDoesNotExist()
-        composeRule.onNodeWithTag("reader_pdf_page_image").assertDoesNotExist()
+        composeRule.onNodeWithTag("reader_pdf_scroll_list").assertDoesNotExist()
         composeRule.onNodeWithTag("reader_page_text").assertIsDisplayed()
         composeRule.onNodeWithTag("reader_select_mode_button").assertIsDisplayed()
     }

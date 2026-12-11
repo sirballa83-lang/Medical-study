@@ -20,8 +20,6 @@ enum class ReaderViewMode(val label: String) {
     TEXT_VIEW("Text view")
 }
 
-const val PAGE_VIEW_NOTE_HINT = "Switch to Text view to select text and save notes."
-
 fun formatLibrarySourceLabel(
     activeDocumentTitle: String?,
     fallbackDocumentTitle: String,

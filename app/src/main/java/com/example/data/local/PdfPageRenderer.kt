@@ -10,6 +10,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -21,6 +24,7 @@ import kotlin.coroutines.coroutineContext
 import kotlin.math.roundToInt
 
 const val PDF_PAGE_ERROR_MESSAGE = "This page could not be displayed"
+private const val DEFAULT_PDF_PAGE_ASPECT_RATIO = 0.707f // ~A4 portrait (1 / sqrt(2))
 
 sealed interface PdfPageRenderState {
     data object Loading : PdfPageRenderState
@@ -156,19 +160,29 @@ class AndroidPdfDocumentSession private constructor(
 }
 
 /**
- * Maintains at most 3 rendered bitmaps in memory (`currentPage - 1`, `currentPage`, `currentPage + 1`)
- * and explicitly calls [Bitmap.recycle] on any bitmap evicted from that sliding window.
+ * Lazy viewport-backed bitmap cache for continuous vertical PDF scrolling.
+ * Renders only pages on or near screen (`[firstVisible - 1 .. lastVisible + 1]`, capped at [MAX_WINDOW_PAGES])
+ * and recycles bitmaps once pages scroll out of the window and leave composition.
  */
-class PdfPageWindowCache(
+class PdfScrollPageCache(
     private val session: PdfDocumentSession,
-    private val totalPages: Int
+    val totalPages: Int
 ) : Closeable {
 
     private val lock = Any()
     private val cachedBitmaps = LinkedHashMap<Int, Bitmap>()
+    private val composedPages = mutableSetOf<Int>()
+    private val pendingRecycleByPage = mutableMapOf<Int, MutableList<Bitmap>>()
+    private val failedPages = mutableSetOf<Int>()
+
+    private val _pageStates = MutableStateFlow<Map<Int, PdfPageRenderState>>(emptyMap())
+    val pageStates: StateFlow<Map<Int, PdfPageRenderState>> = _pageStates.asStateFlow()
+
+    private val _pageAspectRatios = MutableStateFlow<Map<Int, Float>>(emptyMap())
+    val pageAspectRatios: StateFlow<Map<Int, Float>> = _pageAspectRatios.asStateFlow()
 
     @Volatile
-    private var activeCenterPage: Int = 1
+    private var activeWindow: Set<Int> = emptySet()
 
     @Volatile
     private var activeWidthPx: Int = 0
@@ -176,11 +190,18 @@ class PdfPageWindowCache(
     @Volatile
     private var disposed: Boolean = false
 
-    fun windowPagesFor(centerPage: Int): Set<Int> {
+    fun computeWindow(firstVisiblePage: Int, lastVisiblePage: Int): Set<Int> {
         val safeTotal = totalPages.coerceAtLeast(1)
-        val clamped = centerPage.coerceIn(1, safeTotal)
-        return ((clamped - 1)..(clamped + 1))
-            .filter { it in 1..safeTotal }
+        val safeFirst = firstVisiblePage.coerceIn(1, safeTotal)
+        val safeLast = lastVisiblePage.coerceIn(safeFirst, safeTotal)
+        val rawRange = ((safeFirst - 1).coerceAtLeast(1)..(safeLast + 1).coerceAtMost(safeTotal)).toList()
+        if (rawRange.size <= MAX_WINDOW_PAGES) {
+            return rawRange.toSet()
+        }
+        val center = (safeFirst + safeLast) / 2
+        return rawRange
+            .sortedBy { kotlin.math.abs(it - center) }
+            .take(MAX_WINDOW_PAGES)
             .toSet()
     }
 
@@ -192,42 +213,78 @@ class PdfPageWindowCache(
         cachedBitmaps[pageNumber]?.takeIf { !it.isRecycled }
     }
 
-    suspend fun loadPageAndNeighbors(
-        pageNumber: Int,
-        targetWidthPx: Int,
-        onCurrentStateChanged: (PdfPageRenderState) -> Unit
+    fun aspectRatioFor(pageNumber: Int): Float =
+        _pageAspectRatios.value[pageNumber] ?: DEFAULT_PDF_PAGE_ASPECT_RATIO
+
+    fun markPageComposed(pageNumber: Int) {
+        synchronized(lock) {
+            composedPages.add(pageNumber)
+        }
+    }
+
+    fun markPageDisposed(pageNumber: Int) {
+        val toRecycle: List<Bitmap>
+        synchronized(lock) {
+            composedPages.remove(pageNumber)
+            toRecycle = pendingRecycleByPage.remove(pageNumber).orEmpty()
+        }
+        toRecycle.forEach { bmp ->
+            if (!bmp.isRecycled) bmp.recycle()
+        }
+    }
+
+    suspend fun updateVisibleWindow(
+        firstVisiblePage: Int,
+        lastVisiblePage: Int,
+        targetWidthPx: Int
     ) {
         if (disposed) return
         val safeTotal = totalPages.coerceAtLeast(1)
-        val clampedPage = pageNumber.coerceIn(1, safeTotal)
+        val safeFirst = firstVisiblePage.coerceIn(1, safeTotal)
+        val safeLast = lastVisiblePage.coerceIn(safeFirst, safeTotal)
         val normalizedWidth = targetWidthPx.coerceIn(320, 1600)
+        val targetWindow = computeWindow(safeFirst, safeLast)
 
         val widthChanged = synchronized(lock) {
             val changed = activeWidthPx != 0 && activeWidthPx != normalizedWidth
-            activeCenterPage = clampedPage
+            activeWindow = targetWindow
             activeWidthPx = normalizedWidth
             changed
         }
 
         if (widthChanged) {
-            onCurrentStateChanged(PdfPageRenderState.Loading)
-            clearAndRecycleBitmaps()
-        }
-
-        val immediateHit = synchronized(lock) {
-            cachedBitmaps[clampedPage]?.takeIf { !it.isRecycled }
-        }
-
-        if (immediateHit != null) {
-            onCurrentStateChanged(PdfPageRenderState.Ready(clampedPage, immediateHit))
-            trimToWindow(clampedPage)
+            clearAndDeferOrRecycleAll()
         } else {
-            onCurrentStateChanged(PdfPageRenderState.Loading)
-            trimToWindow(clampedPage)
+            trimOutsideWindow(targetWindow)
+        }
+
+        // Prioritize visible pages first, then 1 page ahead, then 1 page behind
+        val visibleList = (safeFirst..safeLast).toList()
+        val bufferList = listOf(safeLast + 1, safeFirst - 1)
+            .filter { it in targetWindow && it !in visibleList }
+        val orderedPages = visibleList + bufferList
+
+        for (pageNumber in orderedPages) {
             coroutineContext.ensureActive()
+            if (disposed) return
+
+            val currentCached = synchronized(lock) {
+                cachedBitmaps[pageNumber]?.takeIf { !it.isRecycled }
+            }
+            if (currentCached != null) {
+                publishState(pageNumber, PdfPageRenderState.Ready(pageNumber, currentCached))
+                continue
+            }
+            val alreadyFailed = synchronized(lock) { pageNumber in failedPages }
+            if (alreadyFailed) {
+                publishState(pageNumber, PdfPageRenderState.Error(pageNumber, PDF_PAGE_ERROR_MESSAGE))
+                continue
+            }
+
+            publishState(pageNumber, PdfPageRenderState.Loading)
 
             val renderOutcome = try {
-                Result.success(session.renderPage(clampedPage, normalizedWidth))
+                Result.success(session.renderPage(pageNumber, normalizedWidth))
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
@@ -241,71 +298,53 @@ class PdfPageWindowCache(
 
             renderOutcome.fold(
                 onSuccess = { bitmap ->
-                    val kept = storeIfInsideWindow(clampedPage, normalizedWidth, bitmap)
-                    if (kept && activeCenterPage == clampedPage) {
-                        onCurrentStateChanged(PdfPageRenderState.Ready(clampedPage, bitmap))
+                    val ratio = (bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1).toFloat())
+                        .coerceIn(0.35f, 3.0f)
+                    updateAspectRatio(pageNumber, ratio)
+                    val stored = storeIfInsideWindow(pageNumber, normalizedWidth, bitmap)
+                    if (stored) {
+                        publishState(pageNumber, PdfPageRenderState.Ready(pageNumber, bitmap))
                     }
                 },
                 onFailure = {
-                    if (activeCenterPage == clampedPage) {
-                        onCurrentStateChanged(PdfPageRenderState.Error(clampedPage, PDF_PAGE_ERROR_MESSAGE))
+                    val inWindow = synchronized(lock) {
+                        val ok = !disposed && pageNumber in activeWindow
+                        if (ok) failedPages.add(pageNumber)
+                        ok
+                    }
+                    if (inWindow) {
+                        publishState(pageNumber, PdfPageRenderState.Error(pageNumber, PDF_PAGE_ERROR_MESSAGE))
                     }
                 }
             )
         }
 
-        // Pre-render one page ahead and one page behind so turns are fast while keeping <= 3 bitmaps
-        val neighbors = listOf(clampedPage + 1, clampedPage - 1)
-            .filter { it in 1..safeTotal }
-        for (neighbor in neighbors) {
-            coroutineContext.ensureActive()
-            if (disposed) return
-            val alreadyPresent = synchronized(lock) {
-                cachedBitmaps[neighbor]?.let { !it.isRecycled } == true
-            }
-            if (alreadyPresent) continue
-
-            try {
-                val bitmap = session.renderPage(neighbor, normalizedWidth)
-                storeIfInsideWindow(neighbor, normalizedWidth, bitmap)
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (_: Throwable) {
-                // Neighbor errors surface cleanly if the user navigates to that page.
-            }
-        }
-
-        trimToWindow(activeCenterPage)
+        trimOutsideWindow(activeWindow)
     }
 
-    fun trimToWindow(centerPage: Int): List<Bitmap> {
-        val keep = windowPagesFor(centerPage)
-        val evicted = mutableListOf<Bitmap>()
-        synchronized(lock) {
-            val iterator = cachedBitmaps.entries.iterator()
-            while (iterator.hasNext()) {
-                val entry = iterator.next()
-                if (entry.key !in keep) {
-                    evicted.add(entry.value)
-                    iterator.remove()
-                }
-            }
+    private fun publishState(pageNumber: Int, state: PdfPageRenderState) {
+        val current = _pageStates.value.toMutableMap()
+        if (pageNumber in activeWindow) {
+            current[pageNumber] = state
+            _pageStates.value = current
         }
-        evicted.forEach { bmp ->
-            if (!bmp.isRecycled) {
-                bmp.recycle()
-            }
-        }
-        return evicted
+    }
+
+    private fun updateAspectRatio(pageNumber: Int, ratio: Float) {
+        val current = _pageAspectRatios.value.toMutableMap()
+        current[pageNumber] = ratio
+        _pageAspectRatios.value = current
     }
 
     private fun storeIfInsideWindow(pageNumber: Int, widthPx: Int, bitmap: Bitmap): Boolean {
         var replaced: Bitmap? = null
+        var isReplacedComposed = false
         val accepted = synchronized(lock) {
-            if (disposed || widthPx != activeWidthPx || pageNumber !in windowPagesFor(activeCenterPage)) {
+            if (disposed || widthPx != activeWidthPx || pageNumber !in activeWindow) {
                 false
             } else {
                 replaced = cachedBitmaps.put(pageNumber, bitmap)
+                isReplacedComposed = pageNumber in composedPages
                 true
             }
         }
@@ -315,28 +354,90 @@ class PdfPageWindowCache(
         }
         replaced?.let { old ->
             if (old !== bitmap && !old.isRecycled) {
-                old.recycle()
+                if (isReplacedComposed) {
+                    synchronized(lock) {
+                        pendingRecycleByPage.getOrPut(pageNumber) { mutableListOf() }.add(old)
+                    }
+                } else {
+                    old.recycle()
+                }
             }
         }
         return true
     }
 
-    private fun clearAndRecycleBitmaps() {
-        val toRecycle = synchronized(lock) {
-            val values = cachedBitmaps.values.toList()
-            cachedBitmaps.clear()
-            values
+    private fun trimOutsideWindow(keep: Set<Int>) {
+        // First drop evicted entries from published Compose state so UI stops referencing them
+        val currentStates = _pageStates.value
+        if (currentStates.keys.any { it !in keep }) {
+            _pageStates.value = currentStates.filterKeys { it in keep }
         }
-        toRecycle.forEach { bmp ->
-            if (!bmp.isRecycled) {
-                bmp.recycle()
+
+        val immediateRecycle = mutableListOf<Bitmap>()
+        synchronized(lock) {
+            failedPages.retainAll(keep)
+            val iterator = cachedBitmaps.entries.iterator()
+            while (iterator.hasNext()) {
+                val entry = iterator.next()
+                val page = entry.key
+                if (page !in keep) {
+                    val bmp = entry.value
+                    iterator.remove()
+                    if (page in composedPages) {
+                        pendingRecycleByPage.getOrPut(page) { mutableListOf() }.add(bmp)
+                    } else {
+                        immediateRecycle.add(bmp)
+                    }
+                }
             }
+        }
+        immediateRecycle.forEach { bmp ->
+            if (!bmp.isRecycled) bmp.recycle()
+        }
+    }
+
+    private fun clearAndDeferOrRecycleAll() {
+        _pageStates.value = emptyMap()
+        val immediateRecycle = mutableListOf<Bitmap>()
+        synchronized(lock) {
+            failedPages.clear()
+            val iterator = cachedBitmaps.entries.iterator()
+            while (iterator.hasNext()) {
+                val entry = iterator.next()
+                val page = entry.key
+                val bmp = entry.value
+                iterator.remove()
+                if (page in composedPages) {
+                    pendingRecycleByPage.getOrPut(page) { mutableListOf() }.add(bmp)
+                } else {
+                    immediateRecycle.add(bmp)
+                }
+            }
+        }
+        immediateRecycle.forEach { bmp ->
+            if (!bmp.isRecycled) bmp.recycle()
         }
     }
 
     override fun close() {
         disposed = true
-        clearAndRecycleBitmaps()
+        _pageStates.value = emptyMap()
+        val toRecycle = mutableListOf<Bitmap>()
+        synchronized(lock) {
+            composedPages.clear()
+            failedPages.clear()
+            toRecycle.addAll(cachedBitmaps.values)
+            cachedBitmaps.clear()
+            pendingRecycleByPage.values.forEach { toRecycle.addAll(it) }
+            pendingRecycleByPage.clear()
+        }
+        toRecycle.forEach { bmp ->
+            if (!bmp.isRecycled) bmp.recycle()
+        }
         runCatching { session.close() }
+    }
+
+    companion object {
+        const val MAX_WINDOW_PAGES = 5
     }
 }
