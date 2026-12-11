@@ -28,4 +28,6 @@
     <string name="reader_mode_text_view">Text view</string>
     <string name="reader_pdf_page_error">This page could not be displayed</string>
     <string name="reader_go_to_page">Go to page</string>
+    <string name="delete_imported_items_label">Delete imported items</string>
+    <string name="delete_imported_items_confirm_message">This deletes all cards and notes imported from JSON files. Your own notes and cards are not affected. Continue?</string>
 </resources>

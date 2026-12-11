@@ -24,9 +24,11 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -60,12 +62,14 @@ import com.example.R
 import com.example.data.local.AiVerificationKeys
 import com.example.data.local.AnkiCardEntity
 import com.example.data.local.DocumentEntity
+import com.example.data.local.RemoveImportedKnowledgeDialogState
 import com.example.data.model.AnkiCardTrack
 import com.example.data.model.SendToAiSourceRequest
 import com.example.data.model.SubjectTrack
 import com.example.data.model.formatLibrarySourceLabel
 import com.example.ui.AiTaskState
 import com.example.ui.components.AiContentVerificationBar
+import com.example.ui.components.DeleteImportedItemsDialog
 
 @Composable
 fun AnkiStudioScreen(
@@ -78,6 +82,12 @@ fun AnkiStudioScreen(
     onDeleteCard: (String) -> Unit,
     onGenerateFastAnkiPair: (topic: String, subject: SubjectTrack) -> Unit,
     onSendToAi: (SendToAiSourceRequest) -> Unit = {},
+    importedNotesCount: Int = 0,
+    importedCardsCount: Int = cards.count { it.id.startsWith("import_") },
+    deleteImportedState: RemoveImportedKnowledgeDialogState = RemoveImportedKnowledgeDialogState.Closed,
+    onOpenDeleteImportedItems: () -> Unit = {},
+    onConfirmDeleteImportedItems: () -> Unit = {},
+    onDismissDeleteImportedItems: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -125,7 +135,8 @@ fun AnkiStudioScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 840.dp),
+                .widthIn(max = 840.dp)
+                .testTag("anki_list"),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -331,7 +342,38 @@ fun AnkiStudioScreen(
                     }
                 )
             }
+
+            item {
+                OutlinedButton(
+                    onClick = onOpenDeleteImportedItems,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("anki_delete_imported_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DeleteOutline,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(id = R.string.delete_imported_items_label))
+                }
+            }
         }
+    }
+
+    if (deleteImportedState !is RemoveImportedKnowledgeDialogState.Closed) {
+        DeleteImportedItemsDialog(
+            state = deleteImportedState,
+            liveImportedNotesCount = importedNotesCount,
+            liveImportedCardsCount = importedCardsCount,
+            onConfirm = onConfirmDeleteImportedItems,
+            onDismiss = onDismissDeleteImportedItems
+        )
     }
 }
 

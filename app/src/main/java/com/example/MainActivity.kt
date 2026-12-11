@@ -335,6 +335,8 @@ private fun MedMasteryAppShell(
     val knowledgeImportState by viewModel.knowledgeImportState.collectAsStateWithLifecycle()
     val removeImportedKnowledgeState by viewModel.removeImportedKnowledgeState.collectAsStateWithLifecycle()
     val lastImportedRemoval by viewModel.lastImportedKnowledgeRemoval.collectAsStateWithLifecycle()
+    val importedNotesCount = remember(notes) { notes.count { it.id.startsWith("import_") } }
+    val importedCardsCount = remember(ankiCards) { ankiCards.count { it.id.startsWith("import_") } }
     val librarySearchQuery by viewModel.librarySearchQuery.collectAsStateWithLifecycle()
     val librarySearchResults by viewModel.librarySearchResults.collectAsStateWithLifecycle()
 
@@ -603,7 +605,13 @@ private fun MedMasteryAppShell(
                             onUpdateImportedAnkiNotebook = viewModel::updateImportedAnkiNotebook,
                             onConfirmSaveKnowledgeImport = viewModel::confirmSaveKnowledgeImport,
                             onDismissKnowledgeImport = viewModel::dismissKnowledgeImport,
-                            onMoveNoteToNotebook = viewModel::moveNoteToNotebook
+                            onMoveNoteToNotebook = viewModel::moveNoteToNotebook,
+                            importedNotesCount = importedNotesCount,
+                            importedCardsCount = importedCardsCount,
+                            deleteImportedState = removeImportedKnowledgeState,
+                            onOpenDeleteImportedItems = viewModel::openRemoveImportedKnowledgeDialog,
+                            onConfirmDeleteImportedItems = viewModel::confirmRemoveImportedKnowledge,
+                            onDismissDeleteImportedItems = viewModel::dismissRemoveImportedKnowledgeDialog
                         )
                     }
                     composable(AppDestination.QBank.route) {
@@ -721,7 +729,13 @@ private fun MedMasteryAppShell(
                             onToggleVerified = viewModel::toggleAiItemVerified,
                             onDeleteCard = viewModel::deleteAnkiCard,
                             onGenerateFastAnkiPair = viewModel::generateFastAnkiPair,
-                            onSendToAi = viewModel::openSendToAi
+                            onSendToAi = viewModel::openSendToAi,
+                            importedNotesCount = importedNotesCount,
+                            importedCardsCount = importedCardsCount,
+                            deleteImportedState = removeImportedKnowledgeState,
+                            onOpenDeleteImportedItems = viewModel::openRemoveImportedKnowledgeDialog,
+                            onConfirmDeleteImportedItems = viewModel::confirmRemoveImportedKnowledge,
+                            onDismissDeleteImportedItems = viewModel::dismissRemoveImportedKnowledgeDialog
                         )
                     }
                 }

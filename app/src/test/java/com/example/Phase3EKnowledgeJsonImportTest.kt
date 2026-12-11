@@ -39,7 +39,7 @@ class Phase3EKnowledgeJsonImportTest {
     }
 
     @Test
-    fun `parses video-notes shape with two_track_anki_export source_url and splits header plus bullets`() {
+    fun `parses video-notes shape creating one Source card and clean bullet-only cards`() {
         val videoNotesJson = """
             {
               "source_video": "https://example.org/watch?v=abc",
@@ -47,6 +47,7 @@ class Phase3EKnowledgeJsonImportTest {
                 {
                   "block_id": "vid_ortho_01",
                   "subject": "Orthopedics & Ophthalmology",
+                  "video_title": "Pediatric Elbow & Eye Emergencies",
                   "source_url": "https://guidelines.example.org/supracondylar",
                   "markdown_content": "**Title:** Pediatric Elbow & Eye Emergencies\n**Exam focus:** ERMP 2027, USMLE Step 3\n**Topics:** Supracondylar fracture, Acute angle closure\n**Audit flag:** [VERIFIED_AAOS]\n\n- **Pink pulseless supracondylar elbow fracture:** Perform immediate closed reduction and percutaneous pinning; do not delay for arteriography.\n  - Monitor capillary refill and anterior interosseous nerve.\n- **Acute angle-closure eye emergency:** Lower IOP rapidly with IV acetazolamide plus topical timolol and pilocarpine.",
                   "extra_ignored_field": 123
@@ -68,29 +69,50 @@ class Phase3EKnowledgeJsonImportTest {
         assertTrue(outcome is KnowledgeJsonParseOutcome.Success)
         val draft = (outcome as KnowledgeJsonParseOutcome.Success).draft
 
-        assertEquals(2, draft.notes.size)
+        // 1 Source card + 2 bullet cards (lines starting with "- **")
+        assertEquals(3, draft.notes.size)
         assertEquals(2, draft.ankiCards.size)
         assertEquals(1, draft.skippedMalformedAnkiRows)
         assertTrue(draft.unsortedBlockLabels.isEmpty())
 
-        val note1 = draft.notes[0]
-        val note2 = draft.notes[1]
-        assertEquals("import_vid_ortho_01_1", note1.id)
-        assertEquals("import_vid_ortho_01_2", note2.id)
-        assertEquals("11_Ortho_ENT_Ophthalmology", note1.selectedNotebookId)
-        assertEquals("11_Ortho_ENT_Ophthalmology", note2.selectedNotebookId)
+        val sourceCard = draft.notes[0]
+        val bullet1 = draft.notes[1]
+        val bullet2 = draft.notes[2]
 
-        // Both notes preserve the 4-line header AND end with Source: <source_url>
-        listOf(note1, note2).forEach { note ->
-            assertTrue(note.cleanedMarkdown.contains("**Title:** Pediatric Elbow & Eye Emergencies"))
-            assertTrue(note.cleanedMarkdown.contains("**Exam focus:** ERMP 2027, USMLE Step 3"))
-            assertTrue(note.cleanedMarkdown.contains("**Audit flag:** [VERIFIED_AAOS]"))
-            assertTrue(note.cleanedMarkdown.endsWith("Source: https://guidelines.example.org/supracondylar"))
+        assertEquals("import_vid_ortho_01_source", sourceCard.id)
+        assertEquals("import_vid_ortho_01_1", bullet1.id)
+        assertEquals("import_vid_ortho_01_2", bullet2.id)
+
+        assertEquals(
+            "Source: Pediatric Elbow & Eye Emergencies. Link: https://guidelines.example.org/supracondylar. [VERIFIED_AAOS]",
+            sourceCard.cleanedMarkdown
+        )
+        assertEquals("11_Ortho_ENT_Ophthalmology", sourceCard.selectedNotebookId)
+        assertEquals("11_Ortho_ENT_Ophthalmology", bullet1.selectedNotebookId)
+        assertEquals("11_Ortho_ENT_Ophthalmology", bullet2.selectedNotebookId)
+
+        // Bullet cards contain ONLY their bullet text and NO block-level fields
+        assertEquals(
+            "- **Pink pulseless supracondylar elbow fracture:** Perform immediate closed reduction and percutaneous pinning; do not delay for arteriography.",
+            bullet1.cleanedMarkdown
+        )
+        assertEquals(
+            "- **Acute angle-closure eye emergency:** Lower IOP rapidly with IV acetazolamide plus topical timolol and pilocarpine.",
+            bullet2.cleanedMarkdown
+        )
+        listOf(bullet1, bullet2).forEach { bullet ->
+            assertEquals("", bullet.title)
+            assertEquals("", bullet.examFocus)
+            assertEquals("", bullet.primaryTopics)
+            assertEquals("", bullet.auditFlag)
+            assertEquals("", bullet.blockId)
+            assertEquals("", bullet.subjectRaw)
+            assertEquals("", bullet.sourceUrl)
+            assertFalse(bullet.cleanedMarkdown.contains("Pediatric Elbow & Eye Emergencies"))
+            assertFalse(bullet.cleanedMarkdown.contains("ERMP 2027"))
+            assertFalse(bullet.cleanedMarkdown.contains("VERIFIED_AAOS"))
+            assertFalse(bullet.cleanedMarkdown.contains("guidelines.example.org"))
         }
-        assertTrue(note1.cleanedMarkdown.contains("Pink pulseless supracondylar elbow fracture"))
-        assertTrue(note1.cleanedMarkdown.contains("Monitor capillary refill"))
-        assertFalse(note1.cleanedMarkdown.contains("Acute angle-closure eye emergency"))
-        assertTrue(note2.cleanedMarkdown.contains("Acute angle-closure eye emergency"))
 
         val card1 = draft.ankiCards[0]
         val card2 = draft.ankiCards[1]
@@ -103,7 +125,7 @@ class Phase3EKnowledgeJsonImportTest {
     }
 
     @Test
-    fun `parses repaired batch1 shape preferring anki_export handling no-bullet blocks target_notebook and unsorted blocks`() {
+    fun `parses repaired batch1 shape preferring anki_export creating only Source card when no bullets exist`() {
         val batchJson = """
             {
               "batch_id": "batch1_repaired",
@@ -138,20 +160,23 @@ class Phase3EKnowledgeJsonImportTest {
         assertTrue(outcome is KnowledgeJsonParseOutcome.Success)
         val draft = (outcome as KnowledgeJsonParseOutcome.Success).draft
 
-        assertEquals(2, draft.notes.size)
-        // First block had no "- **" bullets -> single note with header + whole body, sorted by target_notebook
-        val firstNote = draft.notes[0]
-        assertEquals("import_b1_no_bullet_1", firstNote.id)
-        assertEquals("05_Surgery", firstNote.selectedNotebookId)
-        assertTrue(firstNote.wasAutoSorted)
-        assertTrue(firstNote.cleanedMarkdown.contains("Title: Damage Control Resuscitation"))
-        assertTrue(firstNote.cleanedMarkdown.contains("Administer balanced 1:1:1"))
-        assertFalse("Null source_url must not append literal null", firstNote.cleanedMarkdown.contains("Source:"))
+        // Block 1 (no bullets) -> 1 Source card only; Block 2 (1 bullet) -> 1 Source card + 1 bullet card
+        assertEquals(3, draft.notes.size)
 
-        // Second block had neither target_notebook nor matching keyword -> reported in unsortedBlockLabels
-        val secondNote = draft.notes[1]
-        assertEquals("import_b1_unsorted_1", secondNote.id)
-        assertFalse(secondNote.wasAutoSorted)
+        val b1Source = draft.notes[0]
+        assertEquals("import_b1_no_bullet_source", b1Source.id)
+        assertEquals("05_Surgery", b1Source.selectedNotebookId)
+        assertTrue(b1Source.wasAutoSorted)
+        assertEquals("Source: Damage Control Resuscitation. VERIFIED", b1Source.cleanedMarkdown)
+
+        val b2Source = draft.notes[1]
+        val b2Bullet = draft.notes[2]
+        assertEquals("import_b1_unsorted_source", b2Source.id)
+        assertEquals("Source: Unclassified Pearl. DRAFT", b2Source.cleanedMarkdown)
+        assertFalse(b2Source.wasAutoSorted)
+        assertEquals("import_b1_unsorted_1", b2Bullet.id)
+        assertEquals("- **Generic pearl:** Always verify baseline vital signs before imaging.", b2Bullet.cleanedMarkdown)
+        assertFalse(b2Bullet.wasAutoSorted)
         assertTrue(draft.unsortedBlockLabels.any { it.contains("b1_unsorted") })
 
         // anki_export took precedence over two_track_anki_export
@@ -189,7 +214,7 @@ class Phase3EKnowledgeJsonImportTest {
     }
 
     @Test
-    fun `review save flow writes deterministically without duplicates and leaves existing items untouched`() = runTest {
+    fun `review save flow writes deterministically without duplicates and leaves bullet entities clean`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = openInMemoryDb(context)
         try {
@@ -207,6 +232,7 @@ class Phase3EKnowledgeJsonImportTest {
                     {
                       "block_id": "cardio_01",
                       "subject": "Cardiology",
+                      "source_url": "https://guidelines.example.org/acs",
                       "markdown_content": "Title: ACS Audit\nExam focus: Step 3\nTopics: NSTEMI, RVMI\nAudit flag: VERIFIED\n\n- **RVMI preload:** Give normal saline; avoid nitrates.\n- **High-risk NSTEMI:** Early invasive angiography within 24 hours."
                     }
                   ],
@@ -217,7 +243,8 @@ class Phase3EKnowledgeJsonImportTest {
             """.trimIndent()
 
             val parsed1 = (KnowledgeJsonImporter.parseJson(json, "acs.json") as KnowledgeJsonParseOutcome.Success).draft
-            // Before Save: Room count must not change
+            // 1 source card + 2 bullet cards = 3 notes
+            assertEquals(3, parsed1.notes.size)
             assertEquals(initialSeedNotesCount, db.notebookNoteDao().count())
             assertEquals(initialSeedAnkiCount, db.ankiCardDao().count())
 
@@ -235,13 +262,28 @@ class Phase3EKnowledgeJsonImportTest {
                 ankiCards = KnowledgeJsonImporter.toAnkiCardEntities(editedDraft)
             )
             assertTrue(savedOk)
-            assertEquals(initialSeedNotesCount + 2, db.notebookNoteDao().count())
+            assertEquals(initialSeedNotesCount + 3, db.notebookNoteDao().count())
             assertEquals(initialSeedAnkiCount + 1, db.ankiCardDao().count())
             assertEquals(initialVignettesCount, db.vignetteDao().count())
+
+            val savedSource = db.notebookNoteDao().getById("import_cardio_01_source")!!
+            assertEquals(
+                "Source: ACS Audit. Link: https://guidelines.example.org/acs. VERIFIED",
+                savedSource.cleanedMarkdown
+            )
 
             val savedNote2 = db.notebookNoteDao().getById("import_cardio_01_2")!!
             assertEquals("08_Pharmacology", savedNote2.notebookId)
             assertEquals(SubjectTrack.INTERNAL_MEDICINE.id, savedNote2.subjectTrackId)
+            assertEquals("", savedNote2.title)
+            assertEquals("", savedNote2.speakerFaculty)
+            assertEquals("", savedNote2.examFocus)
+            assertEquals("", savedNote2.primaryTopics)
+            assertEquals("", savedNote2.auditFlag)
+            assertEquals(
+                "- **High-risk NSTEMI:** Early invasive angiography within 24 hours.",
+                savedNote2.cleanedMarkdown
+            )
 
             val savedCard = db.ankiCardDao().getById("import_cardio_01_cloze_1")!!
             assertEquals(AnkiCardTrack.CLOZE_TSV.name, savedCard.track)
@@ -260,7 +302,7 @@ class Phase3EKnowledgeJsonImportTest {
                     ankiCards = KnowledgeJsonImporter.toAnkiCardEntities(parsed2)
                 )
             )
-            assertEquals(initialSeedNotesCount + 2, db.notebookNoteDao().count())
+            assertEquals(initialSeedNotesCount + 3, db.notebookNoteDao().count())
             assertEquals(initialSeedAnkiCount + 1, db.ankiCardDao().count())
             assertEquals(initialVignettesCount, db.vignetteDao().count())
         } finally {
