@@ -333,6 +333,7 @@ private fun MedMasteryAppShell(
     val documentsById = remember(libraryDocuments) { libraryDocuments.associateBy { it.id } }
     val libraryImportState by viewModel.libraryImportState.collectAsStateWithLifecycle()
     val knowledgeImportState by viewModel.knowledgeImportState.collectAsStateWithLifecycle()
+    val ankiDeckImportState by viewModel.ankiDeckImportState.collectAsStateWithLifecycle()
     val removeImportedKnowledgeState by viewModel.removeImportedKnowledgeState.collectAsStateWithLifecycle()
     val lastImportedRemoval by viewModel.lastImportedKnowledgeRemoval.collectAsStateWithLifecycle()
     val importedNotesCount = remember(notes) { notes.count { it.id.startsWith("import_") } }
@@ -735,7 +736,11 @@ private fun MedMasteryAppShell(
                             deleteImportedState = removeImportedKnowledgeState,
                             onOpenDeleteImportedItems = viewModel::openRemoveImportedKnowledgeDialog,
                             onConfirmDeleteImportedItems = viewModel::confirmRemoveImportedKnowledge,
-                            onDismissDeleteImportedItems = viewModel::dismissRemoveImportedKnowledgeDialog
+                            onDismissDeleteImportedItems = viewModel::dismissRemoveImportedKnowledgeDialog,
+                            deckImportState = ankiDeckImportState,
+                            onImportDeckUri = viewModel::importAnkiDeckUri,
+                            onConfirmSaveDeckImport = viewModel::confirmSaveAnkiDeckImport,
+                            onDismissDeckImport = viewModel::dismissAnkiDeckImport
                         )
                     }
                 }

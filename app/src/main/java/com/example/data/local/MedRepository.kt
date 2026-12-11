@@ -896,6 +896,29 @@ class MedRepository(
         }
     }
 
+    suspend fun saveImportedAnkiDeck(
+        deckSlug: String,
+        cards: List<AnkiCardEntity>
+    ): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val prefix = "import_deck_${deckSlug}_"
+            db.withTransaction {
+                val existingIds = db.ankiCardDao().getImportedCardIds()
+                    .filter { it.startsWith(prefix) }
+                existingIds.forEach { oldId ->
+                    db.ankiCardDao().deleteById(oldId)
+                }
+                if (cards.isNotEmpty()) {
+                    db.ankiCardDao().insertAll(cards)
+                }
+            }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to save imported Anki deck ($deckSlug)", e)
+            false
+        }
+    }
+
     suspend fun moveImportedNoteToNotebook(
         noteId: String,
         targetNotebookId: String

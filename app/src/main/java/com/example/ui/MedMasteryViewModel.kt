@@ -11,6 +11,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ai.MedAiService
 import com.example.data.local.AnkiCardEntity
+import com.example.data.local.AnkiDeckImportSummary
+import com.example.data.local.AnkiDeckImportUiState
+import com.example.data.local.AnkiDeckImporter
+import com.example.data.local.AnkiDeckParseOutcome
 import com.example.data.local.AskQuotaStore
 import com.example.data.local.DocumentBookmarkEntity
 import com.example.data.local.DocumentEntity
@@ -203,6 +207,9 @@ class MedMasteryViewModel(
 
     private val _knowledgeImportState = MutableStateFlow<KnowledgeImportUiState>(KnowledgeImportUiState.Idle)
     val knowledgeImportState: StateFlow<KnowledgeImportUiState> = _knowledgeImportState.asStateFlow()
+
+    private val _ankiDeckImportState = MutableStateFlow<AnkiDeckImportUiState>(AnkiDeckImportUiState.Idle)
+    val ankiDeckImportState: StateFlow<AnkiDeckImportUiState> = _ankiDeckImportState.asStateFlow()
 
     private val removeImportedKnowledgeCoordinator by lazy {
         RemoveImportedKnowledgeCoordinator(
@@ -1409,5 +1416,45 @@ class MedMasteryViewModel(
                 onCloudSuccess = { handleWriteResult(Result.success(Unit)) }
             )
         }
+    }
+
+    // --- Phase 3K: Anki Deck Import (.tsv, .csv, .apkg) ---
+
+    fun importAnkiDeckUri(uri: Uri) {
+        viewModelScope.launch {
+            _ankiDeckImportState.value = AnkiDeckImportUiState.Loading("Reading deck file...")
+            val outcome = withContext(Dispatchers.IO) {
+                AnkiDeckImporter.parseFromUri(appContext, uri)
+            }
+            _ankiDeckImportState.value = when (outcome) {
+                is AnkiDeckParseOutcome.Success -> AnkiDeckImportUiState.Preview(outcome.draft)
+                is AnkiDeckParseOutcome.Error -> AnkiDeckImportUiState.Error(outcome.message)
+            }
+        }
+    }
+
+    fun confirmSaveAnkiDeckImport() {
+        val preview = _ankiDeckImportState.value as? AnkiDeckImportUiState.Preview ?: return
+        val draft = preview.draft
+        viewModelScope.launch {
+            val entities = AnkiDeckImporter.toAnkiCardEntities(draft)
+            val saved = repository.saveImportedAnkiDeck(draft.deckSlug, entities)
+            _ankiDeckImportState.value = if (saved) {
+                AnkiDeckImportUiState.Saved(
+                    AnkiDeckImportSummary(
+                        deckName = draft.deckName,
+                        totalSaved = entities.size,
+                        skippedCount = draft.skippedCount,
+                        hasSkippedMedia = draft.hasSkippedMedia
+                    )
+                )
+            } else {
+                AnkiDeckImportUiState.Error("Failed to save imported deck into local database.")
+            }
+        }
+    }
+
+    fun dismissAnkiDeckImport() {
+        _ankiDeckImportState.value = AnkiDeckImportUiState.Idle
     }
 }
