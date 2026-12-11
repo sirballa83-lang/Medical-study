@@ -28,4 +28,19 @@
     <string name="reader_mode_text_view">Text view</string>
     <string name="reader_pdf_page_error">This page could not be displayed</string>
     <string name="reader_go_to_page">Go to page</string>
+    <string name="delete_imported_items_label">Delete imported items</string>
+    <string name="delete_imported_items_confirm_message">This deletes all cards and notes imported from JSON files. Your own notes and cards are not affected. Continue?</string>
+    <string name="reader_search_pdf_cd">Search in PDF</string>
+    <string name="reader_search_pdf_placeholder">Search in PDF…</string>
+    <string name="reader_search_close_cd">Close search</string>
+    <string name="reader_search_prev_match_cd">Previous match</string>
+    <string name="reader_search_next_match_cd">Next match</string>
+    <string name="reader_search_no_matches">No matches</string>
+    <string name="reader_search_no_text_layer">Search is not available for this document because it has no text layer.</string>
+    <string name="anki_import_deck_label">Import deck</string>
+    <string name="anki_import_deck_preview_title">Import deck preview</string>
+    <string name="anki_import_deck_save">Save</string>
+    <string name="anki_import_deck_media_notice">Media in this deck is not imported in this version.</string>
+    <string name="anki_import_deck_read_error">This file could not be read. Check that it is an Anki deck or a plain text file.</string>
+    <string name="anki_import_deck_too_large">This file is larger than 50 MB. Please choose a smaller deck file.</string>
 </resources>

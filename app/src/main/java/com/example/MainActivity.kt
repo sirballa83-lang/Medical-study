@@ -333,8 +333,11 @@ private fun MedMasteryAppShell(
     val documentsById = remember(libraryDocuments) { libraryDocuments.associateBy { it.id } }
     val libraryImportState by viewModel.libraryImportState.collectAsStateWithLifecycle()
     val knowledgeImportState by viewModel.knowledgeImportState.collectAsStateWithLifecycle()
+    val ankiDeckImportState by viewModel.ankiDeckImportState.collectAsStateWithLifecycle()
     val removeImportedKnowledgeState by viewModel.removeImportedKnowledgeState.collectAsStateWithLifecycle()
     val lastImportedRemoval by viewModel.lastImportedKnowledgeRemoval.collectAsStateWithLifecycle()
+    val importedNotesCount = remember(notes) { notes.count { it.id.startsWith("import_") } }
+    val importedCardsCount = remember(ankiCards) { ankiCards.count { it.id.startsWith("import_") } }
     val librarySearchQuery by viewModel.librarySearchQuery.collectAsStateWithLifecycle()
     val librarySearchResults by viewModel.librarySearchResults.collectAsStateWithLifecycle()
 
@@ -603,7 +606,13 @@ private fun MedMasteryAppShell(
                             onUpdateImportedAnkiNotebook = viewModel::updateImportedAnkiNotebook,
                             onConfirmSaveKnowledgeImport = viewModel::confirmSaveKnowledgeImport,
                             onDismissKnowledgeImport = viewModel::dismissKnowledgeImport,
-                            onMoveNoteToNotebook = viewModel::moveNoteToNotebook
+                            onMoveNoteToNotebook = viewModel::moveNoteToNotebook,
+                            importedNotesCount = importedNotesCount,
+                            importedCardsCount = importedCardsCount,
+                            deleteImportedState = removeImportedKnowledgeState,
+                            onOpenDeleteImportedItems = viewModel::openRemoveImportedKnowledgeDialog,
+                            onConfirmDeleteImportedItems = viewModel::confirmRemoveImportedKnowledge,
+                            onDismissDeleteImportedItems = viewModel::dismissRemoveImportedKnowledgeDialog
                         )
                     }
                     composable(AppDestination.QBank.route) {
@@ -721,7 +730,17 @@ private fun MedMasteryAppShell(
                             onToggleVerified = viewModel::toggleAiItemVerified,
                             onDeleteCard = viewModel::deleteAnkiCard,
                             onGenerateFastAnkiPair = viewModel::generateFastAnkiPair,
-                            onSendToAi = viewModel::openSendToAi
+                            onSendToAi = viewModel::openSendToAi,
+                            importedNotesCount = importedNotesCount,
+                            importedCardsCount = importedCardsCount,
+                            deleteImportedState = removeImportedKnowledgeState,
+                            onOpenDeleteImportedItems = viewModel::openRemoveImportedKnowledgeDialog,
+                            onConfirmDeleteImportedItems = viewModel::confirmRemoveImportedKnowledge,
+                            onDismissDeleteImportedItems = viewModel::dismissRemoveImportedKnowledgeDialog,
+                            deckImportState = ankiDeckImportState,
+                            onImportDeckUri = viewModel::importAnkiDeckUri,
+                            onConfirmSaveDeckImport = viewModel::confirmSaveAnkiDeckImport,
+                            onDismissDeckImport = viewModel::dismissAnkiDeckImport
                         )
                     }
                 }

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -78,11 +80,13 @@ import com.example.R
 import com.example.data.local.AiVerificationKeys
 import com.example.data.local.KnowledgeImportUiState
 import com.example.data.local.NotebookNoteEntity
+import com.example.data.local.RemoveImportedKnowledgeDialogState
 import com.example.data.local.SeedNotebookData
 import com.example.data.model.NotebookSpec
 import com.example.data.model.SendToAiSourceRequest
 import com.example.ui.AiTaskState
 import com.example.ui.components.AiContentVerificationBar
+import com.example.ui.components.DeleteImportedItemsDialog
 import com.example.ui.components.KnowledgeImportReviewDialog
 import com.example.ui.components.MoveImportedNoteNotebookDialog
 
@@ -105,6 +109,12 @@ fun KnowledgeHubScreen(
     onConfirmSaveKnowledgeImport: () -> Unit = {},
     onDismissKnowledgeImport: () -> Unit = {},
     onMoveNoteToNotebook: (noteId: String, targetNotebookId: String) -> Unit = { _, _ -> },
+    importedNotesCount: Int = notes.count { it.id.startsWith("import_") },
+    importedCardsCount: Int = 0,
+    deleteImportedState: RemoveImportedKnowledgeDialogState = RemoveImportedKnowledgeDialogState.Closed,
+    onOpenDeleteImportedItems: () -> Unit = {},
+    onConfirmDeleteImportedItems: () -> Unit = {},
+    onDismissDeleteImportedItems: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedNotebook by remember { mutableStateOf<NotebookSpec?>(null) }
@@ -166,7 +176,8 @@ fun KnowledgeHubScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 840.dp),
+                .widthIn(max = 840.dp)
+                .testTag("notebooks_list"),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -422,6 +433,28 @@ fun KnowledgeHubScreen(
                     }
                 }
             }
+
+            item {
+                Spacer(Modifier.height(4.dp))
+                OutlinedButton(
+                    onClick = onOpenDeleteImportedItems,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("notebooks_delete_imported_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DeleteOutline,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(id = R.string.delete_imported_items_label))
+                }
+            }
         }
     }
 
@@ -432,6 +465,16 @@ fun KnowledgeHubScreen(
             onUpdateAnkiNotebook = onUpdateImportedAnkiNotebook,
             onConfirmSave = onConfirmSaveKnowledgeImport,
             onCancel = onDismissKnowledgeImport
+        )
+    }
+
+    if (deleteImportedState !is RemoveImportedKnowledgeDialogState.Closed) {
+        DeleteImportedItemsDialog(
+            state = deleteImportedState,
+            liveImportedNotesCount = importedNotesCount,
+            liveImportedCardsCount = importedCardsCount,
+            onConfirm = onConfirmDeleteImportedItems,
+            onDismiss = onDismissDeleteImportedItems
         )
     }
 }
@@ -459,7 +502,8 @@ private fun NotebookDetailView(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 840.dp),
+                .widthIn(max = 840.dp)
+                .testTag("notebook_detail_list"),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -598,8 +642,10 @@ private fun NotebookDetailView(
                         },
                         onSendToAi = {
                             val bodyText = buildString {
-                                append(note.title)
-                                append("\n\n")
+                                if (note.title.isNotBlank()) {
+                                    append(note.title)
+                                    append("\n\n")
+                                }
                                 append(note.cleanedMarkdown.trim())
                                 if (note.auditCorrectionNote.isNotBlank()) {
                                     append("\n\nAudit Note: ${note.auditCorrectionNote.trim()}")
@@ -607,7 +653,7 @@ private fun NotebookDetailView(
                             }
                             onSendToAi(
                                 SendToAiSourceRequest(
-                                    contentTitle = note.title,
+                                    contentTitle = note.title.ifBlank { "Study Note" },
                                     bodyText = bodyText,
                                     sourceLabel = null
                                 )
@@ -621,7 +667,7 @@ private fun NotebookDetailView(
 
     notePendingMove?.let { movingNote ->
         MoveImportedNoteNotebookDialog(
-            noteTitle = movingNote.title,
+            noteTitle = movingNote.title.ifBlank { movingNote.cleanedMarkdown },
             currentNotebookId = movingNote.notebookId,
             onSelectTargetNotebook = { targetId ->
                 onMoveNoteToNotebook(movingNote.id, targetId)
@@ -643,7 +689,9 @@ private fun NoteAuditCard(
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("notebook_note_card_${note.id}")
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -670,13 +718,19 @@ private fun NoteAuditCard(
                             }
                         }
                     }
-                    Spacer(Modifier.height(4.dp))
-                    Text(text = note.title, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = "${note.speakerFaculty} · ${note.examFocus}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    if (note.title.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(text = note.title, style = MaterialTheme.typography.titleMedium)
+                    }
+                    val subtitleParts = listOf(note.speakerFaculty.trim(), note.examFocus.trim())
+                        .filter { it.isNotEmpty() }
+                    if (subtitleParts.isNotEmpty()) {
+                        Text(
+                            text = subtitleParts.joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 IconButton(
                     onClick = onToggleBookmark,
@@ -690,26 +744,39 @@ private fun NoteAuditCard(
                 }
             }
 
-            Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
-                shape = MaterialTheme.shapes.small,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            val hasAuditOrTopics = note.auditFlag.isNotBlank() || note.primaryTopics.isNotBlank()
+            if (hasAuditOrTopics) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Warning,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.secondary
-                    )
-                    Text(
-                        text = "${note.auditFlag}\nTopics: ${note.primaryTopics}",
-                        style = MaterialTheme.typography.labelSmall
-                    )
+                    Row(
+                        modifier = Modifier.padding(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.secondary
+                        )
+                        val bannerText = buildString {
+                            if (note.auditFlag.isNotBlank()) {
+                                append(note.auditFlag)
+                            }
+                            if (note.primaryTopics.isNotBlank()) {
+                                if (isNotEmpty()) append("\n")
+                                append("Topics: ")
+                                append(note.primaryTopics)
+                            }
+                        }
+                        Text(
+                            text = bannerText,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
                 }
             }
 

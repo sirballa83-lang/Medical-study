@@ -331,6 +331,13 @@ object KnowledgeJsonImporter {
                 val markdownContent = blockObj.optCleanString("markdown_content")
                 val targetNotebook = blockObj.optCleanString("target_notebook")
                 val sourceUrl = blockObj.optCleanString("source_url")
+                    .ifBlank { root.optCleanString("source_url") }
+                    .ifBlank { root.optCleanString("source_video") }
+                val jsonVideoTitle = blockObj.optCleanString("video_title")
+                    .ifBlank { blockObj.optCleanString("title") }
+                    .ifBlank { root.optCleanString("video_title") }
+                val jsonAuditFlag = blockObj.optCleanString("audit_flag")
+                    .ifBlank { blockObj.optCleanString("auditFlag") }
 
                 if (blocksArray.length() == 1) {
                     singleBlockId = safeBlockId
@@ -338,80 +345,104 @@ object KnowledgeJsonImporter {
                     singleBlockTargetNotebook = targetNotebook
                 }
 
-                if (markdownContent.isNotBlank()) {
-                    val split = splitMarkdownHeaderAndBullets(
-                        markdownContent = markdownContent,
-                        fallbackTitle = subject.ifBlank { safeBlockId }
+                val split = splitMarkdownHeaderAndBullets(
+                    markdownContent = markdownContent,
+                    fallbackTitle = ""
+                )
+                val videoTitle = jsonVideoTitle
+                    .ifBlank { split.blockTitle }
+                    .ifBlank { subject.ifBlank { rawBlockId.ifBlank { safeBlockId } } }
+                val auditFlagText = jsonAuditFlag.ifBlank { split.auditFlag }
+
+                val sourceSortMatch = matchNotebook(
+                    targetNotebook = targetNotebook,
+                    subject = subject,
+                    label = "$videoTitle ${split.primaryTopics}".trim()
+                )
+                if (!sourceSortMatch.wasAutoSorted) {
+                    val labelDesc = buildString {
+                        append(rawBlockId.ifBlank { "block_${i + 1}" })
+                        if (subject.isNotBlank()) append(" ($subject)")
+                    }
+                    unsortedLabels.add(labelDesc)
+                }
+
+                val sourceCardText = buildString {
+                    append("Source: ")
+                    append(videoTitle)
+                    append(".")
+                    if (sourceUrl.isNotBlank()) {
+                        append(" Link: ")
+                        append(sourceUrl)
+                        append(".")
+                    }
+                    if (auditFlagText.isNotBlank()) {
+                        append(" ")
+                        append(auditFlagText)
+                    }
+                }.trim()
+
+                parsedNotes.add(
+                    ParsedKnowledgeNote(
+                        id = "import_${safeBlockId}_source",
+                        blockId = safeBlockId,
+                        bulletIndex = 0,
+                        title = "Source",
+                        bulletLabel = "",
+                        subjectRaw = subject,
+                        examFocus = split.examFocus,
+                        primaryTopics = split.primaryTopics,
+                        auditFlag = auditFlagText,
+                        cleanedMarkdown = sourceCardText,
+                        sourceUrl = sourceUrl,
+                        autoMatchedNotebookId = sourceSortMatch.notebookId,
+                        selectedNotebookId = sourceSortMatch.notebookId,
+                        wasAutoSorted = sourceSortMatch.wasAutoSorted
                     )
-                    val headerText = split.headerLines.joinToString("\n").trim()
-                    val chunks = if (split.chunks.isNotEmpty()) {
-                        split.chunks
-                    } else {
-                        listOf(MarkdownBulletChunk(bulletLabel = "", bodyText = headerText))
+                )
+
+                val bulletLines = markdownContent
+                    .replace("\r\n", "\n")
+                    .replace("\r", "\n")
+                    .lineSequence()
+                    .map { it.trim() }
+                    .filter { it.startsWith("- **") }
+                    .toList()
+
+                bulletLines.forEachIndexed { idx, bulletLine ->
+                    val noteNumber = idx + 1
+                    val bulletSortMatch = matchNotebook(
+                        targetNotebook = targetNotebook,
+                        subject = subject,
+                        label = bulletLine
+                    )
+                    if (!bulletSortMatch.wasAutoSorted) {
+                        val labelDesc = buildString {
+                            append(rawBlockId.ifBlank { "block_${i + 1}" })
+                            if (subject.isNotBlank()) append(" ($subject)")
+                            append(" #$noteNumber")
+                        }
+                        unsortedLabels.add(labelDesc)
                     }
 
-                    chunks.forEachIndexed { idx, chunk ->
-                        val noteNumber = idx + 1
-                        val sortMatch = matchNotebook(
-                            targetNotebook = targetNotebook,
-                            subject = subject,
-                            label = chunk.bulletLabel.ifBlank { split.blockTitle }
+                    parsedNotes.add(
+                        ParsedKnowledgeNote(
+                            id = "import_${safeBlockId}_$noteNumber",
+                            blockId = "",
+                            bulletIndex = noteNumber,
+                            title = "",
+                            bulletLabel = "",
+                            subjectRaw = "",
+                            examFocus = "",
+                            primaryTopics = "",
+                            auditFlag = "",
+                            cleanedMarkdown = bulletLine,
+                            sourceUrl = "",
+                            autoMatchedNotebookId = bulletSortMatch.notebookId,
+                            selectedNotebookId = bulletSortMatch.notebookId,
+                            wasAutoSorted = bulletSortMatch.wasAutoSorted
                         )
-                        if (!sortMatch.wasAutoSorted) {
-                            val labelDesc = buildString {
-                                append(rawBlockId.ifBlank { "block_${i + 1}" })
-                                if (subject.isNotBlank()) append(" ($subject)")
-                                if (chunk.bulletLabel.isNotBlank()) append(" — ${chunk.bulletLabel}")
-                            }
-                            unsortedLabels.add(labelDesc)
-                        }
-
-                        val fullMarkdown = buildString {
-                            if (headerText.isNotBlank()) {
-                                append(headerText)
-                                if (chunk.bodyText.isNotBlank() && chunk.bodyText.trim() != headerText) {
-                                    append("\n\n")
-                                    append(chunk.bodyText.trim())
-                                }
-                            } else {
-                                append(chunk.bodyText.trim())
-                            }
-                            if (sourceUrl.isNotBlank()) {
-                                append("\n\nSource: ")
-                                append(sourceUrl)
-                            }
-                        }.trim()
-
-                        val noteTitle = when {
-                            chunk.bulletLabel.isNotBlank() &&
-                                split.blockTitle.isNotBlank() &&
-                                !chunk.bulletLabel.equals(split.blockTitle, ignoreCase = true) ->
-                                "${split.blockTitle} — ${chunk.bulletLabel}"
-                            chunk.bulletLabel.isNotBlank() -> chunk.bulletLabel
-                            else -> split.blockTitle.ifBlank { subject.ifBlank { safeBlockId } }
-                        }
-
-                        parsedNotes.add(
-                            ParsedKnowledgeNote(
-                                id = "import_${safeBlockId}_$noteNumber",
-                                blockId = safeBlockId,
-                                bulletIndex = noteNumber,
-                                title = noteTitle,
-                                bulletLabel = chunk.bulletLabel,
-                                subjectRaw = subject,
-                                examFocus = split.examFocus.ifBlank { "ERMP 2027 / USMLE Step 3" },
-                                primaryTopics = split.primaryTopics.ifBlank {
-                                    chunk.bulletLabel.ifBlank { subject }
-                                },
-                                auditFlag = split.auditFlag.ifBlank { "[IMPORTED KNOWLEDGE JSON]" },
-                                cleanedMarkdown = fullMarkdown,
-                                sourceUrl = sourceUrl,
-                                autoMatchedNotebookId = sortMatch.notebookId,
-                                selectedNotebookId = sortMatch.notebookId,
-                                wasAutoSorted = sortMatch.wasAutoSorted
-                            )
-                        )
-                    }
+                    )
                 }
             }
         }
@@ -749,15 +780,16 @@ object KnowledgeJsonImporter {
         return draft.notes.map { note ->
             val spec: NotebookSpec? = specsById[note.selectedNotebookId]
             val trackId = (spec ?: SeedNotebookData.notebookSpecs.first()).subjectTrack.id
+            val isSourceCard = note.id.endsWith("_source")
             NotebookNoteEntity(
                 id = note.id,
                 notebookId = note.selectedNotebookId,
                 subjectTrackId = trackId,
-                title = note.title,
-                speakerFaculty = "Imported JSON (${draft.fileName})",
-                examFocus = note.examFocus,
-                primaryTopics = note.primaryTopics,
-                auditFlag = note.auditFlag,
+                title = if (isSourceCard) note.title else "",
+                speakerFaculty = if (isSourceCard) "Imported JSON (${draft.fileName})" else "",
+                examFocus = if (isSourceCard) note.examFocus else "",
+                primaryTopics = if (isSourceCard) note.primaryTopics else "",
+                auditFlag = if (isSourceCard) note.auditFlag else "",
                 confidenceTag = "IMPORTED",
                 cleanedMarkdown = note.cleanedMarkdown,
                 auditCorrectionNote = "",
