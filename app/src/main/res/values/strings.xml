@@ -26,6 +26,6 @@
     <string name="action_done">Done</string>
     <string name="reader_mode_page_view">Page view</string>
     <string name="reader_mode_text_view">Text view</string>
-    <string name="reader_page_view_note_hint">Switch to Text view to select text and save notes.</string>
     <string name="reader_pdf_page_error">This page could not be displayed</string>
+    <string name="reader_go_to_page">Go to page</string>
 </resources>
