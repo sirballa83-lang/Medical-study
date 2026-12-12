@@ -23,8 +23,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
@@ -61,6 +63,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -78,6 +81,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.AiVerificationKeys
+import com.example.data.local.AppSearchEngine
 import com.example.data.local.KnowledgeImportUiState
 import com.example.data.local.NotebookNoteEntity
 import com.example.data.local.RemoveImportedKnowledgeDialogState
@@ -115,11 +119,25 @@ fun KnowledgeHubScreen(
     onOpenDeleteImportedItems: () -> Unit = {},
     onConfirmDeleteImportedItems: () -> Unit = {},
     onDismissDeleteImportedItems: () -> Unit = {},
+    onNavigateSearch: () -> Unit = {},
+    targetNotebookNote: Pair<String, String>? = null,
+    onTargetNotebookNoteHandled: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedNotebook by remember { mutableStateOf<NotebookSpec?>(null) }
     var showTranscriptStudio by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+
+    LaunchedEffect(targetNotebookNote) {
+        val target = targetNotebookNote ?: return@LaunchedEffect
+        val targetSpec = SeedNotebookData.notebookSpecs.find { it.id == target.first }
+        if (targetSpec != null) {
+            showTranscriptStudio = false
+            selectedNotebook = targetSpec
+        } else {
+            onTargetNotebookNoteHandled()
+        }
+    }
 
     val jsonPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -148,6 +166,7 @@ fun KnowledgeHubScreen(
 
     selectedNotebook?.let { spec ->
         BackHandler { selectedNotebook = null }
+        val detailTargetNoteId = targetNotebookNote?.takeIf { it.first == spec.id }?.second
         NotebookDetailView(
             spec = spec,
             notes = notes.filter { it.notebookId == spec.id && it.sourceDocumentId.isBlank() },
@@ -158,6 +177,9 @@ fun KnowledgeHubScreen(
             onToggleVerified = onToggleVerified,
             onSendToAi = onSendToAi,
             onMoveNoteToNotebook = onMoveNoteToNotebook,
+            onNavigateSearch = onNavigateSearch,
+            targetNoteId = detailTargetNoteId,
+            onTargetNoteHandled = onTargetNotebookNoteHandled,
             modifier = modifier
         )
         return
@@ -183,15 +205,34 @@ fun KnowledgeHubScreen(
         ) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "13 Specialty Knowledge Notebooks",
-                        style = MaterialTheme.typography.headlineMedium
-                    )
-                    Text(
-                        text = "Isolated per specialty so guideline details never drown in raw transcript piles.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "13 Specialty Knowledge Notebooks",
+                                style = MaterialTheme.typography.headlineMedium
+                            )
+                            Text(
+                                text = "Isolated per specialty so guideline details never drown in raw transcript piles.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(
+                            onClick = onNavigateSearch,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("notebooks_top_search_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = stringResource(id = R.string.cd_search)
+                            )
+                        }
+                    }
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
@@ -490,16 +531,32 @@ private fun NotebookDetailView(
     onToggleVerified: (key: String, verified: Boolean) -> Unit,
     onSendToAi: (SendToAiSourceRequest) -> Unit = {},
     onMoveNoteToNotebook: (noteId: String, targetNotebookId: String) -> Unit = { _, _ -> },
+    onNavigateSearch: () -> Unit = {},
+    targetNoteId: String? = null,
+    onTargetNoteHandled: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
+    val listState = rememberLazyListState()
     var showPrompt by remember { mutableStateOf(false) }
     var notePendingMove by remember { mutableStateOf<NotebookNoteEntity?>(null) }
 
+    LaunchedEffect(targetNoteId, notes) {
+        val targetId = targetNoteId ?: return@LaunchedEffect
+        val idx = notes.indexOfFirst { it.id == targetId }
+        if (idx >= 0) {
+            listState.scrollToItem(2 + idx)
+            onTargetNoteHandled()
+        } else if (notes.isNotEmpty()) {
+            onTargetNoteHandled()
+        }
+    }
+
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 840.dp)
@@ -529,6 +586,17 @@ private fun NotebookDetailView(
                             text = spec.subtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(
+                        onClick = onNavigateSearch,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("notebook_detail_search_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = stringResource(id = R.string.cd_search)
                         )
                     }
                     TextButton(onClick = onOpenCleaner) {
@@ -687,6 +755,8 @@ private fun NoteAuditCard(
     onMoveToNotebook: (() -> Unit)? = null,
     onSendToAi: () -> Unit
 ) {
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = Modifier
@@ -718,18 +788,22 @@ private fun NoteAuditCard(
                             }
                         }
                     }
-                    if (note.title.isNotBlank()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(text = note.title, style = MaterialTheme.typography.titleMedium)
-                    }
-                    val subtitleParts = listOf(note.speakerFaculty.trim(), note.examFocus.trim())
-                        .filter { it.isNotEmpty() }
-                    if (subtitleParts.isNotEmpty()) {
-                        Text(
-                            text = subtitleParts.joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    SelectionContainer {
+                        Column {
+                            if (note.title.isNotBlank()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(text = note.title, style = MaterialTheme.typography.titleMedium)
+                            }
+                            val subtitleParts = listOf(note.speakerFaculty.trim(), note.examFocus.trim())
+                                .filter { it.isNotEmpty() }
+                            if (subtitleParts.isNotEmpty()) {
+                                Text(
+                                    text = subtitleParts.joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
                 IconButton(
@@ -772,10 +846,12 @@ private fun NoteAuditCard(
                                 append(note.primaryTopics)
                             }
                         }
-                        Text(
-                            text = bannerText,
-                            style = MaterialTheme.typography.labelSmall
-                        )
+                        SelectionContainer {
+                            Text(
+                                text = bannerText,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
                     }
                 }
             }
@@ -788,10 +864,12 @@ private fun NoteAuditCard(
                 )
             }
 
-            Text(
-                text = note.cleanedMarkdown,
-                style = MaterialTheme.typography.bodyMedium
-            )
+            SelectionContainer {
+                Text(
+                    text = note.cleanedMarkdown,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
 
             if (note.auditCorrectionNote.isNotBlank()) {
                 Surface(
@@ -799,20 +877,41 @@ private fun NoteAuditCard(
                     shape = MaterialTheme.shapes.small,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = "Audit Note: ${note.auditCorrectionNote}",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(8.dp)
-                    )
+                    SelectionContainer {
+                        Text(
+                            text = "Audit Note: ${note.auditCorrectionNote}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(8.dp)
+                        )
+                    }
                 }
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                OutlinedButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(AppSearchEngine.buildWholeNoteCopyText(note)))
+                        Toast.makeText(context, "Copied note", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("copy_note_${note.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(id = R.string.action_copy))
+                }
                 if (onMoveToNotebook != null) {
                     OutlinedButton(
                         onClick = onMoveToNotebook,

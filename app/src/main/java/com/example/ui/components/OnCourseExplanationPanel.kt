@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Hub
@@ -55,89 +56,95 @@ fun OnCourseExplanationPanel(
         HorizontalDivider()
 
         // PHASE 2: SOLVE (Deductive Reasoning Chain)
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = "Phase 2 · Solve (Deductive Reasoning Chain — Correct: ${vignette.correctOption})",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = vignette.phase2DeductiveChain,
-                style = MaterialTheme.typography.bodyMedium
-            )
+        SelectionContainer {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Phase 2 · Solve (Deductive Reasoning Chain — Correct: ${vignette.correctOption})",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = vignette.phase2DeductiveChain,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
         }
 
         // PHASE 3: AUDIT (Distractor Analysis for EVERY option)
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                text = "Phase 3 · Audit (Confusion Clarification — All $optionCount Options)",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary
-            )
-            vignette.phase3DistractorAudit.split(";;").filter { it.contains("||") }.forEach { row ->
-                val parts = row.split("||", limit = 2)
-                val optLetter = parts[0].trim()
-                val explanation = parts.getOrElse(1) { "" }
-                val isRight = optLetter == vignette.correctOption
-                Surface(
-                    color = if (isRight) {
-                        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.4f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                    },
-                    shape = MaterialTheme.shapes.extraSmall,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "$optLetter: $explanation",
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(8.dp)
-                    )
+        SelectionContainer {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Phase 3 · Audit (Confusion Clarification — All $optionCount Options)",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                vignette.phase3DistractorAudit.split(";;").filter { it.contains("||") }.forEach { row ->
+                    val parts = row.split("||", limit = 2)
+                    val optLetter = parts[0].trim()
+                    val explanation = parts.getOrElse(1) { "" }
+                    val isRight = optLetter == vignette.correctOption
+                    Surface(
+                        color = if (isRight) {
+                            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.4f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                        },
+                        shape = MaterialTheme.shapes.extraSmall,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "$optLetter: $explanation",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(8.dp)
+                        )
+                    }
                 }
             }
         }
 
         // PHASE 4: REVISION TABLE & ETHIOPIAN STG VS INTERNATIONAL
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                text = "Phase 4 · Revision Matrix & Protocol Audit",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary
-            )
-            vignette.phase4RevisionRows.split(";;").filter { it.contains("||") }.forEach { row ->
-                val cols = row.split("||")
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                    shape = MaterialTheme.shapes.extraSmall,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(8.dp)) {
-                        Text(
-                            text = cols.getOrElse(0) { "" },
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                        Text(
-                            text = "Intl: ${cols.getOrElse(1) { "" }}",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        Text(
-                            text = "Local/Pearl: ${cols.getOrElse(2) { "" }}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+        SelectionContainer {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Phase 4 · Revision Matrix & Protocol Audit",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                vignette.phase4RevisionRows.split(";;").filter { it.contains("||") }.forEach { row ->
+                    val cols = row.split("||")
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        shape = MaterialTheme.shapes.extraSmall,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(8.dp)) {
+                            Text(
+                                text = cols.getOrElse(0) { "" },
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            Text(
+                                text = "Intl: ${cols.getOrElse(1) { "" }}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                text = "Local/Pearl: ${cols.getOrElse(2) { "" }}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
-            }
-            Surface(
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                shape = MaterialTheme.shapes.small,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = "Ethiopian STG / 2025 Proclamation vs International: ${vignette.ethiopianVsInternational}",
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(10.dp)
-                )
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Ethiopian STG / 2025 Proclamation vs International: ${vignette.ethiopianVsInternational}",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
             }
         }
 
@@ -166,10 +173,12 @@ fun OnCourseExplanationPanel(
                         style = MaterialTheme.typography.titleSmall
                     )
                 }
-                Text(
-                    text = vignette.phase5SynapseLink,
-                    style = MaterialTheme.typography.bodySmall
-                )
+                SelectionContainer {
+                    Text(
+                        text = vignette.phase5SynapseLink,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
                 TextButton(
                     onClick = { showSimilarFollowup = !showSimilarFollowup },
                     contentPadding = PaddingValues(0.dp)
@@ -177,11 +186,13 @@ fun OnCourseExplanationPanel(
                     Text(if (showSimilarFollowup) "Hide Similar Concept" else "Test Similar Concept Follow-up")
                 }
                 AnimatedVisibility(visible = showSimilarFollowup) {
-                    Text(
-                        text = vignette.similarConceptFollowup,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium
-                    )
+                    SelectionContainer {
+                        Text(
+                            text = vignette.similarConceptFollowup,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
             }
         }

@@ -21,7 +21,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
@@ -33,6 +35,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
@@ -53,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -72,9 +76,11 @@ import com.example.data.local.AiVerificationKeys
 import com.example.data.local.AnkiCardEntity
 import com.example.data.local.AnkiDeckImportUiState
 import com.example.data.local.AnkiDeckImporter
+import com.example.data.local.AppSearchEngine
 import com.example.data.local.DocumentEntity
 import com.example.data.local.RemoveImportedKnowledgeDialogState
 import com.example.data.model.AnkiCardTrack
+import com.example.data.model.AppSearchTarget
 import com.example.data.model.SendToAiSourceRequest
 import com.example.data.model.SubjectTrack
 import com.example.data.model.formatLibrarySourceLabel
@@ -82,6 +88,7 @@ import com.example.ui.AiTaskState
 import com.example.ui.components.AiContentVerificationBar
 import com.example.ui.components.AnkiDeckImportPreviewDialog
 import com.example.ui.components.DeleteImportedItemsDialog
+import kotlinx.coroutines.yield
 
 @Composable
 fun AnkiStudioScreen(
@@ -104,12 +111,16 @@ fun AnkiStudioScreen(
     onImportDeckUri: (Uri) -> Unit = {},
     onConfirmSaveDeckImport: () -> Unit = {},
     onDismissDeckImport: () -> Unit = {},
+    onNavigateSearch: () -> Unit = {},
+    targetCard: AppSearchTarget.AnkiCard? = null,
+    onTargetCardHandled: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var topicInput by remember { mutableStateOf("") }
     var selectedSubject by remember { mutableStateOf(SubjectTrack.INTERNAL_MEDICINE) }
     var collapsedDeckSlugs by remember { mutableStateOf(setOf<String>()) }
+    val listState = rememberLazyListState()
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
 
@@ -167,8 +178,71 @@ fun AnkiStudioScreen(
         }
     }
 
+    LaunchedEffect(targetCard, cards) {
+        val target = targetCard ?: return@LaunchedEffect
+        if (target.isImportedDeck) {
+            if (target.deckSlug in collapsedDeckSlugs) {
+                collapsedDeckSlugs = collapsedDeckSlugs - target.deckSlug
+                yield()
+            }
+            var offset = 1 // top header item
+            if (importedDeckGroups.isNotEmpty()) {
+                offset += 1 // "Imported Decks" header
+                var foundIdx = -1
+                for ((deckName, deckCards) in importedDeckGroups) {
+                    val slug = AnkiDeckImporter.toDeckSlug(deckName)
+                    offset += 1 // deck header
+                    val idxInDeck = deckCards.indexOfFirst { it.id == target.cardId }
+                    if (idxInDeck >= 0) {
+                        foundIdx = offset + idxInDeck
+                        break
+                    }
+                    if (slug !in collapsedDeckSlugs) {
+                        offset += deckCards.size
+                    }
+                }
+                if (foundIdx >= 0) {
+                    listState.scrollToItem(foundIdx)
+                }
+            }
+            onTargetCardHandled()
+        } else {
+            val targetTab = if (target.trackName == AnkiCardTrack.VIGNETTE_BASIC_HTML.name) 1 else 0
+            if (selectedTab != targetTab) {
+                selectedTab = targetTab
+                yield()
+            }
+            val targetTrackName = if (targetTab == 0) {
+                AnkiCardTrack.CLOZE_TSV.name
+            } else {
+                AnkiCardTrack.VIGNETTE_BASIC_HTML.name
+            }
+            val targetTrackCards = standardCards.filter { it.track == targetTrackName }
+            val idxInTrack = targetTrackCards.indexOfFirst { it.id == target.cardId }
+            if (idxInTrack >= 0) {
+                var offset = 1 // top header item
+                if (importedDeckGroups.isNotEmpty()) {
+                    offset += 1 // "Imported Decks" header
+                    importedDeckGroups.forEach { (deckName, deckCards) ->
+                        val slug = AnkiDeckImporter.toDeckSlug(deckName)
+                        offset += 1 // deck header
+                        if (slug !in collapsedDeckSlugs) {
+                            offset += deckCards.size
+                        }
+                    }
+                }
+                offset += 3 // TabRow + Generator card + Export row
+                listState.scrollToItem(offset + idxInTrack)
+                onTargetCardHandled()
+            } else if (cards.isNotEmpty()) {
+                onTargetCardHandled()
+            }
+        }
+    }
+
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 840.dp)
@@ -197,7 +271,18 @@ fun AnkiStudioScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(4.dp))
+                        IconButton(
+                            onClick = onNavigateSearch,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("anki_top_search_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = stringResource(id = R.string.cd_search)
+                            )
+                        }
                         OutlinedButton(
                             onClick = { deckPickerLauncher.launch(arrayOf("*/*")) },
                             enabled = deckImportState !is AnkiDeckImportUiState.Loading,
@@ -702,6 +787,8 @@ private fun AnkiStudyCardItem(
     onSendToAi: () -> Unit
 ) {
     var revealed by remember(card.id) { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val subjectLabel = SubjectTrack.entries.find { it.id == card.subjectTrackId }?.shortName ?: card.subjectTrackId
 
     Card(
@@ -752,23 +839,27 @@ private fun AnkiStudyCardItem(
                 }
             }
 
-            Text(
-                text = card.front.replace("<br>", "\n").replace("<b>", "").replace("</b>", "").replace("<i>", "").replace("</i>", ""),
-                style = MaterialTheme.typography.bodyLarge
-            )
+            SelectionContainer {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = card.front.replace("<br>", "\n").replace("<b>", "").replace("</b>", "").replace("<i>", "").replace("</i>", ""),
+                        style = MaterialTheme.typography.bodyLarge
+                    )
 
-            if (card.sourceDocumentId.isNotBlank()) {
-                val sourceLabel = formatLibrarySourceLabel(
-                    activeDocumentTitle = documentsById[card.sourceDocumentId]?.title,
-                    fallbackDocumentTitle = card.extra,
-                    page = card.sourcePage
-                )
-                Text(
-                    text = sourceLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.testTag("anki_source_${card.id}")
-                )
+                    if (card.sourceDocumentId.isNotBlank()) {
+                        val sourceLabel = formatLibrarySourceLabel(
+                            activeDocumentTitle = documentsById[card.sourceDocumentId]?.title,
+                            fallbackDocumentTitle = card.extra,
+                            page = card.sourcePage
+                        )
+                        Text(
+                            text = sourceLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.testTag("anki_source_${card.id}")
+                        )
+                    }
+                }
             }
 
             if (card.isAiGenerated) {
@@ -785,50 +876,75 @@ private fun AnkiStudyCardItem(
                     shape = MaterialTheme.shapes.small,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        val cleanedBack = card.back
-                            .replace("<br>", "\n")
-                            .replace("<b>", "")
-                            .replace("</b>", "")
-                            .replace("<i>", "")
-                            .replace("</i>", "")
-                        if (cleanedBack.isNotBlank()) {
-                            Text(
-                                text = cleanedBack,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        } else if (isCloze) {
-                            Text(
-                                text = "Cloze prompt (inline answer)",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (card.sourceDocumentId.isBlank() && card.extra.isNotBlank()) {
-                            val extraPrefix = if (card.id.startsWith("import_deck_")) "Tags" else "Pearl"
-                            Text(
-                                text = "$extraPrefix: ${card.extra}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                    SelectionContainer {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            val cleanedBack = card.back
+                                .replace("<br>", "\n")
+                                .replace("<b>", "")
+                                .replace("</b>", "")
+                                .replace("<i>", "")
+                                .replace("</i>", "")
+                            if (cleanedBack.isNotBlank()) {
+                                Text(
+                                    text = cleanedBack,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            } else if (isCloze) {
+                                Text(
+                                    text = "Cloze prompt (inline answer)",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (card.sourceDocumentId.isBlank() && card.extra.isNotBlank()) {
+                                val extraPrefix = if (card.id.startsWith("import_deck_")) "Tags" else "Pearl"
+                                Text(
+                                    text = "$extraPrefix: ${card.extra}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
                     }
                 }
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(
                     onClick = { revealed = !revealed },
-                    contentPadding = PaddingValues(0.dp)
+                    contentPadding = PaddingValues(horizontal = 4.dp)
                 ) {
-                    Text(if (revealed) "Hide Answer" else "Tap Card to Reveal Answer")
+                    Text(if (revealed) "Hide Answer" else "Reveal Answer")
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                OutlinedButton(
+                    onClick = {
+                        val payload = AppSearchEngine.buildWholeAnkiCardCopyText(card, documentsById)
+                        clipboard.setText(AnnotatedString(payload))
+                        Toast.makeText(context, "Copied card", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("copy_anki_${card.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(id = R.string.action_copy))
                 }
 
                 OutlinedButton(

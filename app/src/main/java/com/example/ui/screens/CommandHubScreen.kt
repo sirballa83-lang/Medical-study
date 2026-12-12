@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RuleFolder
 import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -103,6 +104,7 @@ import com.example.data.local.VignetteAttemptEntity
 import com.example.data.local.VignetteEntity
 import com.example.data.model.ExamTrack
 import com.example.data.model.ResourceHubCatalog
+import com.example.data.model.SearchIndexRebuildState
 import com.example.data.model.StudyPlannerState
 import com.example.data.model.SubjectTrack
 import com.example.data.model.formatLibrarySize
@@ -138,11 +140,14 @@ fun CommandHubScreen(
     libraryDocumentCount: Int,
     libraryTotalBytes: Long,
     onNavigateLibrary: () -> Unit,
+    onNavigateSearch: () -> Unit = {},
     removeImportedKnowledgeState: RemoveImportedKnowledgeDialogState = RemoveImportedKnowledgeDialogState.Closed,
     lastImportedRemoval: ImportedKnowledgeRemovalRecord? = null,
     onOpenRemoveImportedKnowledge: () -> Unit = {},
     onConfirmRemoveImportedKnowledge: () -> Unit = {},
     onDismissRemoveImportedKnowledge: () -> Unit = {},
+    searchIndexRebuildState: SearchIndexRebuildState = SearchIndexRebuildState.Idle,
+    onRebuildSearchIndex: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uriHandler = LocalUriHandler.current
@@ -258,6 +263,46 @@ fun CommandHubScreen(
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .testTag("exam_chip_${track.name.lowercase()}")
+                            )
+                        }
+                    }
+                }
+            }
+
+            // App-Wide Search Shortcut
+            item {
+                Card(
+                    onClick = onNavigateSearch,
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("dash_search_card")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = stringResource(id = R.string.cd_search),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(id = R.string.search_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Text(
+                                text = "Search QBank, notes, library pages, Anki cards & Tutor",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
                             )
                         }
                     }
@@ -630,6 +675,61 @@ fun CommandHubScreen(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                         modifier = Modifier.padding(bottom = 8.dp)
                     )
+                    val isRebuildingIndex = searchIndexRebuildState is SearchIndexRebuildState.Rebuilding
+                    TextButton(
+                        onClick = onRebuildSearchIndex,
+                        enabled = !isRebuildingIndex,
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("rebuild_search_index_button")
+                    ) {
+                        if (isRebuildingIndex) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isRebuildingIndex) {
+                                stringResource(id = R.string.rebuild_search_index_in_progress)
+                            } else {
+                                stringResource(id = R.string.rebuild_search_index_label)
+                            },
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                    when (searchIndexRebuildState) {
+                        is SearchIndexRebuildState.Completed -> {
+                            Text(
+                                text = stringResource(
+                                    id = R.string.rebuild_search_index_done,
+                                    searchIndexRebuildState.indexedCount
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.testTag("rebuild_search_index_status")
+                            )
+                        }
+                        is SearchIndexRebuildState.Error -> {
+                            Text(
+                                text = searchIndexRebuildState.message,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.testTag("rebuild_search_index_status")
+                            )
+                        }
+                        else -> Unit
+                    }
                     TextButton(
                         onClick = onOpenRemoveImportedKnowledge,
                         colors = ButtonDefaults.textButtonColors(

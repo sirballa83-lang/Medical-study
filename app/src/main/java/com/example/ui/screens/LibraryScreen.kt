@@ -125,6 +125,7 @@ fun LibraryScreen(
     onDeleteSummary: (String) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onDismissImportStatus: () -> Unit,
+    onNavigateSearch: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val openDocumentLauncher = rememberLauncherForActivityResult(
@@ -178,7 +179,19 @@ fun LibraryScreen(
                             modifier = Modifier.testTag("library_total_size_label")
                         )
                     }
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    IconButton(
+                        onClick = onNavigateSearch,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("library_top_search_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Search"
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
                     Button(
                         onClick = { openDocumentLauncher.launch(SUPPORTED_DOCUMENT_PICKER_MIMES) },
                         enabled = !isBusy,

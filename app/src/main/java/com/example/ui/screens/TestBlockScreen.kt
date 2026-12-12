@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.OutlinedFlag
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.AlertDialog
@@ -61,8 +63,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.local.AiVerificationKeys
 import com.example.data.local.VignetteEntity
 import com.example.data.local.WrongAnswerLogEntity
@@ -289,6 +293,7 @@ fun ActiveTestBlockView(
     onPauseAndExitBlock: () -> Unit,
     onTagWrongAnswer: (vignetteId: String, errorType: String, note: String) -> Unit,
     onToggleVerified: (key: String, verified: Boolean) -> Unit,
+    onNavigateSearch: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showReviewSheet by remember { mutableStateOf(false) }
@@ -412,6 +417,18 @@ fun ActiveTestBlockView(
                         }
 
                         IconButton(
+                            onClick = onNavigateSearch,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("test_block_top_search_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = stringResource(id = R.string.cd_search)
+                            )
+                        }
+
+                        IconButton(
                             onClick = { onToggleFlag(currentVignette.id) },
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
@@ -489,18 +506,22 @@ fun ActiveTestBlockView(
                         }
                     }
 
-                    Text(text = currentVignette.title, style = MaterialTheme.typography.titleMedium)
+                    SelectionContainer {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(text = currentVignette.title, style = MaterialTheme.typography.titleMedium)
 
-                    if (currentVignette.isAiGenerated) {
-                        val vKey = AiVerificationKeys.vignette(currentVignette.id)
-                        AiContentVerificationBar(
-                            isVerified = vKey in verifiedKeys,
-                            onToggleVerified = { onToggleVerified(vKey, it) },
-                            switchTestTag = "verify_block_vignette_${currentVignette.id}"
-                        )
+                            if (currentVignette.isAiGenerated) {
+                                val vKey = AiVerificationKeys.vignette(currentVignette.id)
+                                AiContentVerificationBar(
+                                    isVerified = vKey in verifiedKeys,
+                                    onToggleVerified = { onToggleVerified(vKey, it) },
+                                    switchTestTag = "verify_block_vignette_${currentVignette.id}"
+                                )
+                            }
+
+                            Text(text = currentVignette.clinicalVignette, style = MaterialTheme.typography.bodyLarge)
+                        }
                     }
-
-                    Text(text = currentVignette.clinicalVignette, style = MaterialTheme.typography.bodyLarge)
 
                     // Only show Socratic Probe hint in Practice mode (hidden in Test mode until submit)
                     if (blockState.mode == BlockMode.PRACTICE) {
@@ -532,11 +553,13 @@ fun ActiveTestBlockView(
                                     }
                                 }
                                 AnimatedVisibility(visible = showProbeHint) {
-                                    Text(
-                                        text = currentVignette.phase1ProbeHint,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        modifier = Modifier.padding(top = 4.dp)
-                                    )
+                                    SelectionContainer {
+                                        Text(
+                                            text = currentVignette.phase1ProbeHint,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            modifier = Modifier.padding(top = 4.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -584,11 +607,12 @@ fun ActiveTestBlockView(
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold
                                     )
-                                    Text(
-                                        text = opt.text,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                    SelectionContainer(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = opt.text,
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                    }
                                     if (revealAnswerAndExplanation && isCorrect) {
                                         Icon(
                                             imageVector = Icons.Default.CheckCircle,
@@ -972,12 +996,16 @@ fun TestResultsScreen(
                                 }
                             }
                         }
-                        Text(item.vignette.title, style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            text = "Your answer: ${item.selectedOriginalOption ?: "Unanswered"} · Correct answer: ${item.vignette.correctOption}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        SelectionContainer {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(item.vignette.title, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = "Your answer: ${item.selectedOriginalOption ?: "Unanswered"} · Correct answer: ${item.vignette.correctOption}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                         if (!item.isCorrect) {
                             val tagLabel = ErrorType.fromStored(log?.errorType.orEmpty())?.tag
                             if (!tagLabel.isNullOrBlank()) {
@@ -1098,13 +1126,17 @@ fun ResultExplanationDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(item.vignette.title, style = MaterialTheme.typography.titleSmall)
-                Text(item.vignette.clinicalVignette, style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    text = "Your answer: ${item.selectedOriginalOption ?: "Unanswered"} · Correct: ${item.vignette.correctOption}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                SelectionContainer {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(item.vignette.title, style = MaterialTheme.typography.titleSmall)
+                        Text(item.vignette.clinicalVignette, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = "Your answer: ${item.selectedOriginalOption ?: "Unanswered"} · Correct: ${item.vignette.correctOption}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
                 if (!item.isCorrect) {
                     ErrorTypeTaggerCard(
                         vignetteId = item.vignette.id,

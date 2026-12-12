@@ -19,9 +19,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DocumentEntity::class,
         DocumentPageEntity::class,
         DocumentBookmarkEntity::class,
-        DocumentSummaryEntity::class
+        DocumentSummaryEntity::class,
+        SearchIndexEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class MedMasteryDatabase : RoomDatabase() {
@@ -35,6 +36,7 @@ abstract class MedMasteryDatabase : RoomDatabase() {
     abstract fun documentDao(): DocumentDao
     abstract fun documentBookmarkDao(): DocumentBookmarkDao
     abstract fun documentSummaryDao(): DocumentSummaryDao
+    abstract fun searchIndexDao(): SearchIndexDao
 
     companion object {
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
@@ -180,6 +182,65 @@ abstract class MedMasteryDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE VIRTUAL TABLE IF NOT EXISTS `search_index` USING FTS4(`sourceGroup` TEXT NOT NULL, `itemId` TEXT NOT NULL, `titleText` TEXT NOT NULL, `bodyText` TEXT NOT NULL, tokenize=unicode61, notindexed=`sourceGroup`, notindexed=`itemId`)"
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO `search_index` (`sourceGroup`, `itemId`, `titleText`, `bodyText`)
+                    SELECT 'QBANK',
+                           `id`,
+                           `title`,
+                           `clinicalVignette` || ' ' || `optionA` || ' ' || `optionB` || ' ' || `optionC` || ' ' || `optionD` || ' ' || `optionE`
+                    FROM `vignettes`
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO `search_index` (`sourceGroup`, `itemId`, `titleText`, `bodyText`)
+                    SELECT 'NOTES',
+                           `id`,
+                           `title`,
+                           `speakerFaculty` || ' ' || `examFocus` || ' ' || `primaryTopics` || ' ' || `cleanedMarkdown` || ' ' || `auditCorrectionNote` || ' ' || `userComment`
+                    FROM `notebook_notes`
+                    WHERE `id` != 'sync_phase2_test_log' AND `notebookId` != 'phase2_sync'
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO `search_index` (`sourceGroup`, `itemId`, `titleText`, `bodyText`)
+                    SELECT 'LIBRARY_PAGES',
+                           CAST(`id` AS TEXT),
+                           '',
+                           `text`
+                    FROM `document_pages`
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO `search_index` (`sourceGroup`, `itemId`, `titleText`, `bodyText`)
+                    SELECT 'ANKI',
+                           `id`,
+                           '',
+                           `front` || ' ' || `back` || ' ' || `extra`
+                    FROM `anki_cards`
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO `search_index` (`sourceGroup`, `itemId`, `titleText`, `bodyText`)
+                    SELECT 'TUTOR',
+                           CAST(`id` AS TEXT),
+                           `modeLabel`,
+                           `content` || ' ' || `groundingSources`
+                    FROM `tutor_messages`
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: MedMasteryDatabase? = null
 
@@ -190,7 +251,13 @@ abstract class MedMasteryDatabase : RoomDatabase() {
                     MedMasteryDatabase::class.java,
                     "med_mastery_pro.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6
+                    )
                     .build()
                     .also { INSTANCE = it }
             }

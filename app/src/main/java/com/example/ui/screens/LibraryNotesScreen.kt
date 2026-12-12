@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -31,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,9 +64,12 @@ fun LibraryNotesScreen(
     onDeleteNote: (noteId: String) -> Unit,
     onCreateAnkiCard: (note: NotebookNoteEntity, docTitleSnapshot: String, front: String, back: String, track: AnkiCardTrack) -> Unit,
     onSendToAi: (SendToAiSourceRequest) -> Unit = {},
+    targetNoteId: String? = null,
+    onTargetNoteHandled: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val listState = rememberLazyListState()
     val libraryNotes = remember(notes) {
         notes.filter { it.sourceDocumentId.isNotBlank() }
     }
@@ -77,8 +82,27 @@ fun LibraryNotesScreen(
         if (target == null) libraryNotes else libraryNotes.filter { it.subjectTrackId == target }
     }
 
+    LaunchedEffect(targetNoteId, libraryNotes) {
+        val targetId = targetNoteId ?: return@LaunchedEffect
+        val idxInAll = libraryNotes.indexOfFirst { it.id == targetId }
+        if (idxInAll >= 0) {
+            if (selectedSubjectId != null && filteredNotes.none { it.id == targetId }) {
+                selectedSubjectId = null
+            }
+            val listForScroll = if (selectedSubjectId == null) libraryNotes else filteredNotes
+            val scrollIdx = listForScroll.indexOfFirst { it.id == targetId }
+            if (scrollIdx >= 0) {
+                listState.scrollToItem(3 + scrollIdx)
+            }
+            onTargetNoteHandled()
+        } else if (libraryNotes.isNotEmpty()) {
+            onTargetNoteHandled()
+        }
+    }
+
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 840.dp),
