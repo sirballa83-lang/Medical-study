@@ -18,10 +18,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
@@ -67,6 +69,9 @@ fun SocraticTutorScreen(
     onSendPrompt: (prompt: String, subject: SubjectTrack, useSearchGrounding: Boolean, useHighThinking: Boolean) -> Unit,
     onToggleVerified: (key: String, verified: Boolean) -> Unit,
     onClearChat: () -> Unit,
+    onNavigateSearch: () -> Unit = {},
+    targetMessageId: Long? = null,
+    onTargetMessageHandled: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var inputText by remember { mutableStateOf("") }
@@ -77,8 +82,19 @@ fun SocraticTutorScreen(
     val listState = rememberLazyListState()
     val uriHandler = LocalUriHandler.current
 
-    LaunchedEffect(messages.size, tutorState) {
-        if (messages.isNotEmpty()) {
+    LaunchedEffect(targetMessageId, messages) {
+        val targetId = targetMessageId ?: return@LaunchedEffect
+        val idx = messages.indexOfFirst { it.id == targetId }
+        if (idx >= 0) {
+            listState.scrollToItem(idx)
+            onTargetMessageHandled()
+        } else if (messages.isNotEmpty()) {
+            onTargetMessageHandled()
+        }
+    }
+
+    LaunchedEffect(messages.size, tutorState, targetMessageId) {
+        if (targetMessageId == null && messages.isNotEmpty()) {
             listState.animateScrollToItem(messages.size - 1)
         }
     }
@@ -113,7 +129,7 @@ fun SocraticTutorScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "OnCourse Socratic Mentor",
                                 style = MaterialTheme.typography.titleLarge
@@ -124,13 +140,26 @@ fun SocraticTutorScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        IconButton(
-                            onClick = onClearChat,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("clear_tutor_chat")
-                        ) {
-                            Icon(Icons.Default.DeleteSweep, contentDescription = "Clear chat history")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = onNavigateSearch,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("tutor_top_search_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = stringResource(id = R.string.cd_search)
+                                )
+                            }
+                            IconButton(
+                                onClick = onClearChat,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("clear_tutor_chat")
+                            ) {
+                                Icon(Icons.Default.DeleteSweep, contentDescription = "Clear chat history")
+                            }
                         }
                     }
 
@@ -263,19 +292,23 @@ fun SocraticTutorScreen(
                                 modifier = Modifier.padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                if (!isUser) {
-                                    Text(
-                                        text = msg.modeLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                SelectionContainer {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        if (!isUser) {
+                                            Text(
+                                                text = msg.modeLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                        Text(
+                                            text = msg.content,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = if (isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
                                 }
-                                Text(
-                                    text = msg.content,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                                )
                                 if (!isUser) {
                                     val verifyKey = AiVerificationKeys.tutorReply(msg.modeLabel, msg.content)
                                     AiContentVerificationBar(
@@ -301,12 +334,14 @@ fun SocraticTutorScreen(
                                             )
                                             msg.groundingSources.split("\n").filter { it.isNotBlank() }.forEach { src ->
                                                 val urlPart = src.substringAfter("— ", src).trim()
-                                                Text(
-                                                    text = "• $src",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.padding(vertical = 2.dp)
-                                                )
+                                                SelectionContainer {
+                                                    Text(
+                                                        text = "• $src",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.padding(vertical = 2.dp)
+                                                    )
+                                                }
                                                 if (urlPart.startsWith("http")) {
                                                     AssistChip(
                                                         onClick = {
@@ -362,10 +397,12 @@ fun SocraticTutorScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = tutorState.partialText,
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
+                                    SelectionContainer {
+                                        Text(
+                                            text = tutorState.partialText,
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                    }
                                 }
                             }
                         }

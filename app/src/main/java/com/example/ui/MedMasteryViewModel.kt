@@ -15,6 +15,7 @@ import com.example.data.local.AnkiDeckImportSummary
 import com.example.data.local.AnkiDeckImportUiState
 import com.example.data.local.AnkiDeckImporter
 import com.example.data.local.AnkiDeckParseOutcome
+import com.example.data.local.AppSearchEngine
 import com.example.data.local.AskQuotaStore
 import com.example.data.local.DocumentBookmarkEntity
 import com.example.data.local.DocumentEntity
@@ -45,7 +46,11 @@ import com.example.data.local.VignetteAttemptEntity
 import com.example.data.local.VignetteEntity
 import com.example.data.local.WrongAnswerLogEntity
 import com.example.data.model.ActiveTestBlockState
+import com.example.data.model.APP_SEARCH_GROUP_PAGE_SIZE
 import com.example.data.model.AnkiCardTrack
+import com.example.data.model.AppSearchGroup
+import com.example.data.model.AppSearchTarget
+import com.example.data.model.AppSearchUiState
 import com.example.data.model.BlockMode
 import com.example.data.model.ExamTrack
 import com.example.data.model.LibraryImportState
@@ -53,6 +58,7 @@ import com.example.data.model.LibrarySearchResult
 import com.example.data.model.PlannerExamTarget
 import com.example.data.model.QBankSourceFilter
 import com.example.data.model.SUBJECT_OTHER_ID
+import com.example.data.model.SearchIndexRebuildState
 import com.example.data.model.SendToAiSourceRequest
 import com.example.data.model.SendToAiTemplate
 import com.example.data.model.StudyPlannerState
@@ -67,10 +73,13 @@ import com.example.data.remote.ImportedKnowledgeCloudCleaner
 import com.example.notifications.StudyReminderScheduler
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -276,6 +285,35 @@ class MedMasteryViewModel(
     private val _ankiGenState = MutableStateFlow<AiTaskState>(AiTaskState.Idle)
     val ankiGenState: StateFlow<AiTaskState> = _ankiGenState.asStateFlow()
 
+    private val sessionPrepared = CompletableDeferred<Unit>()
+
+    private val _appSearchState = MutableStateFlow(AppSearchUiState())
+    val appSearchState: StateFlow<AppSearchUiState> = _appSearchState.asStateFlow()
+    private var appSearchJob: Job? = null
+
+    private val _searchIndexRebuildState =
+        MutableStateFlow<SearchIndexRebuildState>(SearchIndexRebuildState.Idle)
+    val searchIndexRebuildState: StateFlow<SearchIndexRebuildState> =
+        _searchIndexRebuildState.asStateFlow()
+
+    private val _pendingQBankTargetId = MutableStateFlow<String?>(null)
+    val pendingQBankTargetId: StateFlow<String?> = _pendingQBankTargetId.asStateFlow()
+
+    private val _pendingNotebookTarget = MutableStateFlow<Pair<String, String>?>(null)
+    val pendingNotebookTarget: StateFlow<Pair<String, String>?> = _pendingNotebookTarget.asStateFlow()
+
+    private val _pendingLibraryNoteTargetId = MutableStateFlow<String?>(null)
+    val pendingLibraryNoteTargetId: StateFlow<String?> = _pendingLibraryNoteTargetId.asStateFlow()
+
+    private val _pendingAnkiTarget = MutableStateFlow<AppSearchTarget.AnkiCard?>(null)
+    val pendingAnkiTarget: StateFlow<AppSearchTarget.AnkiCard?> = _pendingAnkiTarget.asStateFlow()
+
+    private val _pendingTutorTargetMessageId = MutableStateFlow<Long?>(null)
+    val pendingTutorTargetMessageId: StateFlow<Long?> = _pendingTutorTargetMessageId.asStateFlow()
+
+    private val _searchNavigationNotice = MutableStateFlow<String?>(null)
+    val searchNavigationNotice: StateFlow<String?> = _searchNavigationNotice.asStateFlow()
+
     init {
         val currentPlanner = studyPrefsStore.plannerState.value
         if (currentPlanner.reminderEnabled) {
@@ -305,9 +343,13 @@ class MedMasteryViewModel(
     private fun initializeGuestMode() {
         _cloudSyncState.value = CloudSyncState.Guest
         viewModelScope.launch {
-            repository.prepareForGuestMode()
-            repository.getSavedGuestExamTrackOrNull()?.let { savedTrack ->
-                _selectedExamTrack.value = savedTrack
+            try {
+                repository.prepareForGuestMode()
+                repository.getSavedGuestExamTrackOrNull()?.let { savedTrack ->
+                    _selectedExamTrack.value = savedTrack
+                }
+            } finally {
+                sessionPrepared.complete(Unit)
             }
         }
     }
@@ -317,7 +359,11 @@ class MedMasteryViewModel(
         cloudRepo: FirestoreRepository
     ) {
         viewModelScope.launch {
-            val isTransitionFromGuest = repository.prepareForAuthenticatedUser(uid)
+            val isTransitionFromGuest = try {
+                repository.prepareForAuthenticatedUser(uid)
+            } finally {
+                sessionPrepared.complete(Unit)
+            }
             val guestSnapshot = if (isTransitionFromGuest) {
                 repository.loadGuestDataSnapshot()
             } else null
@@ -1456,5 +1502,181 @@ class MedMasteryViewModel(
 
     fun dismissAnkiDeckImport() {
         _ankiDeckImportState.value = AnkiDeckImportUiState.Idle
+    }
+
+    // --- Phase 3L: App-Wide Search & Jump Targets (no Gemini, no network, no Room schema changes) ---
+
+    fun updateAppSearchQuery(query: String) {
+        appSearchJob?.cancel()
+        val normalized = AppSearchEngine.normalizeQuery(query)
+        if (normalized.isEmpty()) {
+            _appSearchState.value = AppSearchUiState(query = query)
+            return
+        }
+        _appSearchState.value = _appSearchState.value.copy(
+            query = query,
+            isSearching = true
+        )
+        appSearchJob = viewModelScope.launch {
+            delay(180L)
+            executeAppWideSearch(query)
+        }
+    }
+
+    fun submitAppWideSearch() {
+        val currentQuery = _appSearchState.value.query
+        appSearchJob?.cancel()
+        if (AppSearchEngine.normalizeQuery(currentQuery).isEmpty()) {
+            _appSearchState.value = AppSearchUiState(query = currentQuery)
+            return
+        }
+        appSearchJob = viewModelScope.launch {
+            executeAppWideSearch(currentQuery)
+        }
+    }
+
+    private suspend fun executeAppWideSearch(rawQuery: String) {
+        sessionPrepared.await()
+        val allowTutor = repository.isTutorStorageScopedTo(currentUserId)
+        val startNs = System.nanoTime()
+        val groups = repository.searchAppWideAll(
+            query = rawQuery,
+            allowTutorSearch = allowTutor,
+            limitPerGroup = APP_SEARCH_GROUP_PAGE_SIZE
+        )
+        val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(0L)
+        if (_appSearchState.value.query == rawQuery) {
+            _appSearchState.value = AppSearchUiState(
+                query = rawQuery,
+                isSearching = false,
+                hasSearched = true,
+                groups = groups,
+                lastElapsedMs = elapsedMs
+            )
+        }
+    }
+
+    fun loadMoreAppSearchGroup(group: AppSearchGroup) {
+        val snapshot = _appSearchState.value
+        val cleanQuery = AppSearchEngine.normalizeQuery(snapshot.query)
+        val existingGroup = snapshot.groups[group] ?: return
+        if (cleanQuery.isEmpty() || !existingGroup.hasMore || existingGroup.isLoadingMore) return
+
+        val updatedGroupsLoading = snapshot.groups.toMutableMap()
+        updatedGroupsLoading[group] = existingGroup.copy(isLoadingMore = true)
+        _appSearchState.value = snapshot.copy(groups = updatedGroupsLoading)
+
+        viewModelScope.launch {
+            sessionPrepared.await()
+            val allowTutor = repository.isTutorStorageScopedTo(currentUserId)
+            val nextBatch = repository.searchAppWideGroup(
+                group = group,
+                query = cleanQuery,
+                limit = APP_SEARCH_GROUP_PAGE_SIZE,
+                offset = existingGroup.items.size,
+                knownTotalCount = existingGroup.totalCount,
+                allowTutorSearch = allowTutor
+            )
+            val latest = _appSearchState.value
+            if (AppSearchEngine.normalizeQuery(latest.query) != cleanQuery) return@launch
+            val currentItems = latest.groups[group]?.items.orEmpty()
+            val mergedItems = (currentItems + nextBatch.items).distinctBy { it.key }
+            val nextGroups = latest.groups.toMutableMap()
+            nextGroups[group] = nextBatch.copy(
+                items = mergedItems,
+                totalCount = maxOf(nextBatch.totalCount, mergedItems.size),
+                isLoadingMore = false
+            )
+            _appSearchState.value = latest.copy(groups = nextGroups)
+        }
+    }
+
+    fun prepareQBankJumpFromSearch(target: AppSearchTarget.QBank): Boolean {
+        val active = _activeBlockState.value
+        if (active != null && active.mode == BlockMode.TEST && !active.isSubmitted) {
+            val idxInActive = active.questionIds.indexOf(target.vignetteId)
+            return if (idxInActive >= 0) {
+                goToBlockQuestion(idxInActive)
+                true
+            } else {
+                _searchNavigationNotice.value =
+                    "Active Test Mode block in progress. Submit or pause it before opening other QBank items."
+                false
+            }
+        }
+        val paused = resumableTestBlock.value
+        if (paused != null && paused.mode == BlockMode.TEST && !paused.isSubmitted) {
+            val idxInPaused = paused.questionIds.indexOf(target.vignetteId)
+            if (idxInPaused >= 0) {
+                resumeSavedBlock(TestSessionEngine.moveToQuestion(paused, idxInPaused))
+                return true
+            }
+        }
+        _selectedSubjectFilter.value = SubjectTrack.entries.find { it.id == target.subjectTrackId }
+        _pendingQBankTargetId.value = target.vignetteId
+        return true
+    }
+
+    fun clearPendingQBankTarget() {
+        _pendingQBankTargetId.value = null
+    }
+
+    fun requestNotebookNoteJump(target: AppSearchTarget.NotebookNote) {
+        if (target.sourceDocumentId.isNotBlank()) {
+            _pendingLibraryNoteTargetId.value = target.noteId
+        } else {
+            _pendingNotebookTarget.value = target.notebookId to target.noteId
+        }
+    }
+
+    fun clearPendingNotebookTarget() {
+        _pendingNotebookTarget.value = null
+    }
+
+    fun clearPendingLibraryNoteTarget() {
+        _pendingLibraryNoteTargetId.value = null
+    }
+
+    fun requestAnkiCardJump(target: AppSearchTarget.AnkiCard) {
+        _pendingAnkiTarget.value = target
+    }
+
+    fun clearPendingAnkiTarget() {
+        _pendingAnkiTarget.value = null
+    }
+
+    fun requestTutorMessageJump(messageId: Long) {
+        _pendingTutorTargetMessageId.value = messageId
+    }
+
+    fun clearPendingTutorTarget() {
+        _pendingTutorTargetMessageId.value = null
+    }
+
+    fun clearSearchNavigationNotice() {
+        _searchNavigationNotice.value = null
+    }
+
+    fun rebuildSearchIndex() {
+        if (_searchIndexRebuildState.value is SearchIndexRebuildState.Rebuilding) return
+        viewModelScope.launch {
+            _searchIndexRebuildState.value = SearchIndexRebuildState.Rebuilding
+            try {
+                sessionPrepared.await()
+                val indexedCount = repository.rebuildSearchIndex()
+                _searchIndexRebuildState.value = SearchIndexRebuildState.Completed(indexedCount)
+                val activeQuery = _appSearchState.value.query
+                if (AppSearchEngine.normalizeQuery(activeQuery).isNotEmpty()) {
+                    executeAppWideSearch(activeQuery)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Search index rebuild failed", e)
+                _searchIndexRebuildState.value = SearchIndexRebuildState.Error(
+                    e.localizedMessage ?: "Failed to rebuild search index."
+                )
+            }
+        }
     }
 }

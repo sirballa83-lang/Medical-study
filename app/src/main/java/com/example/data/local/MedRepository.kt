@@ -5,7 +5,10 @@ import android.net.Uri
 import android.util.Log
 import androidx.room.withTransaction
 import com.example.data.model.ActiveTestBlockState
+import com.example.data.model.APP_SEARCH_GROUP_PAGE_SIZE
 import com.example.data.model.AnkiCardTrack
+import com.example.data.model.AppSearchGroup
+import com.example.data.model.AppSearchGroupState
 import com.example.data.model.ExamTrack
 import com.example.data.model.LIBRARY_NOTES_NOTEBOOK_ID
 import com.example.data.model.LibrarySearchResult
@@ -169,21 +172,30 @@ class MedRepository(
     }
 
     private suspend fun clearUserScopedTables() {
-        db.vignetteAttemptDao().clearAll()
-        db.testBlockDao().clearAll()
-        db.wrongAnswerLogDao().clearAll()
-        db.tutorMessageDao().clearAll()
-        db.notebookNoteDao().resetAllBookmarks()
-        db.notebookNoteDao().deleteUserIngested()
-        db.vignetteDao().deleteAiGenerated()
-        db.ankiCardDao().resetAllMastered()
-        db.ankiCardDao().deleteAiGenerated()
+        db.withTransaction {
+            db.searchIndexDao().deleteByGroup(AppSearchGroup.TUTOR.name)
+            db.searchIndexDao().deleteUserIngestedNotes()
+            db.searchIndexDao().deleteAiGeneratedVignettes()
+            db.searchIndexDao().deleteAiGeneratedAnkiCards()
+            db.vignetteAttemptDao().clearAll()
+            db.testBlockDao().clearAll()
+            db.wrongAnswerLogDao().clearAll()
+            db.tutorMessageDao().clearAll()
+            db.notebookNoteDao().resetAllBookmarks()
+            db.notebookNoteDao().deleteUserIngested()
+            db.vignetteDao().deleteAiGenerated()
+            db.ankiCardDao().resetAllMastered()
+            db.ankiCardDao().deleteAiGenerated()
+        }
     }
 
     suspend fun ensureSeeded() = withContext(Dispatchers.IO) {
         try {
             if (db.notebookNoteDao().count() == 0) {
-                db.notebookNoteDao().insertAll(SeedNotebookData.seedNotes)
+                db.withTransaction {
+                    db.notebookNoteDao().insertAll(SeedNotebookData.seedNotes)
+                    upsertNotesInIndex(SeedNotebookData.seedNotes)
+                }
             }
             val prefs = context.getSharedPreferences(PREFS_SYNC_META, Context.MODE_PRIVATE)
             val storedBankVersion = prefs.getInt(KEY_QBANK_CONTENT_VERSION, 1)
@@ -211,13 +223,18 @@ class MedRepository(
                             db.vignetteDao().insertMissingVignettes(batch)
                         }
                     }
+                    db.searchIndexDao().deleteByGroup(AppSearchGroup.QBANK.name)
+                    db.searchIndexDao().rebuildQBankFromExisting()
                 }
                 if (needsBankRefresh) {
                     prefs.edit().putInt(KEY_QBANK_CONTENT_VERSION, CURRENT_QBANK_CONTENT_VERSION).apply()
                 }
             }
             if (db.ankiCardDao().count() == 0) {
-                db.ankiCardDao().insertAll(SeedVignetteAndAnkiData.seedAnkiCards)
+                db.withTransaction {
+                    db.ankiCardDao().insertAll(SeedVignetteAndAnkiData.seedAnkiCards)
+                    upsertAnkiCardsInIndex(SeedVignetteAndAnkiData.seedAnkiCards)
+                }
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to seed local Room database", e)
@@ -258,7 +275,10 @@ class MedRepository(
                     it.id !in localLibraryNoteIds
             }
             if (regularNotes.isNotEmpty()) {
-                db.notebookNoteDao().insertAll(regularNotes)
+                db.withTransaction {
+                    db.notebookNoteDao().insertAll(regularNotes)
+                    upsertNotesInIndex(regularNotes)
+                }
             }
             val phase2SyncNote = notes.firstOrNull { it.id == PHASE2_SYNC_NOTE_ID }
             if (phase2SyncNote != null) {
@@ -394,7 +414,10 @@ class MedRepository(
     suspend fun applyCloudVignettes(vignettes: List<VignetteEntity>) = withContext(Dispatchers.IO) {
         try {
             if (vignettes.isNotEmpty()) {
-                db.vignetteDao().insertAll(vignettes)
+                db.withTransaction {
+                    db.vignetteDao().insertAll(vignettes)
+                    upsertVignettesInIndex(vignettes)
+                }
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to apply cloud vignettes to Room", e)
@@ -411,7 +434,10 @@ class MedRepository(
                 it.sourceDocumentId.isBlank() && it.id !in localLibraryCardIds
             }
             if (safeCards.isNotEmpty()) {
-                db.ankiCardDao().insertAll(safeCards)
+                db.withTransaction {
+                    db.ankiCardDao().insertAll(safeCards)
+                    upsertAnkiCardsInIndex(safeCards)
+                }
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to apply cloud Anki cards to Room", e)
@@ -420,9 +446,19 @@ class MedRepository(
 
     suspend fun replaceTutorMessagesFromCloud(messages: List<TutorMessageEntity>) = withContext(Dispatchers.IO) {
         try {
-            db.tutorMessageDao().clearAll()
-            if (messages.isNotEmpty()) {
-                db.tutorMessageDao().insertAll(messages)
+            db.withTransaction {
+                db.tutorMessageDao().clearAll()
+                db.searchIndexDao().deleteByGroup(AppSearchGroup.TUTOR.name)
+                if (messages.isNotEmpty()) {
+                    val rowIds = db.tutorMessageDao().insertAll(messages)
+                    val indexEntries = messages.mapIndexed { idx, msg ->
+                        val resolvedId = if (msg.id > 0L) msg.id else rowIds.getOrElse(idx) { msg.id }
+                        AppSearchEngine.toSearchIndexEntity(msg, resolvedId)
+                    }
+                    indexEntries.chunked(400).forEach { batch ->
+                        db.searchIndexDao().insertAll(batch)
+                    }
+                }
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to apply cloud tutor messages to Room", e)
@@ -493,17 +529,49 @@ class MedRepository(
 
     suspend fun saveNote(note: NotebookNoteEntity) = withContext(Dispatchers.IO) {
         try {
-            db.notebookNoteDao().insert(note)
+            db.withTransaction {
+                db.notebookNoteDao().insert(note)
+                upsertNotesInIndex(listOf(note))
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to save note", e)
         }
     }
 
+    suspend fun saveNotes(notes: List<NotebookNoteEntity>) = withContext(Dispatchers.IO) {
+        try {
+            if (notes.isNotEmpty()) {
+                db.withTransaction {
+                    db.notebookNoteDao().insertAll(notes)
+                    upsertNotesInIndex(notes)
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to save notes batch", e)
+        }
+    }
+
     suspend fun saveVignette(vignette: VignetteEntity) = withContext(Dispatchers.IO) {
         try {
-            db.vignetteDao().insert(vignette)
+            db.withTransaction {
+                db.vignetteDao().insert(vignette)
+                upsertVignettesInIndex(listOf(vignette))
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to save vignette", e)
+        }
+    }
+
+    suspend fun saveVignettes(vignettes: List<VignetteEntity>) = withContext(Dispatchers.IO) {
+        try {
+            if (vignettes.isNotEmpty()) {
+                db.withTransaction {
+                    db.vignetteDao().insertAll(vignettes)
+                    upsertVignettesInIndex(vignettes)
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to save vignettes batch", e)
         }
     }
 
@@ -597,7 +665,10 @@ class MedRepository(
 
     suspend fun saveAnkiCard(card: AnkiCardEntity) = withContext(Dispatchers.IO) {
         try {
-            db.ankiCardDao().insert(card)
+            db.withTransaction {
+                db.ankiCardDao().insert(card)
+                upsertAnkiCardsInIndex(listOf(card))
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to save Anki card", e)
         }
@@ -605,7 +676,12 @@ class MedRepository(
 
     suspend fun saveAnkiCards(cards: List<AnkiCardEntity>) = withContext(Dispatchers.IO) {
         try {
-            db.ankiCardDao().insertAll(cards)
+            if (cards.isNotEmpty()) {
+                db.withTransaction {
+                    db.ankiCardDao().insertAll(cards)
+                    upsertAnkiCardsInIndex(cards)
+                }
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to save Anki batch", e)
         }
@@ -621,7 +697,10 @@ class MedRepository(
 
     suspend fun deleteAnkiCard(id: String) = withContext(Dispatchers.IO) {
         try {
-            db.ankiCardDao().deleteById(id)
+            db.withTransaction {
+                db.ankiCardDao().deleteById(id)
+                db.searchIndexDao().deleteByGroupAndItemId(AppSearchGroup.ANKI.name, id)
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to delete Anki card", e)
         }
@@ -629,7 +708,15 @@ class MedRepository(
 
     suspend fun saveTutorMessage(message: TutorMessageEntity) = withContext(Dispatchers.IO) {
         try {
-            db.tutorMessageDao().insert(message)
+            db.withTransaction {
+                val insertedId = db.tutorMessageDao().insert(message)
+                val resolvedId = if (message.id > 0L) message.id else insertedId
+                db.searchIndexDao().deleteByGroupAndItemId(
+                    AppSearchGroup.TUTOR.name,
+                    resolvedId.toString()
+                )
+                db.searchIndexDao().insert(AppSearchEngine.toSearchIndexEntity(message, resolvedId))
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to save tutor message", e)
         }
@@ -637,7 +724,10 @@ class MedRepository(
 
     suspend fun clearTutorHistory() = withContext(Dispatchers.IO) {
         try {
-            db.tutorMessageDao().clearAll()
+            db.withTransaction {
+                db.tutorMessageDao().clearAll()
+                db.searchIndexDao().deleteByGroup(AppSearchGroup.TUTOR.name)
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to clear tutor history", e)
         }
@@ -665,9 +755,13 @@ class MedRepository(
         val clean = newTitle.trim()
         if (clean.isEmpty()) return@withContext
         try {
-            db.documentDao().updateTitle(documentId, clean)
-            db.notebookNoteDao().updateSourceTitleForDocument(documentId, clean)
-            db.ankiCardDao().updateSourceTitleForDocument(documentId, clean)
+            db.withTransaction {
+                db.documentDao().updateTitle(documentId, clean)
+                db.notebookNoteDao().updateSourceTitleForDocument(documentId, clean)
+                db.ankiCardDao().updateSourceTitleForDocument(documentId, clean)
+                upsertNotesInIndex(db.searchIndexDao().getNotesForDocument(documentId))
+                upsertAnkiCardsInIndex(db.searchIndexDao().getAnkiCardsForDocument(documentId))
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to rename document", e)
         }
@@ -744,7 +838,10 @@ class MedRepository(
             userComment = cleanComment
         )
         return@withContext try {
-            db.notebookNoteDao().insert(note)
+            db.withTransaction {
+                db.notebookNoteDao().insert(note)
+                upsertNotesInIndex(listOf(note))
+            }
             note
         } catch (e: Exception) {
             Log.e(TAG, "Failed to save library note", e)
@@ -760,8 +857,14 @@ class MedRepository(
         val cleanExcerpt = excerpt.trim().take(MAX_LIBRARY_NOTE_CHARS)
         if (cleanExcerpt.isEmpty()) return@withContext
         val cleanComment = comment.trim().take(1000)
+        val cleanPrimaryTopics = cleanExcerpt.lineSequence().firstOrNull()?.take(80).orEmpty()
         try {
-            db.notebookNoteDao().updateLibraryNoteContent(noteId, cleanExcerpt, cleanComment)
+            db.withTransaction {
+                db.notebookNoteDao().updateLibraryNoteContent(noteId, cleanExcerpt, cleanComment, cleanPrimaryTopics)
+                db.notebookNoteDao().getById(noteId)?.let { updated ->
+                    upsertNotesInIndex(listOf(updated))
+                }
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to update library note", e)
         }
@@ -769,7 +872,10 @@ class MedRepository(
 
     suspend fun deleteLibraryNote(noteId: String) = withContext(Dispatchers.IO) {
         try {
-            db.notebookNoteDao().deleteById(noteId)
+            db.withTransaction {
+                db.notebookNoteDao().deleteById(noteId)
+                db.searchIndexDao().deleteByGroupAndItemId(AppSearchGroup.NOTES.name, noteId)
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to delete library note", e)
         }
@@ -800,7 +906,10 @@ class MedRepository(
             sourcePage = note.sourcePage
         )
         return@withContext try {
-            db.ankiCardDao().insert(card)
+            db.withTransaction {
+                db.ankiCardDao().insert(card)
+                upsertAnkiCardsInIndex(listOf(card))
+            }
             card
         } catch (e: Exception) {
             Log.e(TAG, "Failed to save Anki card from library note", e)
@@ -813,17 +922,24 @@ class MedRepository(
         deleteNotesAndCards: Boolean = false
     ) = withContext(Dispatchers.IO) {
         try {
-            if (deleteNotesAndCards) {
-                db.notebookNoteDao().deleteBySourceDocumentId(document.id)
-                db.ankiCardDao().deleteBySourceDocumentId(document.id)
-            } else {
-                // Preserve up-to-date document title snapshot on kept notes and cards
-                db.notebookNoteDao().updateSourceTitleForDocument(document.id, document.title)
-                db.ankiCardDao().updateSourceTitleForDocument(document.id, document.title)
+            db.withTransaction {
+                if (deleteNotesAndCards) {
+                    db.searchIndexDao().deleteNotesForDocument(document.id)
+                    db.searchIndexDao().deleteAnkiCardsForDocument(document.id)
+                    db.notebookNoteDao().deleteBySourceDocumentId(document.id)
+                    db.ankiCardDao().deleteBySourceDocumentId(document.id)
+                } else {
+                    // Preserve up-to-date document title snapshot on kept notes and cards
+                    db.notebookNoteDao().updateSourceTitleForDocument(document.id, document.title)
+                    db.ankiCardDao().updateSourceTitleForDocument(document.id, document.title)
+                    upsertNotesInIndex(db.searchIndexDao().getNotesForDocument(document.id))
+                    upsertAnkiCardsInIndex(db.searchIndexDao().getAnkiCardsForDocument(document.id))
+                }
+                db.searchIndexDao().deleteLibraryPagesForDocument(document.id)
+                db.documentDao().deletePagesForDocument(document.id)
+                db.documentDao().deleteDocumentById(document.id)
             }
             LibraryStorageAndExtractor.deleteStoredFile(context, document.storedFileName)
-            db.documentDao().deletePagesForDocument(document.id)
-            db.documentDao().deleteDocumentById(document.id)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to delete library document", e)
         }
@@ -863,10 +979,11 @@ class MedRepository(
     }
 
     suspend fun searchLibraryDocuments(query: String): List<LibrarySearchResult> = withContext(Dispatchers.IO) {
-        val trimmed = query.trim()
-        if (trimmed.isEmpty()) return@withContext emptyList()
+        val trimmed = AppSearchEngine.normalizeQuery(query)
+        val ftsQuery = AppSearchEngine.buildFtsMatchQuery(trimmed)
+        if (trimmed.isEmpty() || ftsQuery.isEmpty()) return@withContext emptyList()
         try {
-            val rows = db.documentDao().searchPages(trimmed)
+            val rows = db.documentDao().searchPagesPaginated(ftsQuery, trimmed, 100, 0)
             LibraryStorageAndExtractor.toSearchResults(rows, trimmed)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to search library documents", e)
@@ -884,9 +1001,11 @@ class MedRepository(
             db.withTransaction {
                 if (notes.isNotEmpty()) {
                     db.notebookNoteDao().insertAll(notes)
+                    upsertNotesInIndex(notes)
                 }
                 if (ankiCards.isNotEmpty()) {
                     db.ankiCardDao().insertAll(ankiCards)
+                    upsertAnkiCardsInIndex(ankiCards)
                 }
             }
             true
@@ -908,8 +1027,10 @@ class MedRepository(
                 existingIds.forEach { oldId ->
                     db.ankiCardDao().deleteById(oldId)
                 }
+                db.searchIndexDao().deleteByGroupAndItemIdPrefix(AppSearchGroup.ANKI.name, prefix)
                 if (cards.isNotEmpty()) {
                     db.ankiCardDao().insertAll(cards)
+                    upsertAnkiCardsInIndex(cards)
                 }
             }
             true
@@ -927,12 +1048,14 @@ class MedRepository(
             ?: return@withContext false
         try {
             val existing = db.notebookNoteDao().getById(noteId) ?: return@withContext false
-            db.notebookNoteDao().insert(
-                existing.copy(
-                    notebookId = spec.id,
-                    subjectTrackId = spec.subjectTrack.id
-                )
+            val updated = existing.copy(
+                notebookId = spec.id,
+                subjectTrackId = spec.subjectTrack.id
             )
+            db.withTransaction {
+                db.notebookNoteDao().insert(updated)
+                upsertNotesInIndex(listOf(updated))
+            }
             true
         } catch (e: Exception) {
             Log.e(TAG, "Failed to move imported note $noteId to $targetNotebookId", e)
@@ -957,6 +1080,8 @@ class MedRepository(
             db.withTransaction {
                 val notesRemoved = db.notebookNoteDao().deleteImportedNotes()
                 val cardsRemoved = db.ankiCardDao().deleteImportedCards()
+                db.searchIndexDao().deleteImportedByGroup(AppSearchGroup.NOTES.name)
+                db.searchIndexDao().deleteImportedByGroup(AppSearchGroup.ANKI.name)
                 ImportedKnowledgeRemovalResult(
                     notesRemoved = notesRemoved,
                     cardsRemoved = cardsRemoved
@@ -965,6 +1090,219 @@ class MedRepository(
         } catch (e: Exception) {
             Log.e(TAG, "Failed to remove imported knowledge from Room", e)
             ImportedKnowledgeRemovalResult(notesRemoved = 0, cardsRemoved = 0)
+        }
+    }
+
+    // --- Phase 3L + FTS4: App-Wide Search & Index Maintenance ---
+
+    private suspend fun upsertVignettesInIndex(vignettes: List<VignetteEntity>) {
+        if (vignettes.isEmpty()) return
+        vignettes.map { it.id }.chunked(400).forEach { idBatch ->
+            db.searchIndexDao().deleteByGroupAndItemIds(AppSearchGroup.QBANK.name, idBatch)
+        }
+        vignettes.map { AppSearchEngine.toSearchIndexEntity(it) }.chunked(400).forEach { batch ->
+            db.searchIndexDao().insertAll(batch)
+        }
+    }
+
+    private suspend fun upsertNotesInIndex(notes: List<NotebookNoteEntity>) {
+        val indexable = notes.mapNotNull { AppSearchEngine.toSearchIndexEntity(it) }
+        if (indexable.isEmpty()) return
+        indexable.map { it.itemId }.chunked(400).forEach { idBatch ->
+            db.searchIndexDao().deleteByGroupAndItemIds(AppSearchGroup.NOTES.name, idBatch)
+        }
+        indexable.chunked(400).forEach { batch ->
+            db.searchIndexDao().insertAll(batch)
+        }
+    }
+
+    private suspend fun upsertAnkiCardsInIndex(cards: List<AnkiCardEntity>) {
+        if (cards.isEmpty()) return
+        cards.map { it.id }.chunked(400).forEach { idBatch ->
+            db.searchIndexDao().deleteByGroupAndItemIds(AppSearchGroup.ANKI.name, idBatch)
+        }
+        cards.map { AppSearchEngine.toSearchIndexEntity(it) }.chunked(400).forEach { batch ->
+            db.searchIndexDao().insertAll(batch)
+        }
+    }
+
+    suspend fun rebuildSearchIndex(): Int = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            db.searchIndexDao().clearAll()
+            db.searchIndexDao().rebuildQBankFromExisting()
+            db.searchIndexDao().rebuildNotesFromExisting()
+            db.searchIndexDao().rebuildLibraryPagesFromExisting()
+            db.searchIndexDao().rebuildAnkiFromExisting()
+            db.searchIndexDao().rebuildTutorFromExisting()
+            db.searchIndexDao().count()
+        }
+    }
+
+    fun isTutorStorageScopedTo(expectedUserId: String?): Boolean {
+        val storedUid = context.getSharedPreferences(PREFS_SYNC_META, Context.MODE_PRIVATE)
+            .getString(KEY_LAST_UID, null)
+        return if (expectedUserId.isNullOrBlank()) {
+            storedUid == null || storedUid == GUEST_UID
+        } else {
+            storedUid == null || storedUid == GUEST_UID || storedUid == expectedUserId
+        }
+    }
+
+    suspend fun searchAppWideAll(
+        query: String,
+        allowTutorSearch: Boolean = true,
+        limitPerGroup: Int = APP_SEARCH_GROUP_PAGE_SIZE
+    ): Map<AppSearchGroup, AppSearchGroupState> = withContext(Dispatchers.IO) {
+        val cleanQuery = AppSearchEngine.normalizeQuery(query)
+        val ftsQuery = AppSearchEngine.buildFtsMatchQuery(cleanQuery)
+        if (cleanQuery.isEmpty() || ftsQuery.isEmpty()) return@withContext emptyMap()
+
+        val result = linkedMapOf<AppSearchGroup, AppSearchGroupState>()
+        for (group in AppSearchGroup.entries) {
+            val state = searchSingleGroupInternal(
+                group = group,
+                ftsQuery = ftsQuery,
+                cleanQuery = cleanQuery,
+                limit = limitPerGroup,
+                offset = 0,
+                knownTotalCount = null,
+                allowTutorSearch = allowTutorSearch
+            )
+            result[group] = state
+        }
+        result
+    }
+
+    suspend fun searchAppWideGroup(
+        group: AppSearchGroup,
+        query: String,
+        limit: Int = APP_SEARCH_GROUP_PAGE_SIZE,
+        offset: Int = 0,
+        knownTotalCount: Int? = null,
+        allowTutorSearch: Boolean = true
+    ): AppSearchGroupState = withContext(Dispatchers.IO) {
+        val cleanQuery = AppSearchEngine.normalizeQuery(query)
+        val ftsQuery = AppSearchEngine.buildFtsMatchQuery(cleanQuery)
+        if (cleanQuery.isEmpty() || ftsQuery.isEmpty()) {
+            return@withContext AppSearchGroupState(group = group)
+        }
+        searchSingleGroupInternal(
+            group = group,
+            ftsQuery = ftsQuery,
+            cleanQuery = cleanQuery,
+            limit = limit,
+            offset = offset,
+            knownTotalCount = knownTotalCount,
+            allowTutorSearch = allowTutorSearch
+        )
+    }
+
+    private suspend fun searchSingleGroupInternal(
+        group: AppSearchGroup,
+        ftsQuery: String,
+        cleanQuery: String,
+        limit: Int,
+        offset: Int,
+        knownTotalCount: Int?,
+        allowTutorSearch: Boolean
+    ): AppSearchGroupState {
+        val safeLimit = limit.coerceAtLeast(1)
+        val safeOffset = offset.coerceAtLeast(0)
+        val fetchLimit = safeLimit + 1
+
+        return try {
+            when (group) {
+                AppSearchGroup.QBANK -> {
+                    val rows = db.vignetteDao().searchVignettesPaginated(ftsQuery, cleanQuery, fetchLimit, safeOffset)
+                    val hasMore = rows.size > safeLimit
+                    val pageRows = if (hasMore) rows.take(safeLimit) else rows
+                    val total = when {
+                        !hasMore -> safeOffset + pageRows.size
+                        knownTotalCount != null -> knownTotalCount
+                        else -> db.vignetteDao().countMatchingVignettes(ftsQuery, cleanQuery)
+                    }
+                    AppSearchGroupState(
+                        group = group,
+                        items = pageRows.map { AppSearchEngine.fromVignetteRow(it, cleanQuery) },
+                        totalCount = total,
+                        hasMore = hasMore
+                    )
+                }
+
+                AppSearchGroup.NOTES -> {
+                    val rows = db.notebookNoteDao().searchNotesPaginated(ftsQuery, cleanQuery, fetchLimit, safeOffset)
+                    val hasMore = rows.size > safeLimit
+                    val pageRows = if (hasMore) rows.take(safeLimit) else rows
+                    val total = when {
+                        !hasMore -> safeOffset + pageRows.size
+                        knownTotalCount != null -> knownTotalCount
+                        else -> db.notebookNoteDao().countMatchingNotes(ftsQuery, cleanQuery)
+                    }
+                    AppSearchGroupState(
+                        group = group,
+                        items = pageRows.map { AppSearchEngine.fromNotebookNoteRow(it, cleanQuery) },
+                        totalCount = total,
+                        hasMore = hasMore
+                    )
+                }
+
+                AppSearchGroup.LIBRARY_PAGES -> {
+                    val rows = db.documentDao().searchPagesPaginated(ftsQuery, cleanQuery, fetchLimit, safeOffset)
+                    val hasMore = rows.size > safeLimit
+                    val pageRows = if (hasMore) rows.take(safeLimit) else rows
+                    val total = when {
+                        !hasMore -> safeOffset + pageRows.size
+                        knownTotalCount != null -> knownTotalCount
+                        else -> db.documentDao().countMatchingPages(ftsQuery, cleanQuery)
+                    }
+                    AppSearchGroupState(
+                        group = group,
+                        items = pageRows.map { AppSearchEngine.fromDocumentPageRow(it, cleanQuery) },
+                        totalCount = total,
+                        hasMore = hasMore
+                    )
+                }
+
+                AppSearchGroup.ANKI -> {
+                    val rows = db.ankiCardDao().searchCardsPaginated(ftsQuery, cleanQuery, fetchLimit, safeOffset)
+                    val hasMore = rows.size > safeLimit
+                    val pageRows = if (hasMore) rows.take(safeLimit) else rows
+                    val total = when {
+                        !hasMore -> safeOffset + pageRows.size
+                        knownTotalCount != null -> knownTotalCount
+                        else -> db.ankiCardDao().countMatchingCards(ftsQuery, cleanQuery)
+                    }
+                    AppSearchGroupState(
+                        group = group,
+                        items = pageRows.map { AppSearchEngine.fromAnkiRow(it, cleanQuery) },
+                        totalCount = total,
+                        hasMore = hasMore
+                    )
+                }
+
+                AppSearchGroup.TUTOR -> {
+                    if (!allowTutorSearch) {
+                        return AppSearchGroupState(group = group)
+                    }
+                    val rows = db.tutorMessageDao().searchMessagesPaginated(ftsQuery, cleanQuery, fetchLimit, safeOffset)
+                    val hasMore = rows.size > safeLimit
+                    val pageRows = if (hasMore) rows.take(safeLimit) else rows
+                    val total = when {
+                        !hasMore -> safeOffset + pageRows.size
+                        knownTotalCount != null -> knownTotalCount
+                        else -> db.tutorMessageDao().countMatchingMessages(ftsQuery, cleanQuery)
+                    }
+                    AppSearchGroupState(
+                        group = group,
+                        items = pageRows.map { AppSearchEngine.fromTutorRow(it, cleanQuery) },
+                        totalCount = total,
+                        hasMore = hasMore
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed app-wide search for group $group", e)
+            AppSearchGroupState(group = group)
         }
     }
 }

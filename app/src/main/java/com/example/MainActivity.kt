@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.RuleFolder
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -76,6 +77,7 @@ import com.example.data.local.SendToAiUiState
 import com.example.data.local.StudyPreferencesStore
 import com.example.data.remote.FirestoreRepository
 import com.example.data.remote.authStateFlow
+import com.example.data.model.AppSearchTarget
 import com.example.data.model.BlockMode
 import com.example.data.model.QBankSourceFilter
 import com.example.data.model.TimerOption
@@ -92,6 +94,7 @@ import com.example.ui.screens.PlannerScreen
 import com.example.ui.screens.ProgressScreen
 import com.example.ui.screens.ReaderScreen
 import com.example.ui.screens.ResourcesScreen
+import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SocraticTutorScreen
 import com.example.ui.screens.VignetteEngineScreen
 import com.example.ui.screens.WrongAnswersScreen
@@ -118,6 +121,7 @@ sealed class AppDestination(
     data object WrongAnswers : AppDestination("wrong_answers", R.string.nav_wrong_answers, Icons.Default.RuleFolder, "nav_wrong_answers")
     data object Progress : AppDestination("progress", R.string.nav_progress, Icons.Default.BarChart, "nav_progress")
     data object Library : AppDestination("library", R.string.nav_library, Icons.Default.FolderOpen, "nav_library")
+    data object Search : AppDestination("search", R.string.search_title, Icons.Default.Search, "nav_search")
 }
 
 private val bottomNavItems = listOf(
@@ -130,6 +134,7 @@ private val bottomNavItems = listOf(
 
 private val railNavItems = listOf(
     AppDestination.Command,
+    AppDestination.Search,
     AppDestination.Notebooks,
     AppDestination.QBank,
     AppDestination.Library,
@@ -340,6 +345,14 @@ private fun MedMasteryAppShell(
     val importedCardsCount = remember(ankiCards) { ankiCards.count { it.id.startsWith("import_") } }
     val librarySearchQuery by viewModel.librarySearchQuery.collectAsStateWithLifecycle()
     val librarySearchResults by viewModel.librarySearchResults.collectAsStateWithLifecycle()
+    val appSearchState by viewModel.appSearchState.collectAsStateWithLifecycle()
+    val searchIndexRebuildState by viewModel.searchIndexRebuildState.collectAsStateWithLifecycle()
+    val pendingQBankTargetId by viewModel.pendingQBankTargetId.collectAsStateWithLifecycle()
+    val pendingNotebookTarget by viewModel.pendingNotebookTarget.collectAsStateWithLifecycle()
+    val pendingLibraryNoteTargetId by viewModel.pendingLibraryNoteTargetId.collectAsStateWithLifecycle()
+    val pendingAnkiTarget by viewModel.pendingAnkiTarget.collectAsStateWithLifecycle()
+    val pendingTutorTargetMessageId by viewModel.pendingTutorTargetMessageId.collectAsStateWithLifecycle()
+    val searchNavigationNotice by viewModel.searchNavigationNotice.collectAsStateWithLifecycle()
 
     val navigateTo: (String) -> Unit = { route ->
         navController.navigate(route) {
@@ -501,11 +514,53 @@ private fun MedMasteryAppShell(
                             libraryDocumentCount = libraryDocuments.size,
                             libraryTotalBytes = libraryDocuments.sumOf { it.fileSizeBytes },
                             onNavigateLibrary = { navigateTo(AppDestination.Library.route) },
+                            onNavigateSearch = { navigateTo(AppDestination.Search.route) },
                             removeImportedKnowledgeState = removeImportedKnowledgeState,
                             lastImportedRemoval = lastImportedRemoval,
                             onOpenRemoveImportedKnowledge = viewModel::openRemoveImportedKnowledgeDialog,
                             onConfirmRemoveImportedKnowledge = viewModel::confirmRemoveImportedKnowledge,
-                            onDismissRemoveImportedKnowledge = viewModel::dismissRemoveImportedKnowledgeDialog
+                            onDismissRemoveImportedKnowledge = viewModel::dismissRemoveImportedKnowledgeDialog,
+                            searchIndexRebuildState = searchIndexRebuildState,
+                            onRebuildSearchIndex = viewModel::rebuildSearchIndex
+                        )
+                    }
+                    composable(AppDestination.Search.route) {
+                        SearchScreen(
+                            uiState = appSearchState,
+                            navigationNotice = searchNavigationNotice,
+                            onQueryChange = viewModel::updateAppSearchQuery,
+                            onSubmitSearch = viewModel::submitAppWideSearch,
+                            onLoadMoreGroup = viewModel::loadMoreAppSearchGroup,
+                            onDismissNotice = viewModel::clearSearchNavigationNotice,
+                            onBack = { navController.popBackStack() },
+                            onResultClick = { item ->
+                                when (val target = item.target) {
+                                    is AppSearchTarget.QBank -> {
+                                        if (viewModel.prepareQBankJumpFromSearch(target)) {
+                                            navigateTo(AppDestination.QBank.route)
+                                        }
+                                    }
+                                    is AppSearchTarget.NotebookNote -> {
+                                        viewModel.requestNotebookNoteJump(target)
+                                        if (target.sourceDocumentId.isNotBlank()) {
+                                            openLibraryNotes()
+                                        } else {
+                                            navigateTo(AppDestination.Notebooks.route)
+                                        }
+                                    }
+                                    is AppSearchTarget.LibraryPage -> {
+                                        openReader(target.documentId, target.pageNumber)
+                                    }
+                                    is AppSearchTarget.AnkiCard -> {
+                                        viewModel.requestAnkiCardJump(target)
+                                        navigateTo(AppDestination.Anki.route)
+                                    }
+                                    is AppSearchTarget.TutorMessage -> {
+                                        viewModel.requestTutorMessageJump(target.messageId)
+                                        navigateTo(AppDestination.Tutor.route)
+                                    }
+                                }
+                            }
                         )
                     }
                     composable(AppDestination.Library.route) {
@@ -533,7 +588,8 @@ private fun MedMasteryAppShell(
                             onDismissSummaryFlow = viewModel::dismissSummaryFlow,
                             onDeleteSummary = viewModel::deleteDocumentSummary,
                             onSearchQueryChange = viewModel::updateLibrarySearchQuery,
-                            onDismissImportStatus = viewModel::dismissLibraryImportStatus
+                            onDismissImportStatus = viewModel::dismissLibraryImportStatus,
+                            onNavigateSearch = { navigateTo(AppDestination.Search.route) }
                         )
                     }
                     composable("library_notes") {
@@ -545,7 +601,9 @@ private fun MedMasteryAppShell(
                             onUpdateNote = viewModel::updateLibraryNote,
                             onDeleteNote = viewModel::deleteLibraryNote,
                             onCreateAnkiCard = viewModel::createAnkiCardFromLibraryNote,
-                            onSendToAi = viewModel::openSendToAi
+                            onSendToAi = viewModel::openSendToAi,
+                            targetNoteId = pendingLibraryNoteTargetId,
+                            onTargetNoteHandled = viewModel::clearPendingLibraryNoteTarget
                         )
                     }
                     composable(
@@ -612,7 +670,10 @@ private fun MedMasteryAppShell(
                             deleteImportedState = removeImportedKnowledgeState,
                             onOpenDeleteImportedItems = viewModel::openRemoveImportedKnowledgeDialog,
                             onConfirmDeleteImportedItems = viewModel::confirmRemoveImportedKnowledge,
-                            onDismissDeleteImportedItems = viewModel::dismissRemoveImportedKnowledgeDialog
+                            onDismissDeleteImportedItems = viewModel::dismissRemoveImportedKnowledgeDialog,
+                            onNavigateSearch = { navigateTo(AppDestination.Search.route) },
+                            targetNotebookNote = pendingNotebookTarget,
+                            onTargetNotebookNoteHandled = viewModel::clearPendingNotebookTarget
                         )
                     }
                     composable(AppDestination.QBank.route) {
@@ -649,7 +710,10 @@ private fun MedMasteryAppShell(
                             onTagWrongAnswer = viewModel::tagWrongAnswer,
                             onNavigateWrongAnswers = { navigateTo(AppDestination.WrongAnswers.route) },
                             onNavigateProgress = { navigateTo(AppDestination.Progress.route) },
-                            onSendToAi = viewModel::openSendToAi
+                            onSendToAi = viewModel::openSendToAi,
+                            onNavigateSearch = { navigateTo(AppDestination.Search.route) },
+                            targetVignetteId = pendingQBankTargetId,
+                            onTargetVignetteHandled = viewModel::clearPendingQBankTarget
                         )
                     }
                     composable(AppDestination.WrongAnswers.route) {
@@ -717,7 +781,10 @@ private fun MedMasteryAppShell(
                             selectedExamTrack = selectedExamTrack,
                             onSendPrompt = viewModel::sendTutorPrompt,
                             onToggleVerified = viewModel::toggleAiItemVerified,
-                            onClearChat = viewModel::clearTutorChat
+                            onClearChat = viewModel::clearTutorChat,
+                            onNavigateSearch = { navigateTo(AppDestination.Search.route) },
+                            targetMessageId = pendingTutorTargetMessageId,
+                            onTargetMessageHandled = viewModel::clearPendingTutorTarget
                         )
                     }
                     composable(AppDestination.Anki.route) {
@@ -740,7 +807,10 @@ private fun MedMasteryAppShell(
                             deckImportState = ankiDeckImportState,
                             onImportDeckUri = viewModel::importAnkiDeckUri,
                             onConfirmSaveDeckImport = viewModel::confirmSaveAnkiDeckImport,
-                            onDismissDeckImport = viewModel::dismissAnkiDeckImport
+                            onDismissDeckImport = viewModel::dismissAnkiDeckImport,
+                            onNavigateSearch = { navigateTo(AppDestination.Search.route) },
+                            targetCard = pendingAnkiTarget,
+                            onTargetCardHandled = viewModel::clearPendingAnkiTarget
                         )
                     }
                 }

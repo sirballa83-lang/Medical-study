@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BarChart
@@ -107,6 +109,9 @@ fun VignetteEngineScreen(
     onNavigateWrongAnswers: () -> Unit,
     onNavigateProgress: () -> Unit,
     onSendToAi: (SendToAiSourceRequest) -> Unit = {},
+    onNavigateSearch: () -> Unit = {},
+    targetVignetteId: String? = null,
+    onTargetVignetteHandled: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val vignettesById = remember(vignettes) { vignettes.associateBy { it.id } }
@@ -126,7 +131,8 @@ fun VignetteEngineScreen(
                 onSubmitBlock = onSubmitActiveBlock,
                 onPauseAndExitBlock = onPauseActiveBlock,
                 onTagWrongAnswer = onTagWrongAnswer,
-                onToggleVerified = onToggleVerified
+                onToggleVerified = onToggleVerified,
+                onNavigateSearch = onNavigateSearch
             )
         }
         return
@@ -181,14 +187,39 @@ fun VignetteEngineScreen(
     val visibleVignettes = remember(filteredVignettes, visibleLimit) {
         filteredVignettes.take(visibleLimit)
     }
+    val listState = rememberLazyListState()
     val attemptsMap = remember(attempts) { attempts.associateBy { it.vignetteId } }
     val wrongLogsMap = remember(wrongAnswerLogs) { wrongAnswerLogs.associateBy { it.vignetteId } }
 
+    LaunchedEffect(targetVignetteId, filteredVignettes, resumableTestBlock) {
+        val targetId = targetVignetteId ?: return@LaunchedEffect
+        val idx = filteredVignettes.indexOfFirst { it.id == targetId }
+        if (idx < 0) {
+            if (vignettes.any { it.id == targetId }) {
+                sourceFilter = QBankSourceFilter.ALL
+                searchQuery = ""
+                onSelectSubject(null)
+            } else {
+                onTargetVignetteHandled()
+            }
+            return@LaunchedEffect
+        }
+        if (idx >= visibleLimit) {
+            visibleLimit = idx + 10
+            return@LaunchedEffect
+        }
+        val headerCount = 6 + (if (resumableTestBlock != null) 1 else 0)
+        listState.scrollToItem(headerCount + idx)
+        onTargetVignetteHandled()
+    }
+
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 840.dp),
+                .widthIn(max = 840.dp)
+                .testTag("qbank_list"),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -209,6 +240,14 @@ fun VignetteEngineScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+                        IconButton(
+                            onClick = onNavigateSearch,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("qbank_top_search_button")
+                        ) {
+                            Icon(Icons.Default.Search, contentDescription = "Search")
                         }
                         OutlinedButton(
                             onClick = {
@@ -638,15 +677,27 @@ private fun OnCourseVignetteCard(
                 )
             }
 
-            Text(text = vignette.title, style = MaterialTheme.typography.titleMedium)
-            if (vignette.isAiGenerated) {
-                AiContentVerificationBar(
-                    isVerified = isVerified,
-                    onToggleVerified = onToggleVerified,
-                    switchTestTag = "verify_vignette_${vignette.id}"
-                )
+            SelectionContainer {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = vignette.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.testTag("vignette_title_${vignette.id}")
+                    )
+                    if (vignette.isAiGenerated) {
+                        AiContentVerificationBar(
+                            isVerified = isVerified,
+                            onToggleVerified = onToggleVerified,
+                            switchTestTag = "verify_vignette_${vignette.id}"
+                        )
+                    }
+                    Text(
+                        text = vignette.clinicalVignette,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.testTag("vignette_stem_${vignette.id}")
+                    )
+                }
             }
-            Text(text = vignette.clinicalVignette, style = MaterialTheme.typography.bodyLarge)
 
             // PHASE 1: PROBE (Socratic Hint before options)
             Surface(
@@ -683,11 +734,13 @@ private fun OnCourseVignetteCard(
                         }
                     }
                     AnimatedVisibility(visible = showProbeHint) {
-                        Text(
-                            text = vignette.phase1ProbeHint,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
+                        SelectionContainer {
+                            Text(
+                                text = vignette.phase1ProbeHint,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -730,11 +783,12 @@ private fun OnCourseVignetteCard(
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
-                            Text(
-                                text = text,
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f)
-                            )
+                            SelectionContainer(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = text,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
                             if (answered && isCorrect) {
                                 Icon(
                                     imageVector = Icons.Default.CheckCircle,

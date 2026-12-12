@@ -2,6 +2,8 @@ package com.example.data.local
 
 import androidx.room.Entity
 import androidx.room.ForeignKey
+import androidx.room.Fts4
+import androidx.room.FtsOptions
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
@@ -198,4 +200,16 @@ data class DocumentSummaryEntity(
     val endPage: Int,
     val createdAt: Long = System.currentTimeMillis(),
     val text: String
+)
+
+@Fts4(
+    tokenizer = FtsOptions.TOKENIZER_UNICODE61,
+    notIndexed = ["sourceGroup", "itemId"]
+)
+@Entity(tableName = "search_index")
+data class SearchIndexEntity(
+    val sourceGroup: String,
+    val itemId: String,
+    val titleText: String,
+    val bodyText: String
 )

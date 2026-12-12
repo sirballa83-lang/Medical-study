@@ -455,7 +455,8 @@ class Phase3CSummariesTest {
                 MedMasteryDatabase.MIGRATION_1_2,
                 MedMasteryDatabase.MIGRATION_2_3,
                 MedMasteryDatabase.MIGRATION_3_4,
-                MedMasteryDatabase.MIGRATION_4_5
+                MedMasteryDatabase.MIGRATION_4_5,
+                MedMasteryDatabase.MIGRATION_5_6
             )
             .allowMainThreadQueries()
             .build()

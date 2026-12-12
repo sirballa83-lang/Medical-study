@@ -36,8 +36,8 @@ interface NotebookNoteDao {
     @Query("DELETE FROM notebook_notes WHERE isUserIngested = 1 AND sourceDocumentId = ''")
     suspend fun deleteUserIngested()
 
-    @Query("UPDATE notebook_notes SET cleanedMarkdown = :excerpt, userComment = :comment WHERE id = :id")
-    suspend fun updateLibraryNoteContent(id: String, excerpt: String, comment: String)
+    @Query("UPDATE notebook_notes SET cleanedMarkdown = :excerpt, userComment = :comment, primaryTopics = :primaryTopics WHERE id = :id")
+    suspend fun updateLibraryNoteContent(id: String, excerpt: String, comment: String, primaryTopics: String)
 
     @Query("UPDATE notebook_notes SET speakerFaculty = :docTitle WHERE sourceDocumentId = :documentId")
     suspend fun updateSourceTitleForDocument(documentId: String, docTitle: String)
@@ -56,7 +56,66 @@ interface NotebookNoteDao {
 
     @Query("SELECT COUNT(*) FROM notebook_notes")
     suspend fun count(): Int
+
+    @Query(
+        """
+        SELECT n.id, n.notebookId, n.subjectTrackId, n.title, n.speakerFaculty, n.cleanedMarkdown, n.auditCorrectionNote, n.userComment, n.sourceDocumentId, n.sourcePage
+        FROM search_index
+        INNER JOIN notebook_notes n ON n.id = search_index.itemId
+        WHERE search_index MATCH :ftsQuery
+          AND search_index.sourceGroup = 'NOTES'
+          AND n.id != 'sync_phase2_test_log'
+          AND n.notebookId != 'phase2_sync'
+          AND (
+              INSTR(LOWER(n.title), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(n.speakerFaculty), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(n.examFocus), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(n.primaryTopics), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(n.cleanedMarkdown), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(n.auditCorrectionNote), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(n.userComment), LOWER(:rawQuery)) > 0
+          )
+        ORDER BY n.isBookmarked DESC, n.createdAt DESC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun searchNotesPaginated(ftsQuery: String, rawQuery: String, limit: Int, offset: Int): List<NotebookNoteSearchRow>
+
+    @Query(
+        """
+        SELECT COUNT(*)
+        FROM search_index
+        INNER JOIN notebook_notes n ON n.id = search_index.itemId
+        WHERE search_index MATCH :ftsQuery
+          AND search_index.sourceGroup = 'NOTES'
+          AND n.id != 'sync_phase2_test_log'
+          AND n.notebookId != 'phase2_sync'
+          AND (
+              INSTR(LOWER(n.title), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(n.speakerFaculty), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(n.examFocus), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(n.primaryTopics), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(n.cleanedMarkdown), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(n.auditCorrectionNote), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(n.userComment), LOWER(:rawQuery)) > 0
+          )
+        """
+    )
+    suspend fun countMatchingNotes(ftsQuery: String, rawQuery: String): Int
 }
+
+data class NotebookNoteSearchRow(
+    val id: String,
+    val notebookId: String,
+    val subjectTrackId: String,
+    val title: String,
+    val speakerFaculty: String,
+    val cleanedMarkdown: String,
+    val auditCorrectionNote: String,
+    val userComment: String,
+    val sourceDocumentId: String,
+    val sourcePage: Int
+)
 
 @Dao
 interface VignetteDao {
@@ -83,7 +142,61 @@ interface VignetteDao {
 
     @Query("SELECT COUNT(*) FROM vignettes")
     suspend fun count(): Int
+
+    @Query(
+        """
+        SELECT v.id, v.subjectTrackId, v.title, v.clinicalVignette, v.optionA, v.optionB, v.optionC, v.optionD, v.optionE
+        FROM search_index
+        INNER JOIN vignettes v ON v.id = search_index.itemId
+        WHERE search_index MATCH :ftsQuery
+          AND search_index.sourceGroup = 'QBANK'
+          AND (
+              INSTR(LOWER(v.title), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(v.clinicalVignette), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(v.optionA), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(v.optionB), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(v.optionC), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(v.optionD), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(v.optionE), LOWER(:rawQuery)) > 0
+          )
+        ORDER BY v.createdAt DESC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun searchVignettesPaginated(ftsQuery: String, rawQuery: String, limit: Int, offset: Int): List<VignetteSearchRow>
+
+    @Query(
+        """
+        SELECT COUNT(*)
+        FROM search_index
+        INNER JOIN vignettes v ON v.id = search_index.itemId
+        WHERE search_index MATCH :ftsQuery
+          AND search_index.sourceGroup = 'QBANK'
+          AND (
+              INSTR(LOWER(v.title), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(v.clinicalVignette), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(v.optionA), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(v.optionB), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(v.optionC), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(v.optionD), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(v.optionE), LOWER(:rawQuery)) > 0
+          )
+        """
+    )
+    suspend fun countMatchingVignettes(ftsQuery: String, rawQuery: String): Int
 }
+
+data class VignetteSearchRow(
+    val id: String,
+    val subjectTrackId: String,
+    val title: String,
+    val clinicalVignette: String,
+    val optionA: String,
+    val optionB: String,
+    val optionC: String,
+    val optionD: String,
+    val optionE: String
+)
 
 @Dao
 interface VignetteAttemptDao {
@@ -146,7 +259,52 @@ interface AnkiCardDao {
 
     @Query("SELECT COUNT(*) FROM anki_cards")
     suspend fun count(): Int
+
+    @Query(
+        """
+        SELECT c.id, c.track, c.subjectTrackId, c.front, c.back, c.extra, c.sourceDocumentId, c.sourcePage
+        FROM search_index
+        INNER JOIN anki_cards c ON c.id = search_index.itemId
+        WHERE search_index MATCH :ftsQuery
+          AND search_index.sourceGroup = 'ANKI'
+          AND (
+              INSTR(LOWER(c.front), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(c.back), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(c.extra), LOWER(:rawQuery)) > 0
+          )
+        ORDER BY c.isMastered ASC, c.createdAt DESC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun searchCardsPaginated(ftsQuery: String, rawQuery: String, limit: Int, offset: Int): List<AnkiSearchRow>
+
+    @Query(
+        """
+        SELECT COUNT(*)
+        FROM search_index
+        INNER JOIN anki_cards c ON c.id = search_index.itemId
+        WHERE search_index MATCH :ftsQuery
+          AND search_index.sourceGroup = 'ANKI'
+          AND (
+              INSTR(LOWER(c.front), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(c.back), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(c.extra), LOWER(:rawQuery)) > 0
+          )
+        """
+    )
+    suspend fun countMatchingCards(ftsQuery: String, rawQuery: String): Int
 }
+
+data class AnkiSearchRow(
+    val id: String,
+    val track: String,
+    val subjectTrackId: String,
+    val front: String,
+    val back: String,
+    val extra: String,
+    val sourceDocumentId: String,
+    val sourcePage: Int
+)
 
 @Dao
 interface TutorMessageDao {
@@ -157,14 +315,57 @@ interface TutorMessageDao {
     suspend fun getAllOnce(): List<TutorMessageEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insert(message: TutorMessageEntity)
+    suspend fun insert(message: TutorMessageEntity): Long
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertAll(messages: List<TutorMessageEntity>)
+    suspend fun insertAll(messages: List<TutorMessageEntity>): List<Long>
 
     @Query("DELETE FROM tutor_messages")
     suspend fun clearAll()
+
+    @Query(
+        """
+        SELECT t.id, t.role, t.modeLabel, t.content, t.groundingSources, t.createdAt
+        FROM search_index
+        INNER JOIN tutor_messages t ON t.id = CAST(search_index.itemId AS INTEGER)
+        WHERE search_index MATCH :ftsQuery
+          AND search_index.sourceGroup = 'TUTOR'
+          AND (
+              INSTR(LOWER(t.content), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(t.modeLabel), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(t.groundingSources), LOWER(:rawQuery)) > 0
+          )
+        ORDER BY t.id DESC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun searchMessagesPaginated(ftsQuery: String, rawQuery: String, limit: Int, offset: Int): List<TutorSearchRow>
+
+    @Query(
+        """
+        SELECT COUNT(*)
+        FROM search_index
+        INNER JOIN tutor_messages t ON t.id = CAST(search_index.itemId AS INTEGER)
+        WHERE search_index MATCH :ftsQuery
+          AND search_index.sourceGroup = 'TUTOR'
+          AND (
+              INSTR(LOWER(t.content), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(t.modeLabel), LOWER(:rawQuery)) > 0
+              OR INSTR(LOWER(t.groundingSources), LOWER(:rawQuery)) > 0
+          )
+        """
+    )
+    suspend fun countMatchingMessages(ftsQuery: String, rawQuery: String): Int
 }
+
+data class TutorSearchRow(
+    val id: Long,
+    val role: String,
+    val modeLabel: String,
+    val content: String,
+    val groundingSources: String,
+    val createdAt: Long
+)
 
 @Dao
 interface TestBlockDao {
@@ -240,13 +441,33 @@ interface DocumentDao {
     suspend fun insertDocument(document: DocumentEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertPages(pages: List<DocumentPageEntity>)
+    suspend fun insertPages(pages: List<DocumentPageEntity>): List<Long>
+
+    @Insert
+    suspend fun insertPageSearchIndexEntries(entries: List<SearchIndexEntity>)
+
+    @Query(
+        """
+        DELETE FROM search_index
+        WHERE sourceGroup = 'LIBRARY_PAGES'
+          AND CAST(itemId AS INTEGER) IN (SELECT id FROM document_pages WHERE documentId = :documentId)
+        """
+    )
+    suspend fun deletePageSearchIndexEntriesForDocument(documentId: String)
 
     @Transaction
     suspend fun insertDocumentWithPages(document: DocumentEntity, pages: List<DocumentPageEntity>) {
+        deletePageSearchIndexEntriesForDocument(document.id)
         insertDocument(document)
         if (pages.isNotEmpty()) {
-            insertPages(pages)
+            val insertedIds = insertPages(pages)
+            val ftsEntries = pages.mapIndexed { idx, page ->
+                val resolvedId = insertedIds.getOrElse(idx) { page.id }
+                AppSearchEngine.toSearchIndexEntity(page, resolvedId)
+            }
+            ftsEntries.chunked(400).forEach { batch ->
+                insertPageSearchIndexEntries(batch)
+            }
         }
     }
 
@@ -280,6 +501,38 @@ interface DocumentDao {
         """
     )
     suspend fun searchPages(query: String): List<DocumentSearchRow>
+
+    @Query(
+        """
+        SELECT d.id AS documentId,
+               d.title AS documentTitle,
+               d.subjectTrackId AS subjectTrackId,
+               p.pageNumber AS pageNumber,
+               p.text AS pageText
+        FROM search_index
+        INNER JOIN document_pages p ON p.id = CAST(search_index.itemId AS INTEGER)
+        INNER JOIN documents d ON p.documentId = d.id
+        WHERE search_index MATCH :ftsQuery
+          AND search_index.sourceGroup = 'LIBRARY_PAGES'
+          AND INSTR(LOWER(p.text), LOWER(:rawQuery)) > 0
+        ORDER BY d.importedAt DESC, p.pageNumber ASC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun searchPagesPaginated(ftsQuery: String, rawQuery: String, limit: Int, offset: Int): List<DocumentSearchRow>
+
+    @Query(
+        """
+        SELECT COUNT(*)
+        FROM search_index
+        INNER JOIN document_pages p ON p.id = CAST(search_index.itemId AS INTEGER)
+        INNER JOIN documents d ON p.documentId = d.id
+        WHERE search_index MATCH :ftsQuery
+          AND search_index.sourceGroup = 'LIBRARY_PAGES'
+          AND INSTR(LOWER(p.text), LOWER(:rawQuery)) > 0
+        """
+    )
+    suspend fun countMatchingPages(ftsQuery: String, rawQuery: String): Int
 }
 
 @Dao
@@ -319,4 +572,119 @@ interface DocumentSummaryDao {
 
     @Query("DELETE FROM document_summaries WHERE id = :id")
     suspend fun deleteById(id: String)
+}
+
+@Dao
+interface SearchIndexDao {
+    @Insert
+    suspend fun insert(entry: SearchIndexEntity)
+
+    @Insert
+    suspend fun insertAll(entries: List<SearchIndexEntity>)
+
+    @Query("DELETE FROM search_index WHERE sourceGroup = :sourceGroup AND itemId = :itemId")
+    suspend fun deleteByGroupAndItemId(sourceGroup: String, itemId: String)
+
+    @Query("DELETE FROM search_index WHERE sourceGroup = :sourceGroup AND itemId IN (:itemIds)")
+    suspend fun deleteByGroupAndItemIds(sourceGroup: String, itemIds: List<String>)
+
+    @Query("DELETE FROM search_index WHERE sourceGroup = :sourceGroup")
+    suspend fun deleteByGroup(sourceGroup: String)
+
+    @Query("DELETE FROM search_index WHERE sourceGroup = :sourceGroup AND SUBSTR(itemId, 1, 7) = 'import_'")
+    suspend fun deleteImportedByGroup(sourceGroup: String)
+
+    @Query("DELETE FROM search_index WHERE sourceGroup = :sourceGroup AND SUBSTR(itemId, 1, LENGTH(:prefix)) = :prefix")
+    suspend fun deleteByGroupAndItemIdPrefix(sourceGroup: String, prefix: String)
+
+    @Query("DELETE FROM search_index WHERE sourceGroup = 'QBANK' AND itemId IN (SELECT id FROM vignettes WHERE isAiGenerated = 1)")
+    suspend fun deleteAiGeneratedVignettes()
+
+    @Query("DELETE FROM search_index WHERE sourceGroup = 'NOTES' AND itemId IN (SELECT id FROM notebook_notes WHERE isUserIngested = 1 AND sourceDocumentId = '')")
+    suspend fun deleteUserIngestedNotes()
+
+    @Query("DELETE FROM search_index WHERE sourceGroup = 'ANKI' AND itemId IN (SELECT id FROM anki_cards WHERE isAiGenerated = 1 AND sourceDocumentId = '')")
+    suspend fun deleteAiGeneratedAnkiCards()
+
+    @Query("DELETE FROM search_index WHERE sourceGroup = 'NOTES' AND itemId IN (SELECT id FROM notebook_notes WHERE sourceDocumentId = :documentId)")
+    suspend fun deleteNotesForDocument(documentId: String)
+
+    @Query("DELETE FROM search_index WHERE sourceGroup = 'ANKI' AND itemId IN (SELECT id FROM anki_cards WHERE sourceDocumentId = :documentId)")
+    suspend fun deleteAnkiCardsForDocument(documentId: String)
+
+    @Query("DELETE FROM search_index WHERE sourceGroup = 'LIBRARY_PAGES' AND CAST(itemId AS INTEGER) IN (SELECT id FROM document_pages WHERE documentId = :documentId)")
+    suspend fun deleteLibraryPagesForDocument(documentId: String)
+
+    @Query("SELECT * FROM notebook_notes WHERE sourceDocumentId = :documentId")
+    suspend fun getNotesForDocument(documentId: String): List<NotebookNoteEntity>
+
+    @Query("SELECT * FROM anki_cards WHERE sourceDocumentId = :documentId")
+    suspend fun getAnkiCardsForDocument(documentId: String): List<AnkiCardEntity>
+
+    @Query("DELETE FROM search_index")
+    suspend fun clearAll()
+
+    @Query("SELECT COUNT(*) FROM search_index")
+    suspend fun count(): Int
+
+    @Query(
+        """
+        INSERT INTO search_index (sourceGroup, itemId, titleText, bodyText)
+        SELECT 'QBANK',
+               id,
+               title,
+               clinicalVignette || ' ' || optionA || ' ' || optionB || ' ' || optionC || ' ' || optionD || ' ' || optionE
+        FROM vignettes
+        """
+    )
+    suspend fun rebuildQBankFromExisting()
+
+    @Query(
+        """
+        INSERT INTO search_index (sourceGroup, itemId, titleText, bodyText)
+        SELECT 'NOTES',
+               id,
+               title,
+               speakerFaculty || ' ' || examFocus || ' ' || primaryTopics || ' ' || cleanedMarkdown || ' ' || auditCorrectionNote || ' ' || userComment
+        FROM notebook_notes
+        WHERE id != 'sync_phase2_test_log' AND notebookId != 'phase2_sync'
+        """
+    )
+    suspend fun rebuildNotesFromExisting()
+
+    @Query(
+        """
+        INSERT INTO search_index (sourceGroup, itemId, titleText, bodyText)
+        SELECT 'LIBRARY_PAGES',
+               CAST(id AS TEXT),
+               '',
+               text
+        FROM document_pages
+        """
+    )
+    suspend fun rebuildLibraryPagesFromExisting()
+
+    @Query(
+        """
+        INSERT INTO search_index (sourceGroup, itemId, titleText, bodyText)
+        SELECT 'ANKI',
+               id,
+               '',
+               front || ' ' || back || ' ' || extra
+        FROM anki_cards
+        """
+    )
+    suspend fun rebuildAnkiFromExisting()
+
+    @Query(
+        """
+        INSERT INTO search_index (sourceGroup, itemId, titleText, bodyText)
+        SELECT 'TUTOR',
+               CAST(id AS TEXT),
+               modeLabel,
+               content || ' ' || groundingSources
+        FROM tutor_messages
+        """
+    )
+    suspend fun rebuildTutorFromExisting()
 }
