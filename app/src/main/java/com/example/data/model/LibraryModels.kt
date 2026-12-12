@@ -1,10 +1,12 @@
 package com.example.data.model
 
+import android.net.Uri
 import java.util.Locale
 
 const val SUBJECT_OTHER_ID = "other"
 const val LIBRARY_NOTES_NOTEBOOK_ID = "library_notes"
-const val MAX_LIBRARY_FILE_BYTES = 50L * 1024L * 1024L // 50 MB
+const val MAX_LIBRARY_FILE_BYTES = 250L * 1024L * 1024L // 250 MB
+const val LARGE_LIBRARY_FILE_THRESHOLD_BYTES = 50L * 1024L * 1024L // 50 MB
 const val MAX_LIBRARY_NOTE_CHARS = 1000
 const val SCANNED_PDF_WARNING_MESSAGE =
     "No text found. This looks like a scanned PDF. Text extraction is not supported yet."
@@ -60,13 +62,41 @@ data class LibrarySearchResult(
     val snippet: String
 )
 
+data class PendingLargeLibraryImport(
+    val uri: Uri,
+    val fileName: String,
+    val fileSizeBytes: Long,
+    val estimatedImportTime: String,
+    val subjectTrackId: String
+)
+
+data class IncompleteLibraryImportCheckpoint(
+    val documentId: String,
+    val title: String,
+    val originalFileName: String,
+    val storedFileName: String,
+    val mimeType: String,
+    val subjectTrackId: String,
+    val fileSizeBytes: Long,
+    val totalPages: Int,
+    val lastSavedPage: Int,
+    val startedAtMillis: Long = System.currentTimeMillis()
+)
+
 sealed interface LibraryImportState {
     data object Idle : LibraryImportState
-    data class Copying(val fileName: String) : LibraryImportState
+    data class Copying(
+        val fileName: String,
+        val copiedBytes: Long = 0L,
+        val totalBytes: Long = 0L
+    ) : LibraryImportState
     data class Extracting(
         val fileName: String,
         val currentPage: Int,
         val totalPages: Int
+    ) : LibraryImportState
+    data class Incomplete(
+        val checkpoint: IncompleteLibraryImportCheckpoint
     ) : LibraryImportState
     data class Success(val message: String) : LibraryImportState
     data class Warning(val message: String) : LibraryImportState
@@ -80,6 +110,23 @@ fun formatLibrarySize(bytes: Long): String {
     if (kb < 1024.0) return String.format(Locale.US, "%.1f KB", kb)
     val mb = kb / 1024.0
     return String.format(Locale.US, "%.2f MB", mb)
+}
+
+fun estimateLibraryImportTimeText(fileSizeBytes: Long): String {
+    val safeBytes = fileSizeBytes.coerceAtLeast(1L)
+    val mb = safeBytes / (1024.0 * 1024.0)
+    val minSeconds = (mb * 0.25).toInt().coerceAtLeast(10)
+    val maxSeconds = (mb * 0.70).toInt().coerceAtLeast(minSeconds + 15)
+    if (maxSeconds < 60) {
+        return "About $minSeconds-$maxSeconds seconds"
+    }
+    val minMinutes = (minSeconds / 60).coerceAtLeast(1)
+    val maxMinutes = ((maxSeconds + 59) / 60).coerceAtLeast(minMinutes)
+    return if (minMinutes == maxMinutes) {
+        "About $minMinutes ${if (minMinutes == 1) "minute" else "minutes"}"
+    } else {
+        "About $minMinutes-$maxMinutes minutes"
+    }
 }
 
 const val MAX_PAGES_PER_SUMMARY_REQUEST = 20

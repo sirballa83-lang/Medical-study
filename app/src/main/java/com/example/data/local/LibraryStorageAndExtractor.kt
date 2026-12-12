@@ -4,16 +4,22 @@ import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.example.data.model.IncompleteLibraryImportCheckpoint
+import com.example.data.model.LARGE_LIBRARY_FILE_THRESHOLD_BYTES
 import com.example.data.model.LibraryDocFormat
 import com.example.data.model.LibrarySearchResult
 import com.example.data.model.MAX_LIBRARY_FILE_BYTES
+import com.example.data.model.PendingLargeLibraryImport
 import com.example.data.model.SCANNED_PDF_WARNING_MESSAGE
 import com.example.data.model.SUBJECT_OTHER_ID
+import com.example.data.model.estimateLibraryImportTimeText
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -24,12 +30,35 @@ import kotlin.coroutines.coroutineContext
 sealed interface LibraryImportOutcome {
     data class Success(val document: DocumentEntity, val message: String) : LibraryImportOutcome
     data class ScannedPdf(val document: DocumentEntity, val message: String) : LibraryImportOutcome
+    data class Incomplete(
+        val checkpoint: IncompleteLibraryImportCheckpoint,
+        val message: String
+    ) : LibraryImportOutcome
     data class Error(val message: String) : LibraryImportOutcome
+}
+
+sealed interface LibraryUriInspection {
+    data class Ready(
+        val fileName: String,
+        val format: LibraryDocFormat,
+        val knownSizeBytes: Long?
+    ) : LibraryUriInspection
+
+    data class RequiresLargeFileConfirmation(
+        val pending: PendingLargeLibraryImport,
+        val format: LibraryDocFormat
+    ) : LibraryUriInspection
+
+    data class Rejected(val message: String) : LibraryUriInspection
 }
 
 object LibraryStorageAndExtractor {
     private const val LIBRARY_DIR_NAME = "library"
+    private const val PDFBOX_TEMP_DIR_NAME = "pdfbox_temp"
     private const val TEXT_PAGE_TARGET_CHARS = 3000
+    private const val COPY_BUFFER_BYTES = 64 * 1024 // 64 KB chunks
+    private const val COPY_PROGRESS_NOTIFY_INTERVAL_BYTES = 256L * 1024L
+    private const val PDFBOX_IN_MEMORY_CACHE_BYTES = 4L * 1024L * 1024L // 4 MB RAM, spill rest to disk
 
     @Volatile
     private var pdfBoxInitialized = false
@@ -74,8 +103,6 @@ object LibraryStorageAndExtractor {
             "txt" -> return LibraryDocFormat.TXT
             "md", "markdown" -> return LibraryDocFormat.MD
             else -> if (ext.isNotEmpty() && ext !in setOf("pdf", "txt", "md", "markdown")) {
-                // Explicit unsupported extension (e.g., .docx, .jpg, .zip) must be rejected
-                // unless MIME clearly overrides, which doesn't happen for binary office docs.
                 return null
             }
         }
@@ -87,12 +114,58 @@ object LibraryStorageAndExtractor {
         }
     }
 
+    suspend fun inspectUriForImport(
+        context: Context,
+        uri: Uri,
+        subjectTrackId: String = SUBJECT_OTHER_ID
+    ): LibraryUriInspection = withContext(Dispatchers.IO) {
+        val resolver = context.contentResolver
+        val meta = queryUriMetadata(resolver, uri)
+        val rawName = meta.displayName?.takeIf { it.isNotBlank() }
+            ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+            ?: "document"
+        val mimeType = resolver.getType(uri)
+
+        val format = detectSupportedFormat(rawName, mimeType)
+            ?: return@withContext LibraryUriInspection.Rejected(
+                "Unsupported file type. Only PDF, TXT, and MD files are supported."
+            )
+
+        val cleanDisplayName = sanitizeFileName(rawName, format.ext)
+        val knownSize = meta.sizeBytes
+        if (knownSize != null && knownSize > MAX_LIBRARY_FILE_BYTES) {
+            return@withContext LibraryUriInspection.Rejected(
+                "File exceeds the 250 MB limit and was not imported."
+            )
+        }
+
+        if (knownSize != null && knownSize > LARGE_LIBRARY_FILE_THRESHOLD_BYTES) {
+            return@withContext LibraryUriInspection.RequiresLargeFileConfirmation(
+                pending = PendingLargeLibraryImport(
+                    uri = uri,
+                    fileName = cleanDisplayName,
+                    fileSizeBytes = knownSize,
+                    estimatedImportTime = estimateLibraryImportTimeText(knownSize),
+                    subjectTrackId = subjectTrackId
+                ),
+                format = format
+            )
+        }
+
+        LibraryUriInspection.Ready(
+            fileName = cleanDisplayName,
+            format = format,
+            knownSizeBytes = knownSize
+        )
+    }
+
     suspend fun importDocumentFromUri(
         context: Context,
         db: MedMasteryDatabase,
         uri: Uri,
         subjectTrackId: String = SUBJECT_OTHER_ID,
         onCopying: (String) -> Unit = {},
+        onCopyProgress: (copiedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
         onExtractingProgress: (currentPage: Int, totalPages: Int) -> Unit = { _, _ -> }
     ): LibraryImportOutcome = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
@@ -111,7 +184,7 @@ object LibraryStorageAndExtractor {
         val knownSize = meta.sizeBytes
         if (knownSize != null && knownSize > MAX_LIBRARY_FILE_BYTES) {
             return@withContext LibraryImportOutcome.Error(
-                "File exceeds the 50 MB limit and was not imported."
+                "File exceeds the 250 MB limit and was not imported."
             )
         }
 
@@ -123,26 +196,21 @@ object LibraryStorageAndExtractor {
 
         onCopying(cleanDisplayName)
 
-        // Stream copy into private storage while enforcing 50 MB cap
-        val copiedBytes: Long
-        try {
-            copiedBytes = copyUriWithLimit(resolver, uri, targetFile, MAX_LIBRARY_FILE_BYTES)
-        } catch (ce: CancellationException) {
-            targetFile.delete()
-            throw ce
-        } catch (tooLarge: FileTooLargeException) {
-            targetFile.delete()
-            return@withContext LibraryImportOutcome.Error(
-                tooLarge.message ?: "File exceeds the 50 MB limit and was not imported."
+        // Stream copy into private storage in chunks while enforcing 250 MB cap
+        val copiedBytes = when (
+            val copyResult = copyUriStreamToLibrary(
+                context = context,
+                uri = uri,
+                targetFile = targetFile,
+                knownSizeBytes = knownSize,
+                onCopyProgress = onCopyProgress
             )
-        } catch (e: Exception) {
-            targetFile.delete()
-            return@withContext LibraryImportOutcome.Error(
-                "Could not copy selected file: ${e.localizedMessage ?: "I/O error"}"
-            )
+        ) {
+            is LibraryCopyResult.Success -> copyResult.copiedBytes
+            is LibraryCopyResult.Error -> return@withContext LibraryImportOutcome.Error(copyResult.message)
         }
 
-        // Extract text & store DocumentEntity + DocumentPageEntity rows
+        // Extract text incrementally & store DocumentEntity + DocumentPageEntity rows
         extractAndPersistStoredFile(
             context = context,
             db = db,
@@ -158,6 +226,77 @@ object LibraryStorageAndExtractor {
         )
     }
 
+    internal sealed interface LibraryCopyResult {
+        data class Success(val copiedBytes: Long) : LibraryCopyResult
+        data class Error(val message: String) : LibraryCopyResult
+    }
+
+    internal suspend fun copyUriStreamToLibrary(
+        context: Context,
+        uri: Uri,
+        targetFile: File,
+        knownSizeBytes: Long? = null,
+        onCopyProgress: (copiedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> }
+    ): LibraryCopyResult = withContext(Dispatchers.IO) {
+        val resolver = context.contentResolver
+        if (knownSizeBytes != null && knownSizeBytes > MAX_LIBRARY_FILE_BYTES) {
+            return@withContext LibraryCopyResult.Error("File exceeds the 250 MB limit and was not imported.")
+        }
+        try {
+            val copied = copyUriWithLimit(
+                resolver = resolver,
+                uri = uri,
+                destFile = targetFile,
+                maxBytes = MAX_LIBRARY_FILE_BYTES,
+                knownTotalBytes = knownSizeBytes ?: 0L,
+                onProgress = onCopyProgress
+            )
+            LibraryCopyResult.Success(copied)
+        } catch (ce: CancellationException) {
+            targetFile.delete()
+            throw ce
+        } catch (tooLarge: FileTooLargeException) {
+            targetFile.delete()
+            LibraryCopyResult.Error(
+                tooLarge.message ?: "File exceeds the 250 MB limit and was not imported."
+            )
+        } catch (e: Exception) {
+            targetFile.delete()
+            LibraryCopyResult.Error(
+                "Could not copy selected file: ${e.localizedMessage ?: "I/O error"}"
+            )
+        }
+    }
+
+    suspend fun resumeIncompletePdfImport(
+        context: Context,
+        db: MedMasteryDatabase,
+        checkpoint: IncompleteLibraryImportCheckpoint,
+        onExtractingProgress: (currentPage: Int, totalPages: Int) -> Unit = { _, _ -> }
+    ): LibraryImportOutcome = withContext(Dispatchers.IO) {
+        val storedFile = resolveStoredFile(context, checkpoint.storedFileName)
+        if (!storedFile.exists() || !storedFile.isFile) {
+            LibraryImportCheckpointPrefs.clear(context)
+            return@withContext LibraryImportOutcome.Error(
+                "The interrupted PDF copy for \"${checkpoint.title}\" is no longer available."
+            )
+        }
+        extractAndPersistStoredFile(
+            context = context,
+            db = db,
+            documentId = checkpoint.documentId,
+            title = checkpoint.title,
+            originalFileName = checkpoint.originalFileName,
+            storedFileName = checkpoint.storedFileName,
+            storedFile = storedFile,
+            format = LibraryDocFormat.PDF,
+            subjectTrackId = checkpoint.subjectTrackId,
+            fileSizeBytes = checkpoint.fileSizeBytes.takeIf { it > 0L } ?: storedFile.length(),
+            startFromPage = (checkpoint.lastSavedPage + 1).coerceAtLeast(1),
+            onExtractingProgress = onExtractingProgress
+        )
+    }
+
     suspend fun extractAndPersistStoredFile(
         context: Context,
         db: MedMasteryDatabase,
@@ -169,70 +308,151 @@ object LibraryStorageAndExtractor {
         format: LibraryDocFormat,
         subjectTrackId: String = SUBJECT_OTHER_ID,
         fileSizeBytes: Long = storedFile.length(),
+        startFromPage: Int = 1,
         onExtractingProgress: (currentPage: Int, totalPages: Int) -> Unit = { _, _ -> }
     ): LibraryImportOutcome = withContext(Dispatchers.IO) {
+        var extractionStarted = false
+        var activeCheckpoint: IncompleteLibraryImportCheckpoint? = null
+        var insertedDocumentCreatedNow = false
+
         try {
             when (format) {
                 LibraryDocFormat.PDF -> {
                     ensurePdfBoxInitialized(context)
                     var pdDocument: PDDocument? = null
-                    val extractedPages = mutableListOf<DocumentPageEntity>()
                     val totalPages: Int
+                    val pdfTempDir = File(context.cacheDir, PDFBOX_TEMP_DIR_NAME).apply {
+                        if (!exists()) mkdirs()
+                    }
                     try {
-                        pdDocument = PDDocument.load(storedFile)
+                        val memoryUsageSetting = MemoryUsageSetting
+                            .setupMixed(PDFBOX_IN_MEMORY_CACHE_BYTES)
+                            .setTempDir(pdfTempDir)
+                        pdDocument = PDDocument.load(storedFile, memoryUsageSetting)
                         totalPages = pdDocument.numberOfPages
                         if (totalPages <= 0) {
                             storedFile.delete()
+                            LibraryImportCheckpointPrefs.clear(context)
                             return@withContext LibraryImportOutcome.Error(
                                 "This PDF has no pages. The copy was removed."
                             )
                         }
-                        val stripper = PDFTextStripper()
-                        for (pageNum in 1..totalPages) {
-                            coroutineContext.ensureActive()
-                            onExtractingProgress(pageNum, totalPages)
-                            stripper.startPage = pageNum
-                            stripper.endPage = pageNum
-                            val rawText = stripper.getText(pdDocument).orEmpty().trim()
-                            extractedPages.add(
-                                DocumentPageEntity(
-                                    documentId = documentId,
-                                    pageNumber = pageNum,
-                                    text = rawText
-                                )
+
+                        val existingDoc = db.documentDao().getDocumentById(documentId)
+                        if (existingDoc == null) {
+                            val initialDoc = DocumentEntity(
+                                id = documentId,
+                                title = title,
+                                originalFileName = originalFileName,
+                                storedFileName = storedFileName,
+                                mimeType = format.canonicalMime,
+                                subjectTrackId = subjectTrackId,
+                                pageCount = totalPages,
+                                characterCount = 0,
+                                fileSizeBytes = fileSizeBytes,
+                                hasExtractableText = false,
+                                importedAt = System.currentTimeMillis()
                             )
+                            db.documentDao().insertDocument(initialDoc)
+                            insertedDocumentCreatedNow = true
+                        }
+
+                        val dbMaxPage = db.documentDao().getMaxPageNumberForDocument(documentId)
+                        val effectiveStartPage = maxOf(startFromPage, dbMaxPage + 1).coerceAtLeast(1)
+
+                        var checkpoint = IncompleteLibraryImportCheckpoint(
+                            documentId = documentId,
+                            title = title,
+                            originalFileName = originalFileName,
+                            storedFileName = storedFileName,
+                            mimeType = format.canonicalMime,
+                            subjectTrackId = subjectTrackId,
+                            fileSizeBytes = fileSizeBytes,
+                            totalPages = totalPages,
+                            lastSavedPage = (effectiveStartPage - 1).coerceIn(0, totalPages)
+                        )
+                        activeCheckpoint = checkpoint
+                        LibraryImportCheckpointPrefs.save(context, checkpoint, synchronous = true)
+                        extractionStarted = true
+
+                        if (effectiveStartPage <= totalPages) {
+                            val stripper = PDFTextStripper()
+                            for (pageNum in effectiveStartPage..totalPages) {
+                                coroutineContext.ensureActive()
+                                onExtractingProgress(pageNum, totalPages)
+                                stripper.startPage = pageNum
+                                stripper.endPage = pageNum
+                                val rawText = stripper.getText(pdDocument).orEmpty().trim()
+                                db.documentDao().saveExtractedPageIncremental(
+                                    DocumentPageEntity(
+                                        documentId = documentId,
+                                        pageNumber = pageNum,
+                                        text = rawText
+                                    )
+                                )
+                                checkpoint = checkpoint.copy(lastSavedPage = pageNum)
+                                activeCheckpoint = checkpoint
+                                LibraryImportCheckpointPrefs.save(context, checkpoint)
+
+                                if (pageNum % 25 == 0) {
+                                    val partialChars = db.documentDao().getTotalCharacterCountForDocument(documentId)
+                                    val partialHasText = db.documentDao().hasExtractableTextForDocument(documentId)
+                                    db.documentDao().updateDocumentExtractionStats(
+                                        id = documentId,
+                                        pageCount = totalPages,
+                                        characterCount = partialChars,
+                                        hasExtractableText = partialHasText
+                                    )
+                                }
+                            }
                         }
                     } finally {
                         runCatching { pdDocument?.close() }
                     }
 
-                    val hasText = extractedPages.any { it.text.isNotBlank() }
-                    val totalChars = extractedPages.sumOf { it.text.length }
-                    val docEntity = DocumentEntity(
-                        id = documentId,
-                        title = title,
-                        originalFileName = originalFileName,
-                        storedFileName = storedFileName,
-                        mimeType = format.canonicalMime,
-                        subjectTrackId = subjectTrackId,
-                        pageCount = totalPages,
-                        characterCount = totalChars,
-                        fileSizeBytes = fileSizeBytes,
-                        hasExtractableText = hasText,
-                        importedAt = System.currentTimeMillis()
-                    )
+                    val totalChars = db.documentDao().getTotalCharacterCountForDocument(documentId)
+                    val hasText = db.documentDao().hasExtractableTextForDocument(documentId)
+                    if (!hasText) {
+                        db.documentDao().deletePagesForDocument(documentId)
+                        db.documentDao().updateDocumentExtractionStats(
+                            id = documentId,
+                            pageCount = totalPages,
+                            characterCount = 0,
+                            hasExtractableText = false
+                        )
+                    } else {
+                        db.documentDao().updateDocumentExtractionStats(
+                            id = documentId,
+                            pageCount = totalPages,
+                            characterCount = totalChars,
+                            hasExtractableText = true
+                        )
+                    }
+
+                    LibraryImportCheckpointPrefs.clear(context)
+                    val finalDoc = db.documentDao().getDocumentById(documentId)
+                        ?: DocumentEntity(
+                            id = documentId,
+                            title = title,
+                            originalFileName = originalFileName,
+                            storedFileName = storedFileName,
+                            mimeType = format.canonicalMime,
+                            subjectTrackId = subjectTrackId,
+                            pageCount = totalPages,
+                            characterCount = if (hasText) totalChars else 0,
+                            fileSizeBytes = fileSizeBytes,
+                            hasExtractableText = hasText,
+                            importedAt = System.currentTimeMillis()
+                        )
 
                     if (!hasText) {
-                        // Scanned PDF: save the document record without text pages & notify user
-                        db.documentDao().insertDocumentWithPages(docEntity, emptyList())
                         LibraryImportOutcome.ScannedPdf(
-                            document = docEntity,
+                            document = finalDoc,
                             message = SCANNED_PDF_WARNING_MESSAGE
                         )
                     } else {
-                        db.documentDao().insertDocumentWithPages(docEntity, extractedPages)
                         LibraryImportOutcome.Success(
-                            document = docEntity,
+                            document = finalDoc,
                             message = "Imported \"$title\" ($totalPages pages)."
                         )
                     }
@@ -279,13 +499,34 @@ object LibraryStorageAndExtractor {
                 }
             }
         } catch (ce: CancellationException) {
-            storedFile.delete()
+            if (!extractionStarted) {
+                storedFile.delete()
+                if (insertedDocumentCreatedNow) {
+                    runCatching { db.documentDao().deleteDocumentById(documentId) }
+                }
+            } else {
+                activeCheckpoint?.let { LibraryImportCheckpointPrefs.save(context, it, synchronous = true) }
+            }
             throw ce
         } catch (e: Throwable) {
-            storedFile.delete()
-            LibraryImportOutcome.Error(
-                "Text extraction failed (${e.localizedMessage ?: "unreadable or protected file"}). Partial copy removed."
-            )
+            val savedCheckpoint = activeCheckpoint
+            if (extractionStarted && savedCheckpoint != null && savedCheckpoint.lastSavedPage > 0) {
+                LibraryImportCheckpointPrefs.save(context, savedCheckpoint, synchronous = true)
+                LibraryImportOutcome.Incomplete(
+                    checkpoint = savedCheckpoint,
+                    message = "Import paused at page ${savedCheckpoint.lastSavedPage} of ${savedCheckpoint.totalPages}: ${e.localizedMessage ?: "interrupted"}"
+                )
+            } else {
+                LibraryImportCheckpointPrefs.clear(context)
+                if (insertedDocumentCreatedNow) {
+                    runCatching { db.documentDao().deletePagesForDocument(documentId) }
+                    runCatching { db.documentDao().deleteDocumentById(documentId) }
+                }
+                storedFile.delete()
+                LibraryImportOutcome.Error(
+                    "Text extraction failed (${e.localizedMessage ?: "unreadable or protected file"}). Partial copy removed."
+                )
+            }
         }
     }
 
@@ -400,29 +641,40 @@ object LibraryStorageAndExtractor {
         return UriMetadata(displayName = name, sizeBytes = size)
     }
 
-    private fun copyUriWithLimit(
+    private suspend fun copyUriWithLimit(
         resolver: ContentResolver,
         uri: Uri,
         destFile: File,
-        maxBytes: Long
+        maxBytes: Long,
+        knownTotalBytes: Long,
+        onProgress: (copiedBytes: Long, totalBytes: Long) -> Unit
     ): Long {
         val input = resolver.openInputStream(uri)
             ?: throw IllegalStateException("Cannot open selected file stream.")
         var total = 0L
+        var lastNotifiedAt = -1L
         input.use { inStream ->
             FileOutputStream(destFile).use { outStream ->
-                val buffer = ByteArray(16 * 1024)
+                val buffer = ByteArray(COPY_BUFFER_BYTES)
                 while (true) {
+                    currentCoroutineContext().ensureActive()
                     val read = inStream.read(buffer)
                     if (read <= 0) break
                     total += read
                     if (total > maxBytes) {
-                        throw FileTooLargeException("File exceeds the 50 MB limit and was not imported.")
+                        throw FileTooLargeException("File exceeds the 250 MB limit and was not imported.")
                     }
                     outStream.write(buffer, 0, read)
+                    if (lastNotifiedAt < 0L || total - lastNotifiedAt >= COPY_PROGRESS_NOTIFY_INTERVAL_BYTES) {
+                        onProgress(total, knownTotalBytes)
+                        lastNotifiedAt = total
+                    }
                 }
                 outStream.flush()
             }
+        }
+        if (total != lastNotifiedAt) {
+            onProgress(total, if (knownTotalBytes > 0L) knownTotalBytes else total)
         }
         return total
     }

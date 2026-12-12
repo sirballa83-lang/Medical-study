@@ -31,6 +31,7 @@ import com.example.data.local.LibraryAskUiState
 import com.example.data.local.LibraryImportOutcome
 import com.example.data.local.LibrarySummaryCoordinator
 import com.example.data.local.LibrarySummaryUiState
+import com.example.data.local.LibraryUriInspection
 import com.example.data.local.MedRepository
 import com.example.data.local.NotebookNoteEntity
 import com.example.data.local.RemoveImportedKnowledgeCoordinator
@@ -53,8 +54,10 @@ import com.example.data.model.AppSearchTarget
 import com.example.data.model.AppSearchUiState
 import com.example.data.model.BlockMode
 import com.example.data.model.ExamTrack
+import com.example.data.model.IncompleteLibraryImportCheckpoint
 import com.example.data.model.LibraryImportState
 import com.example.data.model.LibrarySearchResult
+import com.example.data.model.PendingLargeLibraryImport
 import com.example.data.model.PlannerExamTarget
 import com.example.data.model.QBankSourceFilter
 import com.example.data.model.SUBJECT_OTHER_ID
@@ -121,7 +124,8 @@ class MedMasteryViewModel(
     private val currentUserId: String?,
     private val currentUserDisplayName: String,
     private val currentUserEmail: String,
-    private val importedKnowledgeCloudCleaner: ImportedKnowledgeCloudCleaner? = firestoreRepository
+    private val importedKnowledgeCloudCleaner: ImportedKnowledgeCloudCleaner? = firestoreRepository,
+    private val autoResumeIncompleteImportOnLaunch: Boolean = true
 ) : ViewModel() {
 
     private val isGuestMode: Boolean
@@ -213,6 +217,12 @@ class MedMasteryViewModel(
 
     private val _libraryImportState = MutableStateFlow<LibraryImportState>(LibraryImportState.Idle)
     val libraryImportState: StateFlow<LibraryImportState> = _libraryImportState.asStateFlow()
+
+    private val _pendingLargeLibraryImport = MutableStateFlow<PendingLargeLibraryImport?>(null)
+    val pendingLargeLibraryImport: StateFlow<PendingLargeLibraryImport?> =
+        _pendingLargeLibraryImport.asStateFlow()
+
+    private var libraryImportJob: Job? = null
 
     private val _knowledgeImportState = MutableStateFlow<KnowledgeImportUiState>(KnowledgeImportUiState.Idle)
     val knowledgeImportState: StateFlow<KnowledgeImportUiState> = _knowledgeImportState.asStateFlow()
@@ -337,6 +347,14 @@ class MedMasteryViewModel(
                 uid = currentUserId!!,
                 cloudRepo = firestoreRepository!!
             )
+        }
+        if (!autoResumeIncompleteImportOnLaunch) {
+            checkIncompleteLibraryImportOnLaunch()
+        } else {
+            viewModelScope.launch {
+                sessionPrepared.await()
+                checkIncompleteLibraryImportOnLaunch()
+            }
         }
     }
 
@@ -1149,33 +1167,182 @@ class MedMasteryViewModel(
     }
 
     fun dismissLibraryImportStatus() {
+        val current = _libraryImportState.value
+        if (current is LibraryImportState.Incomplete) return
         _libraryImportState.value = LibraryImportState.Idle
     }
 
+    private fun checkIncompleteLibraryImportOnLaunch() {
+        val checkpoint = studyPrefsStore.getIncompleteLibraryImport() ?: return
+        val storedFile = com.example.data.local.LibraryStorageAndExtractor
+            .resolveStoredFile(appContext, checkpoint.storedFileName)
+        if (!storedFile.exists() || !storedFile.isFile) {
+            studyPrefsStore.clearIncompleteLibraryImport()
+            return
+        }
+        if (autoResumeIncompleteImportOnLaunch) {
+            resumeIncompleteLibraryImportInternal(checkpoint)
+        } else {
+            _libraryImportState.value = LibraryImportState.Incomplete(checkpoint)
+        }
+    }
+
     fun importLibraryUri(uri: Uri, subjectTrackId: String = SUBJECT_OTHER_ID) {
+        if (libraryImportJob?.isActive == true) return
         viewModelScope.launch {
-            var activeFileName = "document"
-            _libraryImportState.value = LibraryImportState.Copying(activeFileName)
-            val outcome = repository.importLibraryDocument(
-                uri = uri,
-                subjectTrackId = subjectTrackId,
-                onCopying = { resolvedName ->
-                    activeFileName = resolvedName
-                    _libraryImportState.value = LibraryImportState.Copying(resolvedName)
-                },
-                onExtractingProgress = { currentPage, totalPages ->
-                    _libraryImportState.value = LibraryImportState.Extracting(
-                        fileName = activeFileName,
-                        currentPage = currentPage,
-                        totalPages = totalPages
+            when (val inspection = repository.inspectLibraryUri(uri, subjectTrackId)) {
+                is LibraryUriInspection.Rejected -> {
+                    _libraryImportState.value = LibraryImportState.Error(inspection.message)
+                }
+                is LibraryUriInspection.RequiresLargeFileConfirmation -> {
+                    _pendingLargeLibraryImport.value = inspection.pending
+                }
+                is LibraryUriInspection.Ready -> {
+                    startLibraryImportJob(
+                        uri = uri,
+                        subjectTrackId = subjectTrackId,
+                        initialFileName = inspection.fileName,
+                        knownTotalBytes = inspection.knownSizeBytes ?: 0L
                     )
                 }
-            )
-            _libraryImportState.value = when (outcome) {
-                is LibraryImportOutcome.Success -> LibraryImportState.Success(outcome.message)
-                is LibraryImportOutcome.ScannedPdf -> LibraryImportState.Warning(outcome.message)
-                is LibraryImportOutcome.Error -> LibraryImportState.Error(outcome.message)
             }
+        }
+    }
+
+    fun confirmLargeLibraryImport() {
+        val pending = _pendingLargeLibraryImport.value ?: return
+        _pendingLargeLibraryImport.value = null
+        if (libraryImportJob?.isActive == true) return
+        startLibraryImportJob(
+            uri = pending.uri,
+            subjectTrackId = pending.subjectTrackId,
+            initialFileName = pending.fileName,
+            knownTotalBytes = pending.fileSizeBytes
+        )
+    }
+
+    fun cancelLargeLibraryImport() {
+        _pendingLargeLibraryImport.value = null
+    }
+
+    fun resumeIncompleteLibraryImport() {
+        if (libraryImportJob?.isActive == true) return
+        val checkpoint = (_libraryImportState.value as? LibraryImportState.Incomplete)?.checkpoint
+            ?: studyPrefsStore.getIncompleteLibraryImport()
+            ?: return
+        resumeIncompleteLibraryImportInternal(checkpoint)
+    }
+
+    fun discardIncompleteLibraryImport() {
+        val checkpoint = (_libraryImportState.value as? LibraryImportState.Incomplete)?.checkpoint
+            ?: studyPrefsStore.getIncompleteLibraryImport()
+        libraryImportJob?.cancel()
+        libraryImportJob = null
+        _libraryImportState.value = LibraryImportState.Idle
+        if (checkpoint != null) {
+            viewModelScope.launch {
+                repository.discardIncompleteLibraryImport(checkpoint)
+            }
+        } else {
+            studyPrefsStore.clearIncompleteLibraryImport()
+        }
+    }
+
+    private fun startLibraryImportJob(
+        uri: Uri,
+        subjectTrackId: String,
+        initialFileName: String,
+        knownTotalBytes: Long
+    ) {
+        libraryImportJob?.cancel()
+        libraryImportJob = viewModelScope.launch {
+            var activeFileName = initialFileName.ifBlank { "document" }
+            _libraryImportState.value = LibraryImportState.Copying(
+                fileName = activeFileName,
+                copiedBytes = 0L,
+                totalBytes = knownTotalBytes
+            )
+            try {
+                val outcome = repository.importLibraryDocument(
+                    uri = uri,
+                    subjectTrackId = subjectTrackId,
+                    onCopying = { resolvedName ->
+                        activeFileName = resolvedName
+                        _libraryImportState.value = LibraryImportState.Copying(
+                            fileName = resolvedName,
+                            copiedBytes = 0L,
+                            totalBytes = knownTotalBytes
+                        )
+                    },
+                    onCopyProgress = { copiedBytes, totalBytes ->
+                        val resolvedTotal = if (totalBytes > 0L) totalBytes else knownTotalBytes
+                        _libraryImportState.value = LibraryImportState.Copying(
+                            fileName = activeFileName,
+                            copiedBytes = copiedBytes,
+                            totalBytes = resolvedTotal
+                        )
+                    },
+                    onExtractingProgress = { currentPage, totalPages ->
+                        _libraryImportState.value = LibraryImportState.Extracting(
+                            fileName = activeFileName,
+                            currentPage = currentPage,
+                            totalPages = totalPages
+                        )
+                    }
+                )
+                applyLibraryImportOutcome(outcome)
+            } catch (ce: CancellationException) {
+                val checkpoint = studyPrefsStore.getIncompleteLibraryImport()
+                _libraryImportState.value = if (checkpoint != null) {
+                    LibraryImportState.Incomplete(checkpoint)
+                } else {
+                    LibraryImportState.Idle
+                }
+                throw ce
+            }
+        }
+    }
+
+    private fun resumeIncompleteLibraryImportInternal(checkpoint: IncompleteLibraryImportCheckpoint) {
+        libraryImportJob?.cancel()
+        libraryImportJob = viewModelScope.launch {
+            val activeFileName = checkpoint.originalFileName.ifBlank { checkpoint.title }
+            val nextPage = (checkpoint.lastSavedPage + 1).coerceIn(1, checkpoint.totalPages.coerceAtLeast(1))
+            _libraryImportState.value = LibraryImportState.Extracting(
+                fileName = activeFileName,
+                currentPage = nextPage,
+                totalPages = checkpoint.totalPages.coerceAtLeast(1)
+            )
+            try {
+                val outcome = repository.resumeIncompleteLibraryImport(
+                    checkpoint = checkpoint,
+                    onExtractingProgress = { currentPage, totalPages ->
+                        _libraryImportState.value = LibraryImportState.Extracting(
+                            fileName = activeFileName,
+                            currentPage = currentPage,
+                            totalPages = totalPages
+                        )
+                    }
+                )
+                applyLibraryImportOutcome(outcome)
+            } catch (ce: CancellationException) {
+                val latest = studyPrefsStore.getIncompleteLibraryImport()
+                _libraryImportState.value = if (latest != null) {
+                    LibraryImportState.Incomplete(latest)
+                } else {
+                    LibraryImportState.Idle
+                }
+                throw ce
+            }
+        }
+    }
+
+    private fun applyLibraryImportOutcome(outcome: LibraryImportOutcome) {
+        _libraryImportState.value = when (outcome) {
+            is LibraryImportOutcome.Success -> LibraryImportState.Success(outcome.message)
+            is LibraryImportOutcome.ScannedPdf -> LibraryImportState.Warning(outcome.message)
+            is LibraryImportOutcome.Incomplete -> LibraryImportState.Incomplete(outcome.checkpoint)
+            is LibraryImportOutcome.Error -> LibraryImportState.Error(outcome.message)
         }
     }
 
@@ -1193,6 +1360,12 @@ class MedMasteryViewModel(
 
     fun deleteLibraryDocument(document: DocumentEntity, deleteNotesAndCards: Boolean = false) {
         viewModelScope.launch {
+            val activeCheckpoint = studyPrefsStore.getIncompleteLibraryImport()
+            if (activeCheckpoint?.documentId == document.id) {
+                libraryImportJob?.cancel()
+                libraryImportJob = null
+                _libraryImportState.value = LibraryImportState.Idle
+            }
             repository.deleteLibraryDocument(document, deleteNotesAndCards)
         }
     }
