@@ -10,6 +10,7 @@ import com.example.data.model.AnkiCardTrack
 import com.example.data.model.AppSearchGroup
 import com.example.data.model.AppSearchGroupState
 import com.example.data.model.ExamTrack
+import com.example.data.model.IncompleteLibraryImportCheckpoint
 import com.example.data.model.LIBRARY_NOTES_NOTEBOOK_ID
 import com.example.data.model.LibrarySearchResult
 import com.example.data.model.MAX_LIBRARY_NOTE_CHARS
@@ -735,10 +736,22 @@ class MedRepository(
 
     // --- Phase 3A: My Library (strictly device-local, never uploaded to Firestore) ---
 
+    suspend fun inspectLibraryUri(
+        uri: Uri,
+        subjectTrackId: String = SUBJECT_OTHER_ID
+    ): LibraryUriInspection = withContext(Dispatchers.IO) {
+        LibraryStorageAndExtractor.inspectUriForImport(
+            context = context,
+            uri = uri,
+            subjectTrackId = subjectTrackId
+        )
+    }
+
     suspend fun importLibraryDocument(
         uri: Uri,
         subjectTrackId: String = SUBJECT_OTHER_ID,
         onCopying: (String) -> Unit = {},
+        onCopyProgress: (copiedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
         onExtractingProgress: (currentPage: Int, totalPages: Int) -> Unit = { _, _ -> }
     ): LibraryImportOutcome = withContext(Dispatchers.IO) {
         LibraryStorageAndExtractor.importDocumentFromUri(
@@ -747,9 +760,38 @@ class MedRepository(
             uri = uri,
             subjectTrackId = subjectTrackId,
             onCopying = onCopying,
+            onCopyProgress = onCopyProgress,
             onExtractingProgress = onExtractingProgress
         )
     }
+
+    suspend fun resumeIncompleteLibraryImport(
+        checkpoint: IncompleteLibraryImportCheckpoint,
+        onExtractingProgress: (currentPage: Int, totalPages: Int) -> Unit = { _, _ -> }
+    ): LibraryImportOutcome = withContext(Dispatchers.IO) {
+        LibraryStorageAndExtractor.resumeIncompletePdfImport(
+            context = context,
+            db = db,
+            checkpoint = checkpoint,
+            onExtractingProgress = onExtractingProgress
+        )
+    }
+
+    suspend fun discardIncompleteLibraryImport(checkpoint: IncompleteLibraryImportCheckpoint) =
+        withContext(Dispatchers.IO) {
+            try {
+                db.withTransaction {
+                    db.searchIndexDao().deleteLibraryPagesForDocument(checkpoint.documentId)
+                    db.documentDao().deletePagesForDocument(checkpoint.documentId)
+                    db.documentDao().deleteDocumentById(checkpoint.documentId)
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to remove incomplete library import DB rows", e)
+            } finally {
+                LibraryStorageAndExtractor.deleteStoredFile(context, checkpoint.storedFileName)
+                LibraryImportCheckpointPrefs.clear(context)
+            }
+        }
 
     suspend fun renameLibraryDocument(documentId: String, newTitle: String) = withContext(Dispatchers.IO) {
         val clean = newTitle.trim()
@@ -940,6 +982,9 @@ class MedRepository(
                 db.documentDao().deleteDocumentById(document.id)
             }
             LibraryStorageAndExtractor.deleteStoredFile(context, document.storedFileName)
+            if (LibraryImportCheckpointPrefs.load(context)?.documentId == document.id) {
+                LibraryImportCheckpointPrefs.clear(context)
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to delete library document", e)
         }

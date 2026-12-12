@@ -81,6 +81,7 @@ import com.example.data.local.NotebookNoteEntity
 import com.example.data.model.LibraryImportState
 import com.example.data.model.LibrarySearchResult
 import com.example.data.model.LibrarySubjects
+import com.example.data.model.PendingLargeLibraryImport
 import com.example.data.model.SUBJECT_OTHER_ID
 import com.example.data.model.SummaryLength
 import com.example.data.model.formatLibrarySize
@@ -126,6 +127,11 @@ fun LibraryScreen(
     onSearchQueryChange: (String) -> Unit,
     onDismissImportStatus: () -> Unit,
     onNavigateSearch: () -> Unit = {},
+    pendingLargeImport: PendingLargeLibraryImport? = null,
+    onConfirmLargeImport: () -> Unit = {},
+    onCancelLargeImport: () -> Unit = {},
+    onResumeIncompleteImport: () -> Unit = {},
+    onDiscardIncompleteImport: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val openDocumentLauncher = rememberLauncherForActivityResult(
@@ -262,7 +268,9 @@ fun LibraryScreen(
                 item {
                     LibraryImportBanner(
                         state = importState,
-                        onDismiss = onDismissImportStatus
+                        onDismiss = onDismissImportStatus,
+                        onResumeIncomplete = onResumeIncompleteImport,
+                        onDiscardIncomplete = onDiscardIncompleteImport
                     )
                 }
             }
@@ -573,16 +581,74 @@ fun LibraryScreen(
             onDismiss = { docForSummaries = null }
         )
     }
+
+    // Large File (> 50 MB) Confirmation Dialog
+    pendingLargeImport?.let { pending ->
+        AlertDialog(
+            onDismissRequest = onCancelLargeImport,
+            title = { Text("Import large PDF?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = pending.fileName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Size: ${formatLibrarySize(pending.fileSizeBytes)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.testTag("library_large_import_size")
+                    )
+                    Text(
+                        text = "Estimated import time: ${pending.estimatedImportTime}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.testTag("library_large_import_eta")
+                    )
+                    Text(
+                        text = "The file will be copied and indexed in the background so you can keep using the app.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = onConfirmLargeImport,
+                    modifier = Modifier.testTag("library_large_import_confirm")
+                ) {
+                    Text("Continue")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = onCancelLargeImport,
+                    modifier = Modifier.testTag("library_large_import_cancel")
+                ) {
+                    Text("Cancel")
+                }
+            },
+            modifier = Modifier.testTag("library_large_import_dialog")
+        )
+    }
 }
 
 @Composable
 private fun LibraryImportBanner(
     state: LibraryImportState,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onResumeIncomplete: () -> Unit = {},
+    onDiscardIncomplete: () -> Unit = {}
 ) {
     when (state) {
         is LibraryImportState.Idle -> Unit
         is LibraryImportState.Copying -> {
+            val copyLabel = if (state.totalBytes > 0L) {
+                "Copying \"${state.fileName}\" (${formatLibrarySize(state.copiedBytes)} / ${formatLibrarySize(state.totalBytes)})..."
+            } else if (state.copiedBytes > 0L) {
+                "Copying \"${state.fileName}\" (${formatLibrarySize(state.copiedBytes)})..."
+            } else {
+                "Copying \"${state.fileName}\" to private storage..."
+            }
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
                 modifier = Modifier
@@ -594,11 +660,20 @@ private fun LibraryImportBanner(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Copying \"${state.fileName}\" to private storage...",
+                        text = copyLabel,
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    if (state.totalBytes > 0L) {
+                        val copyFraction = (state.copiedBytes.toFloat() / state.totalBytes.toFloat())
+                            .coerceIn(0f, 1f)
+                        LinearProgressIndicator(
+                            progress = { copyFraction },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
                 }
             }
         }
@@ -614,17 +689,88 @@ private fun LibraryImportBanner(
             ) {
                 Column(
                     modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "Extracting page ${state.currentPage} of ${state.totalPages} — ${state.fileName}",
+                        text = "Indexing page ${state.currentPage} of ${state.totalPages} — ${state.fileName}",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text(
+                        text = "You can keep using the app while indexing finishes.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                     )
                     LinearProgressIndicator(
                         progress = { fraction },
                         modifier = Modifier.fillMaxWidth()
                     )
+                }
+            }
+        }
+        is LibraryImportState.Incomplete -> {
+            val checkpoint = state.checkpoint
+            val fraction = if (checkpoint.totalPages > 0) {
+                (checkpoint.lastSavedPage.toFloat() / checkpoint.totalPages.toFloat()).coerceIn(0f, 1f)
+            } else 0f
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("library_incomplete_import_banner")
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.WarningAmber,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Import incomplete. Resume?",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Text(
+                                text = "${checkpoint.title} · Saved page ${checkpoint.lastSavedPage} of ${checkpoint.totalPages}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+                    LinearProgressIndicator(
+                        progress = { fraction },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                    ) {
+                        OutlinedButton(
+                            onClick = onDiscardIncomplete,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("library_discard_import_button")
+                        ) {
+                            Text("Discard")
+                        }
+                        Button(
+                            onClick = onResumeIncomplete,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("library_resume_import_button")
+                        ) {
+                            Text("Resume")
+                        }
+                    }
                 }
             }
         }

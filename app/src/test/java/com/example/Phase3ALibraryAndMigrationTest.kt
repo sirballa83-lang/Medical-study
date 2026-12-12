@@ -243,7 +243,7 @@ class Phase3ALibraryAndMigrationTest {
         assertEquals(LibraryDocFormat.MD, LibraryStorageAndExtractor.detectSupportedFormat("readme.md", "application/octet-stream"))
         assertEquals(null, LibraryStorageAndExtractor.detectSupportedFormat("slides.pptx", "application/octet-stream"))
 
-        // Reject > 50 MB before copying into filesDir/library/
+        // Reject > 250 MB before copying into filesDir/library/
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = createInMemoryV3Db(context)
         val libraryDir = LibraryStorageAndExtractor.getLibraryDir(context)
@@ -276,9 +276,9 @@ class Phase3ALibraryAndMigrationTest {
                 uri = oversizedUri
             )
             assertTrue(outcome is LibraryImportOutcome.Error)
-            assertTrue((outcome as LibraryImportOutcome.Error).message.contains("50 MB"))
+            assertTrue((outcome as LibraryImportOutcome.Error).message.contains("250 MB"))
             val afterFiles = libraryDir.listFiles()?.toSet().orEmpty()
-            assertEquals("No file should be copied for > 50 MB input", beforeFiles, afterFiles)
+            assertEquals("No file should be copied for > 250 MB input", beforeFiles, afterFiles)
         } finally {
             db.close()
         }

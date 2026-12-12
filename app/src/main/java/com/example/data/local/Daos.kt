@@ -443,8 +443,14 @@ interface DocumentDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPages(pages: List<DocumentPageEntity>): List<Long>
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSinglePage(page: DocumentPageEntity): Long
+
     @Insert
     suspend fun insertPageSearchIndexEntries(entries: List<SearchIndexEntity>)
+
+    @Insert
+    suspend fun insertSinglePageSearchIndexEntry(entry: SearchIndexEntity)
 
     @Query(
         """
@@ -454,6 +460,47 @@ interface DocumentDao {
         """
     )
     suspend fun deletePageSearchIndexEntriesForDocument(documentId: String)
+
+    @Query(
+        """
+        DELETE FROM search_index
+        WHERE sourceGroup = 'LIBRARY_PAGES'
+          AND CAST(itemId AS INTEGER) IN (
+              SELECT id FROM document_pages WHERE documentId = :documentId AND pageNumber = :pageNumber
+          )
+        """
+    )
+    suspend fun deletePageSearchIndexEntriesForPage(documentId: String, pageNumber: Int)
+
+    @Query("DELETE FROM document_pages WHERE documentId = :documentId AND pageNumber = :pageNumber")
+    suspend fun deletePageForDocument(documentId: String, pageNumber: Int)
+
+    @Query("SELECT COALESCE(MAX(pageNumber), 0) FROM document_pages WHERE documentId = :documentId")
+    suspend fun getMaxPageNumberForDocument(documentId: String): Int
+
+    @Query("SELECT COALESCE(SUM(LENGTH(text)), 0) FROM document_pages WHERE documentId = :documentId")
+    suspend fun getTotalCharacterCountForDocument(documentId: String): Int
+
+    @Query("SELECT EXISTS(SELECT 1 FROM document_pages WHERE documentId = :documentId AND TRIM(text) != '')")
+    suspend fun hasExtractableTextForDocument(documentId: String): Boolean
+
+    @Query("UPDATE documents SET pageCount = :pageCount, characterCount = :characterCount, hasExtractableText = :hasExtractableText WHERE id = :id")
+    suspend fun updateDocumentExtractionStats(
+        id: String,
+        pageCount: Int,
+        characterCount: Int,
+        hasExtractableText: Boolean
+    )
+
+    @Transaction
+    suspend fun saveExtractedPageIncremental(page: DocumentPageEntity) {
+        deletePageSearchIndexEntriesForPage(page.documentId, page.pageNumber)
+        deletePageForDocument(page.documentId, page.pageNumber)
+        val insertedId = insertSinglePage(page)
+        if (page.text.isNotBlank()) {
+            insertSinglePageSearchIndexEntry(AppSearchEngine.toSearchIndexEntity(page, insertedId))
+        }
+    }
 
     @Transaction
     suspend fun insertDocumentWithPages(document: DocumentEntity, pages: List<DocumentPageEntity>) {

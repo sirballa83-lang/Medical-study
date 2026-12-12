@@ -564,6 +564,7 @@ private fun MedMasteryAppShell(
                         )
                     }
                     composable(AppDestination.Library.route) {
+                        val pendingLargeLibraryImport by viewModel.pendingLargeLibraryImport.collectAsStateWithLifecycle()
                         LibraryScreen(
                             documents = libraryDocuments,
                             notes = notes,
@@ -589,7 +590,12 @@ private fun MedMasteryAppShell(
                             onDeleteSummary = viewModel::deleteDocumentSummary,
                             onSearchQueryChange = viewModel::updateLibrarySearchQuery,
                             onDismissImportStatus = viewModel::dismissLibraryImportStatus,
-                            onNavigateSearch = { navigateTo(AppDestination.Search.route) }
+                            onNavigateSearch = { navigateTo(AppDestination.Search.route) },
+                            pendingLargeImport = pendingLargeLibraryImport,
+                            onConfirmLargeImport = viewModel::confirmLargeLibraryImport,
+                            onCancelLargeImport = viewModel::cancelLargeLibraryImport,
+                            onResumeIncompleteImport = viewModel::resumeIncompleteLibraryImport,
+                            onDiscardIncompleteImport = viewModel::discardIncompleteLibraryImport
                         )
                     }
                     composable("library_notes") {

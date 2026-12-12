@@ -1,6 +1,7 @@
 package com.example.data.local
 
 import android.content.Context
+import com.example.data.model.IncompleteLibraryImportCheckpoint
 import com.example.data.model.PlannerExamTarget
 import com.example.data.model.ResourceHubCatalog
 import com.example.data.model.StudyPlannerState
@@ -28,6 +29,7 @@ private const val KEY_LAST_IMPORT_REMOVAL_CARDS = "last_imported_removal_cards"
 private const val KEY_LAST_IMPORT_REMOVAL_AT = "last_imported_removal_at"
 private const val KEY_LAST_IMPORT_REMOVAL_CLOUD = "last_imported_removal_cloud"
 private const val KEY_LAST_IMPORT_REMOVAL_ERROR = "last_imported_removal_error"
+private const val KEY_INCOMPLETE_LIBRARY_IMPORT_JSON = "incomplete_library_import_json"
 
 data class ImportedKnowledgeRemovalRecord(
     val totalRemoved: Int,
@@ -148,6 +150,17 @@ class StudyPreferencesStore(context: Context) {
         _lastImportedRemoval.value = record
     }
 
+    fun getIncompleteLibraryImport(): IncompleteLibraryImportCheckpoint? =
+        LibraryImportCheckpointPrefs.load(prefs)
+
+    fun saveIncompleteLibraryImport(checkpoint: IncompleteLibraryImportCheckpoint) {
+        LibraryImportCheckpointPrefs.save(prefs, checkpoint)
+    }
+
+    fun clearIncompleteLibraryImport() {
+        LibraryImportCheckpointPrefs.clear(prefs)
+    }
+
     private fun loadPlannerState(): StudyPlannerState {
         val targetName = prefs.getString(KEY_PLANNER_TARGET, null)
         val target = PlannerExamTarget.entries.firstOrNull { it.name == targetName }
@@ -247,5 +260,84 @@ class StudyPreferencesStore(context: Context) {
             cloudDeleted = prefs.getBoolean(KEY_LAST_IMPORT_REMOVAL_CLOUD, false),
             cloudErrorMessage = prefs.getString(KEY_LAST_IMPORT_REMOVAL_ERROR, null)
         )
+    }
+}
+
+object LibraryImportCheckpointPrefs {
+    fun load(context: Context): IncompleteLibraryImportCheckpoint? {
+        val prefs = context.applicationContext.getSharedPreferences(
+            PREFS_STUDY_FEATURES,
+            Context.MODE_PRIVATE
+        )
+        return load(prefs)
+    }
+
+    fun save(context: Context, checkpoint: IncompleteLibraryImportCheckpoint, synchronous: Boolean = false) {
+        val prefs = context.applicationContext.getSharedPreferences(
+            PREFS_STUDY_FEATURES,
+            Context.MODE_PRIVATE
+        )
+        save(prefs, checkpoint, synchronous)
+    }
+
+    fun clear(context: Context) {
+        val prefs = context.applicationContext.getSharedPreferences(
+            PREFS_STUDY_FEATURES,
+            Context.MODE_PRIVATE
+        )
+        clear(prefs)
+    }
+
+    internal fun load(prefs: android.content.SharedPreferences): IncompleteLibraryImportCheckpoint? {
+        val raw = prefs.getString(KEY_INCOMPLETE_LIBRARY_IMPORT_JSON, null) ?: return null
+        if (raw.isBlank()) return null
+        return try {
+            val json = JSONObject(raw)
+            val documentId = json.optString("documentId", "").trim()
+            val storedFileName = json.optString("storedFileName", "").trim()
+            if (documentId.isEmpty() || storedFileName.isEmpty()) return null
+            IncompleteLibraryImportCheckpoint(
+                documentId = documentId,
+                title = json.optString("title", "Untitled Document"),
+                originalFileName = json.optString("originalFileName", storedFileName),
+                storedFileName = storedFileName,
+                mimeType = json.optString("mimeType", "application/pdf"),
+                subjectTrackId = json.optString("subjectTrackId", "other"),
+                fileSizeBytes = json.optLong("fileSizeBytes", 0L).coerceAtLeast(0L),
+                totalPages = json.optInt("totalPages", 0).coerceAtLeast(0),
+                lastSavedPage = json.optInt("lastSavedPage", 0).coerceAtLeast(0),
+                startedAtMillis = json.optLong("startedAtMillis", System.currentTimeMillis())
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    internal fun save(
+        prefs: android.content.SharedPreferences,
+        checkpoint: IncompleteLibraryImportCheckpoint,
+        synchronous: Boolean = false
+    ) {
+        val json = JSONObject()
+            .put("documentId", checkpoint.documentId)
+            .put("title", checkpoint.title)
+            .put("originalFileName", checkpoint.originalFileName)
+            .put("storedFileName", checkpoint.storedFileName)
+            .put("mimeType", checkpoint.mimeType)
+            .put("subjectTrackId", checkpoint.subjectTrackId)
+            .put("fileSizeBytes", checkpoint.fileSizeBytes)
+            .put("totalPages", checkpoint.totalPages)
+            .put("lastSavedPage", checkpoint.lastSavedPage)
+            .put("startedAtMillis", checkpoint.startedAtMillis)
+        val editor = prefs.edit().putString(KEY_INCOMPLETE_LIBRARY_IMPORT_JSON, json.toString())
+        if (synchronous) {
+            editor.commit()
+        } else {
+            editor.apply()
+        }
+    }
+
+    internal fun clear(prefs: android.content.SharedPreferences) {
+        prefs.edit().remove(KEY_INCOMPLETE_LIBRARY_IMPORT_JSON).apply()
     }
 }
