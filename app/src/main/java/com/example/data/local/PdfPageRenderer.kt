@@ -74,7 +74,7 @@ class AndroidPdfDocumentSession private constructor(
                 try {
                     val srcWidth = page.width.coerceAtLeast(1)
                     val srcHeight = page.height.coerceAtLeast(1)
-                    val clampedWidth = targetWidthPx.coerceIn(320, 1600)
+                    val clampedWidth = targetWidthPx.coerceIn(320, 2000)
                     val aspectRatio = srcHeight.toFloat() / srcWidth.toFloat()
                     var outWidth = clampedWidth
                     var outHeight = (outWidth * aspectRatio).roundToInt().coerceAtLeast(1)

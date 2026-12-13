@@ -24,8 +24,6 @@
     <string name="action_continue">Continue</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_done">Done</string>
-    <string name="reader_mode_page_view">Page view</string>
-    <string name="reader_mode_text_view">Text view</string>
     <string name="reader_pdf_page_error">This page could not be displayed</string>
     <string name="reader_go_to_page">Go to page</string>
     <string name="delete_imported_items_label">Delete imported items</string>
@@ -36,7 +34,12 @@
     <string name="reader_search_prev_match_cd">Previous match</string>
     <string name="reader_search_next_match_cd">Next match</string>
     <string name="reader_search_no_matches">No matches</string>
-    <string name="reader_search_no_text_layer">Search is not available for this document because it has no text layer.</string>
+    <string name="reader_search_no_text_layer">No text found. Search and copy are not available for this document.</string>
+    <string name="reader_copy_text_cd">Copy text</string>
+    <string name="reader_notes_cd">Notes</string>
+    <string name="reader_copy_page">Copy page</string>
+    <string name="reader_save_as_note">Save as note</string>
+    <string name="reader_no_text_this_page">No text stored for this page.</string>
     <string name="anki_import_deck_label">Import deck</string>
     <string name="anki_import_deck_preview_title">Import deck preview</string>
     <string name="anki_import_deck_save">Save</string>
@@ -52,4 +55,13 @@
     <string name="rebuild_search_index_label">Rebuild search index</string>
     <string name="rebuild_search_index_in_progress">Rebuilding search index…</string>
     <string name="rebuild_search_index_done">Search index rebuilt (%1$d items indexed).</string>
+    <string name="library_pdf_import_keep_original">Keep original PDF</string>
+    <string name="library_pdf_import_store_compressed">Store compressed pages</string>
+    <string name="library_pdf_quality_standard">Standard (about 130 dpi)</string>
+    <string name="library_pdf_quality_high">High (about 180 dpi)</string>
+    <string name="library_pdf_delete_original_button">Delete original PDF to save space</string>
+    <string name="library_pdf_delete_original_confirm_message">Page view will then use the stored images only. Copy text and search still work.</string>
+    <string name="library_pdf_converted_larger_warning">Stored pages are larger than the original PDF. Keeping the original is recommended.</string>
+    <string name="library_pdf_conversion_incomplete_error">Conversion did not finish. Import the file again.</string>
+    <string name="anki_card_display_error">This card could not be displayed</string>
 </resources>

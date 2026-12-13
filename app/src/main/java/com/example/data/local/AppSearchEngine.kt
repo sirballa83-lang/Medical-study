@@ -1,5 +1,6 @@
 package com.example.data.local
 
+import com.example.data.model.AnkiCardTrack
 import com.example.data.model.AppSearchGroup
 import com.example.data.model.AppSearchResultItem
 import com.example.data.model.AppSearchTarget
@@ -119,15 +120,39 @@ object AppSearchEngine {
         }
     }
 
-    fun cleanAnkiMarkup(raw: String): String =
-        raw.replace("<br>", " ")
-            .replace("<br/>", " ")
-            .replace("<br />", " ")
-            .replace("<b>", "")
-            .replace("</b>", "")
-            .replace("<i>", "")
-            .replace("</i>", "")
-            .trim()
+    private val htmlBreakTagPattern = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
+    private val htmlBlockEndTagPattern = Regex("</(?:div|p|tr|li|h[1-6]|blockquote)>", RegexOption.IGNORE_CASE)
+    private val htmlCellEndTagPattern = Regex("</(?:td|th)>", RegexOption.IGNORE_CASE)
+    private val htmlAnyTagPattern = Regex("</?[a-zA-Z!][^>]*>")
+
+    fun cleanAnkiMarkup(raw: String, preserveNewlines: Boolean = false): String {
+        val separator = if (preserveNewlines) "\n" else " "
+        val cellSep = if (preserveNewlines) " | " else " "
+        val decoded = raw
+            .replace(htmlBreakTagPattern, separator)
+            .replace(htmlBlockEndTagPattern, separator)
+            .replace(htmlCellEndTagPattern, cellSep)
+            .replace(htmlAnyTagPattern, "")
+            .replace("**", "")
+            .replace("&nbsp;", " ")
+            .replace("&#160;", " ")
+            .replace("&gt;", ">")
+            .replace("&lt;", "<")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&apos;", "'")
+            .replace("&amp;", "&")
+
+        return if (preserveNewlines) {
+            decoded.lines()
+                .map { it.replace(Regex("[ \\t]+"), " ").trim() }
+                .dropWhile { it.isEmpty() }
+                .dropLastWhile { it.isEmpty() }
+                .joinToString("\n")
+        } else {
+            decoded.replace(whitespaceRegex, " ").trim()
+        }
+    }
 
     fun fromVignetteRow(row: VignetteSearchRow, query: String): AppSearchResultItem {
         val subjectLabel = SubjectTrack.entries.find { it.id == row.subjectTrackId }?.shortName
@@ -220,8 +245,10 @@ object AppSearchEngine {
         val cleanExtra = cleanAnkiMarkup(row.extra)
         val isImportedDeck = row.id.startsWith("import_deck_")
         val deckSlug = if (isImportedDeck) AnkiDeckImporter.toDeckSlug(row.subjectTrackId) else ""
+        val parsedTrack = AnkiCardTrack.fromName(row.track)
         val subtitle = if (isImportedDeck) {
-            "Imported Deck · ${row.subjectTrackId.ifBlank { "Deck" }}"
+            val trackLabel = parsedTrack?.shortBadge ?: "Imported Deck"
+            "$trackLabel · ${row.subjectTrackId.ifBlank { "Deck" }}"
         } else {
             val subjectLabel = SubjectTrack.entries.find { it.id == row.subjectTrackId }?.shortName
                 ?: row.subjectTrackId
@@ -313,18 +340,8 @@ object AppSearchEngine {
         card: AnkiCardEntity,
         documentsById: Map<String, DocumentEntity> = emptyMap()
     ): String {
-        fun cleanBlock(raw: String): String =
-            raw.replace("<br>", "\n")
-                .replace("<br/>", "\n")
-                .replace("<br />", "\n")
-                .replace("<b>", "")
-                .replace("</b>", "")
-                .replace("<i>", "")
-                .replace("</i>", "")
-                .trim()
-
-        val cleanFront = cleanBlock(card.front)
-        val cleanBack = cleanBlock(card.back)
+        val cleanFront = cleanAnkiMarkup(card.front, preserveNewlines = true)
+        val cleanBack = cleanAnkiMarkup(card.back, preserveNewlines = true)
         return buildString {
             append("Front: ")
             append(cleanFront)
@@ -345,7 +362,7 @@ object AppSearchEngine {
                 append("\n\n")
                 append(prefix)
                 append(": ")
-                append(cleanBlock(card.extra))
+                append(cleanAnkiMarkup(card.extra, preserveNewlines = true))
             }
         }.trim()
     }

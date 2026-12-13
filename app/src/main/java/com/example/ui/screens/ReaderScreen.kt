@@ -18,62 +18,39 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.NavigateBefore
-import androidx.compose.material.icons.automirrored.filled.NavigateNext
-import androidx.compose.material.icons.filled.Article
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.automirrored.filled.StickyNote2
 import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.FindInPage
-import androidx.compose.material.icons.filled.NoteAdd
-import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.QuestionAnswer
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SelectAll
-import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -87,52 +64,43 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.ClipboardManager
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalTextToolbar
-import androidx.compose.ui.platform.TextToolbar
-import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.local.AndroidPdfDocumentSession
 import com.example.data.local.DocumentBookmarkEntity
 import com.example.data.local.DocumentEntity
 import com.example.data.local.DocumentPageEntity
+import com.example.data.local.HybridPdfPageSession
 import com.example.data.local.NotebookNoteEntity
 import com.example.data.local.PDF_PAGE_ERROR_MESSAGE
 import com.example.data.local.PdfDocumentSession
 import com.example.data.local.PdfPageRenderState
 import com.example.data.local.PdfScrollPageCache
 import com.example.data.model.AnkiCardTrack
-import com.example.data.model.LibrarySubjects
-import com.example.data.model.MAX_LIBRARY_NOTE_CHARS
 import com.example.data.model.ReaderFontSize
-import com.example.data.model.ReaderViewMode
 import com.example.data.model.SendToAiSourceRequest
-import com.example.data.model.formatLibrarySourceLabel
 import com.example.ui.components.EditLibraryNoteDialog
-import com.example.ui.components.LibraryNoteCard
 import com.example.ui.components.MakeAnkiCardFromNoteDialog
 import com.example.ui.components.PdfPageSearchResultsOverlay
 import com.example.ui.components.PdfPageSearchTopSection
+import com.example.ui.components.PlainTextDocumentReader
+import com.example.ui.components.ReaderCopyTextBottomSheet
+import com.example.ui.components.ReaderNotesBottomSheet
 import com.example.ui.components.SaveLibraryNoteDialog
 import com.example.ui.components.searchStoredDocumentPages
 import kotlinx.coroutines.delay
@@ -160,12 +128,15 @@ fun ReaderScreen(
     onSendToAi: (SendToAiSourceRequest) -> Unit = {},
     modifier: Modifier = Modifier,
     pdfSessionFactory: (Context, DocumentEntity) -> Result<PdfDocumentSession> = { ctx, doc ->
-        AndroidPdfDocumentSession.openFromLibrary(ctx, doc.storedFileName)
+        HybridPdfPageSession.open(ctx, doc)
     }
 ) {
     if (document == null) {
         Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Text("Document not found.", style = MaterialTheme.typography.titleMedium)
                 Button(onClick = onBack) { Text("Back to Library") }
             }
@@ -174,631 +145,87 @@ fun ReaderScreen(
     }
 
     val context = LocalContext.current
-    val realClipboard = LocalClipboardManager.current
     val totalPages = maxOf(document.pageCount, pages.maxOfOrNull { it.pageNumber } ?: 1, 1)
     val isPdf = remember(document.id, document.mimeType, document.storedFileName) {
         document.mimeType.equals("application/pdf", ignoreCase = true) ||
             document.storedFileName.endsWith(".pdf", ignoreCase = true)
     }
 
-    var viewMode by remember(document.id, isPdf) {
-        mutableStateOf(if (isPdf) ReaderViewMode.PAGE_VIEW else ReaderViewMode.TEXT_VIEW)
-    }
     var currentPage by remember(document.id) {
         val start = initialPageOverride?.takeIf { it > 0 } ?: document.lastPageRead
         mutableIntStateOf(start.coerceIn(1, totalPages))
     }
-    var pageInput by remember(document.id, currentPage) { mutableStateOf(currentPage.toString()) }
-    var fontSize by remember { mutableStateOf(ReaderFontSize.MEDIUM) }
-    var selectModeActive by remember { mutableStateOf(false) }
-
-    // Custom text-selection toolbar callbacks captured from Compose SelectionContainer
-    var selectionMenuVisible by remember { mutableStateOf(false) }
-    var selectionCopyAction by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var selectionSelectAllAction by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var captureNextCopyForNote by remember { mutableStateOf(false) }
-    var captureNextCopyForSendToAi by remember { mutableStateOf(false) }
 
     var pendingNoteText by remember { mutableStateOf<String?>(null) }
+    var pendingNotePage by remember { mutableIntStateOf(currentPage) }
     var noteToEdit by remember { mutableStateOf<NotebookNoteEntity?>(null) }
     var noteForAnki by remember { mutableStateOf<NotebookNoteEntity?>(null) }
 
-    // Persist reading position whenever currentPage is updated
     LaunchedEffect(document.id, currentPage) {
         if (currentPage != document.lastPageRead) {
             onUpdateLastPageRead(document.id, currentPage)
         }
     }
 
-    if (isPdf && viewMode == ReaderViewMode.PAGE_VIEW) {
-        PdfContinuousPageScreen(
+    if (isPdf) {
+        UnifiedPdfReaderContent(
             document = document,
             pages = pages,
+            documentNotes = documentNotes,
+            documentsById = documentsById,
             initialPage = currentPage,
             totalPages = totalPages,
             onBack = onBack,
             onPageChanged = { newPage ->
                 if (newPage != currentPage) {
                     currentPage = newPage
-                    pageInput = newPage.toString()
                 }
             },
-            onSwitchToTextView = {
-                selectModeActive = false
-                selectionMenuVisible = false
-                viewMode = ReaderViewMode.TEXT_VIEW
+            onOpenSaveNote = { page, selectedText ->
+                pendingNotePage = page
+                pendingNoteText = selectedText
             },
+            onEditNote = { noteToEdit = it },
+            onDeleteNote = onDeleteNote,
+            onMakeAnkiCard = { noteForAnki = it },
+            onSendToAi = onSendToAi,
             pdfSessionFactory = pdfSessionFactory,
             modifier = modifier
         )
-        return
-    }
-
-    val goToPage: (Int) -> Unit = { requested ->
-        val clamped = requested.coerceIn(1, totalPages)
-        currentPage = clamped
-        pageInput = clamped.toString()
-        selectionMenuVisible = false
-        onUpdateLastPageRead(document.id, clamped)
-    }
-
-    val pagesByNumber = remember(pages) { pages.associateBy { it.pageNumber } }
-    val currentPageText = pagesByNumber[currentPage]?.text.orEmpty()
-    val bookmarkedPages = remember(bookmarks) { bookmarks.map { it.page }.toSet() }
-    val isCurrentPageBookmarked = currentPage in bookmarkedPages
-
-    // Custom ClipboardManager that intercepts Copy when the user taps "Save as note" or "Send to AI"
-    val interceptingClipboard = remember(realClipboard, document.id, document.title, currentPage) {
-        object : ClipboardManager {
-            override fun setText(annotatedString: AnnotatedString) {
-                val text = annotatedString.text
-                when {
-                    captureNextCopyForNote -> {
-                        captureNextCopyForNote = false
-                        pendingNoteText = text.take(MAX_LIBRARY_NOTE_CHARS)
-                    }
-                    captureNextCopyForSendToAi -> {
-                        captureNextCopyForSendToAi = false
-                        onSendToAi(
-                            SendToAiSourceRequest(
-                                contentTitle = "${document.title} (p. $currentPage)",
-                                bodyText = text,
-                                sourceLabel = formatLibrarySourceLabel(
-                                    activeDocumentTitle = document.title,
-                                    fallbackDocumentTitle = document.title,
-                                    page = currentPage
-                                )
-                            )
-                        )
-                    }
-                    else -> {
-                        realClipboard.setText(annotatedString)
-                    }
-                }
-            }
-
-            override fun getText(): AnnotatedString? = realClipboard.getText()
-            override fun hasText(): Boolean = realClipboard.hasText()
-        }
-    }
-
-    // Custom TextToolbar adding "Save as note" directly to the text selection menu
-    val customTextToolbar = remember {
-        object : TextToolbar {
-            override val status: TextToolbarStatus
-                get() = if (selectionMenuVisible) TextToolbarStatus.Shown else TextToolbarStatus.Hidden
-
-            override fun showMenu(
-                rect: Rect,
-                onCopyRequested: (() -> Unit)?,
-                onPasteRequested: (() -> Unit)?,
-                onCutRequested: (() -> Unit)?,
-                onSelectAllRequested: (() -> Unit)?
-            ) {
-                selectionCopyAction = onCopyRequested
-                selectionSelectAllAction = onSelectAllRequested
-                selectionMenuVisible = onCopyRequested != null || onSelectAllRequested != null
-            }
-
-            override fun hide() {
-                selectionMenuVisible = false
-                selectionCopyAction = null
-                selectionSelectAllAction = null
-            }
-        }
-    }
-
-    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 840.dp)
-                .testTag("reader_list"),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Top Reader Bar (Text View)
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("reader_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(id = R.string.cd_back)
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = document.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${LibrarySubjects.displayNameFor(document.subjectTrackId)} · Page $currentPage of $totalPages",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = { onOpenAsk(document, currentPage) },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("reader_ask_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.QuestionAnswer,
-                            contentDescription = "Ask about this document",
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Ask")
-                    }
-                    IconButton(
-                        onClick = { onToggleBookmark(document.id, currentPage) },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("reader_bookmark_button")
-                    ) {
-                        Icon(
-                            imageVector = if (isCurrentPageBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                            contentDescription = if (isCurrentPageBookmarked) "Remove page bookmark" else "Bookmark this page",
-                            tint = if (isCurrentPageBookmarked) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-
-            // Reader Mode Toggle (Page view / Text view) at top of PDF reader
-            if (isPdf) {
-                item {
-                    ReaderModeToggle(
-                        viewMode = viewMode,
-                        onSelectMode = { mode ->
-                            viewMode = mode
-                            if (mode == ReaderViewMode.PAGE_VIEW) {
-                                selectModeActive = false
-                                selectionMenuVisible = false
-                            }
-                        }
-                    )
-                }
-            }
-
-            // Font size controls + Select Mode toggle
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Font:",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    ReaderFontSize.entries.forEach { sizeOption ->
-                        FilterChip(
-                            selected = fontSize == sizeOption,
-                            onClick = { fontSize = sizeOption },
-                            label = { Text(sizeOption.label) },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("reader_font_${sizeOption.name.lowercase()}")
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(4.dp))
-                    FilterChip(
-                        selected = selectModeActive,
-                        onClick = { selectModeActive = !selectModeActive },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.NoteAdd,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        label = { Text("Select mode") },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("reader_select_mode_button")
-                    )
-                }
-            }
-
-            // Page Navigation Controls: Previous, editable Page Number field, Next
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = { goToPage(currentPage - 1) },
-                            enabled = currentPage > 1,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("reader_prev_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.NavigateBefore,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text("Previous")
-                        }
-
-                        OutlinedTextField(
-                            value = pageInput,
-                            onValueChange = { raw ->
-                                if (raw.all { it.isDigit() } && raw.length <= 5) {
-                                    pageInput = raw
-                                }
-                            },
-                            singleLine = true,
-                            label = { Text("Page / $totalPages") },
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Number,
-                                imeAction = ImeAction.Go
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onGo = {
-                                    val parsed = pageInput.toIntOrNull()
-                                    if (parsed != null) goToPage(parsed) else pageInput = currentPage.toString()
-                                }
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("reader_page_input")
-                        )
-
-                        TextButton(
-                            onClick = {
-                                val parsed = pageInput.toIntOrNull()
-                                if (parsed != null) goToPage(parsed) else pageInput = currentPage.toString()
-                            },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("reader_go_button")
-                        ) {
-                            Text("Go")
-                        }
-
-                        OutlinedButton(
-                            onClick = { goToPage(currentPage + 1) },
-                            enabled = currentPage < totalPages,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("reader_next_button")
-                        ) {
-                            Text("Next")
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.NavigateNext,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Saved Bookmarks on this Document (quick jump)
-            if (bookmarks.isNotEmpty()) {
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Bookmarks:",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.secondary
-                        )
-                        bookmarks.forEach { bm ->
-                            AssistChip(
-                                onClick = { goToPage(bm.page) },
-                                label = { Text("p. ${bm.page}") },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.Bookmark,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(14.dp),
-                                        tint = MaterialTheme.colorScheme.secondary
-                                    )
-                                },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("reader_bookmark_chip_${bm.page}")
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Custom Text Selection Toolbar (or Select Mode action bar)
-            if (selectionMenuVisible || selectModeActive) {
-                item {
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = RoundedCornerShape(14.dp),
-                        tonalElevation = 3.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("reader_selection_toolbar")
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Button(
-                                onClick = {
-                                    val copyFn = selectionCopyAction
-                                    if (copyFn != null) {
-                                        captureNextCopyForNote = true
-                                        copyFn.invoke()
-                                        selectionMenuVisible = false
-                                    } else {
-                                        val fallbackText = currentPageText.trim().take(MAX_LIBRARY_NOTE_CHARS)
-                                        if (fallbackText.isEmpty()) {
-                                            Toast.makeText(context, "No extracted text on this page.", Toast.LENGTH_SHORT).show()
-                                        } else {
-                                            pendingNoteText = fallbackText
-                                        }
-                                    }
-                                },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("reader_save_as_note_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.NoteAdd,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text("Save as note")
-                            }
-
-                            OutlinedButton(
-                                onClick = {
-                                    val copyFn = selectionCopyAction
-                                    if (copyFn != null) {
-                                        captureNextCopyForNote = false
-                                        captureNextCopyForSendToAi = true
-                                        copyFn.invoke()
-                                        selectionMenuVisible = false
-                                    } else {
-                                        val fallbackText = currentPageText.trim()
-                                        if (fallbackText.isEmpty()) {
-                                            Toast.makeText(context, "No extracted text on this page.", Toast.LENGTH_SHORT).show()
-                                        } else {
-                                            onSendToAi(
-                                                SendToAiSourceRequest(
-                                                    contentTitle = "${document.title} (p. $currentPage)",
-                                                    bodyText = fallbackText,
-                                                    sourceLabel = formatLibrarySourceLabel(
-                                                        activeDocumentTitle = document.title,
-                                                        fallbackDocumentTitle = document.title,
-                                                        page = currentPage
-                                                    )
-                                                )
-                                            )
-                                        }
-                                    }
-                                },
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("reader_send_to_ai_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Send,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text("Send to AI")
-                            }
-
-                            if (selectionCopyAction != null) {
-                                OutlinedButton(
-                                    onClick = {
-                                        captureNextCopyForNote = false
-                                        selectionCopyAction?.invoke()
-                                        Toast.makeText(context, "Copied selected text", Toast.LENGTH_SHORT).show()
-                                    },
-                                    modifier = Modifier.minimumInteractiveComponentSize()
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.ContentCopy,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Copy")
-                                }
-                            }
-
-                            if (selectionSelectAllAction != null) {
-                                TextButton(
-                                    onClick = { selectionSelectAllAction?.invoke() },
-                                    modifier = Modifier.minimumInteractiveComponentSize()
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.SelectAll,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Select all")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Selectable Single-Page Text Content
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "Page $currentPage of $totalPages · Long-press text or use Select mode to Save as note",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        if (currentPageText.isBlank()) {
-                            Text(
-                                text = if (!document.hasExtractableText) {
-                                    "No text was extracted for page $currentPage (scanned PDF)."
-                                } else {
-                                    "Page $currentPage has no text."
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        } else {
-                            CompositionLocalProvider(
-                                LocalTextToolbar provides customTextToolbar,
-                                LocalClipboardManager provides interceptingClipboard
-                            ) {
-                                SelectionContainer {
-                                    Text(
-                                        text = currentPageText,
-                                        fontSize = fontSize.sp.sp,
-                                        lineHeight = (fontSize.sp * 1.48f).sp,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("reader_page_text")
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Notes saved from this document
-            item {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Notes from this document (${documentNotes.size})",
-                    style = MaterialTheme.typography.titleMedium
-                )
-            }
-
-            if (documentNotes.isEmpty()) {
-                item {
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = "No notes saved from this document yet. Select text on any page and tap \"Save as note\".",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(14.dp)
-                        )
-                    }
-                }
-            } else {
-                items(items = documentNotes, key = { it.id }) { note ->
-                    LibraryNoteCard(
-                        note = note,
-                        documentsById = documentsById,
-                        onEdit = { noteToEdit = it },
-                        onDelete = { onDeleteNote(it.id) },
-                        onMakeAnkiCard = { noteForAnki = it },
-                        onSendToAi = { target ->
-                            val sourceLabel = formatLibrarySourceLabel(
-                                activeDocumentTitle = documentsById[target.sourceDocumentId]?.title ?: document.title,
-                                fallbackDocumentTitle = target.speakerFaculty,
-                                page = target.sourcePage
-                            )
-                            val bodyText = buildString {
-                                append(target.cleanedMarkdown.trim())
-                                if (target.userComment.isNotBlank()) {
-                                    append("\n\nComment: ${target.userComment.trim()}")
-                                }
-                            }
-                            onSendToAi(
-                                SendToAiSourceRequest(
-                                    contentTitle = target.title.ifBlank { "Library Note" },
-                                    bodyText = bodyText,
-                                    sourceLabel = sourceLabel
-                                )
-                            )
-                        }
-                    )
-                }
-            }
-        }
+    } else {
+        PlainTextDocumentReader(
+            document = document,
+            pages = pages,
+            bookmarks = bookmarks,
+            documentNotes = documentNotes,
+            documentsById = documentsById,
+            onBack = onBack,
+            onToggleBookmark = onToggleBookmark,
+            onOpenSaveNote = { selectedText ->
+                pendingNotePage = 1
+                pendingNoteText = selectedText
+            },
+            onEditNote = { noteToEdit = it },
+            onDeleteNote = onDeleteNote,
+            onMakeAnkiCard = { noteForAnki = it },
+            onOpenAsk = onOpenAsk,
+            onSendToAi = onSendToAi,
+            modifier = modifier
+        )
     }
 
     // Save Note Dialog
     pendingNoteText?.let { selected ->
+        val notePage = pendingNotePage.coerceIn(1, totalPages)
         SaveLibraryNoteDialog(
             documentTitle = document.title,
-            page = currentPage,
+            page = notePage,
             initialSelectedText = selected,
             onDismiss = { pendingNoteText = null },
             onConfirmSave = { excerpt, comment ->
-                onSaveNote(document, currentPage, excerpt, comment)
+                onSaveNote(document, notePage, excerpt, comment)
                 pendingNoteText = null
-                selectModeActive = false
-                Toast.makeText(context, "Saved local note (p. $currentPage)", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Saved local note (p. $notePage)", Toast.LENGTH_SHORT).show()
             }
         )
     }
@@ -832,63 +259,20 @@ fun ReaderScreen(
 }
 
 @Composable
-private fun ReaderModeToggle(
-    viewMode: ReaderViewMode,
-    onSelectMode: (ReaderViewMode) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    SingleChoiceSegmentedButtonRow(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("reader_mode_toggle")
-    ) {
-        val modes = ReaderViewMode.entries
-        modes.forEachIndexed { index, mode ->
-            SegmentedButton(
-                selected = viewMode == mode,
-                onClick = { onSelectMode(mode) },
-                shape = SegmentedButtonDefaults.itemShape(
-                    index = index,
-                    count = modes.size
-                ),
-                icon = {
-                    SegmentedButtonDefaults.Icon(active = viewMode == mode) {
-                        Icon(
-                            imageVector = if (mode == ReaderViewMode.PAGE_VIEW) {
-                                Icons.Default.PictureAsPdf
-                            } else {
-                                Icons.Default.Article
-                            },
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                },
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag(
-                        if (mode == ReaderViewMode.PAGE_VIEW) {
-                            "reader_mode_page_view"
-                        } else {
-                            "reader_mode_text_view"
-                        }
-                    )
-            ) {
-                Text(mode.label)
-            }
-        }
-    }
-}
-
-@Composable
-private fun PdfContinuousPageScreen(
+private fun UnifiedPdfReaderContent(
     document: DocumentEntity,
     pages: List<DocumentPageEntity>,
+    documentNotes: List<NotebookNoteEntity>,
+    documentsById: Map<String, DocumentEntity>,
     initialPage: Int,
     totalPages: Int,
     onBack: () -> Unit,
     onPageChanged: (Int) -> Unit,
-    onSwitchToTextView: () -> Unit,
+    onOpenSaveNote: (page: Int, selectedText: String) -> Unit,
+    onEditNote: (NotebookNoteEntity) -> Unit,
+    onDeleteNote: (String) -> Unit,
+    onMakeAnkiCard: (NotebookNoteEntity) -> Unit,
+    onSendToAi: (SendToAiSourceRequest) -> Unit,
     pdfSessionFactory: (Context, DocumentEntity) -> Result<PdfDocumentSession>,
     modifier: Modifier = Modifier
 ) {
@@ -996,7 +380,9 @@ private fun PdfContinuousPageScreen(
     var showGoToPageDialog by remember { mutableStateOf(false) }
     var goToPageInput by remember { mutableStateOf(activePage.toString()) }
 
+    val pagesByNumber = remember(pages) { pages.associateBy { it.pageNumber } }
     val hasStoredText = remember(pages) { pages.any { it.text.isNotBlank() } }
+
     var isSearchOpen by remember(document.id) { mutableStateOf(false) }
     var searchQuery by remember(document.id) { mutableStateOf("") }
     var showSearchResults by remember(document.id) { mutableStateOf(false) }
@@ -1004,6 +390,10 @@ private fun PdfContinuousPageScreen(
     val searchMatches = remember(pages, searchQuery) {
         searchStoredDocumentPages(pages = pages, query = searchQuery)
     }
+
+    var showCopyTextSheet by remember(document.id) { mutableStateOf(false) }
+    var showNotesSheet by remember(document.id) { mutableStateOf(false) }
+    var fontSize by remember { mutableStateOf(ReaderFontSize.MEDIUM) }
 
     val jumpToSearchMatch: (Int) -> Unit = { targetIndex ->
         if (searchMatches.isNotEmpty()) {
@@ -1025,7 +415,7 @@ private fun PdfContinuousPageScreen(
         .collectAsState()
 
     Column(modifier = modifier.fillMaxSize()) {
-        // Minimal Top Bar: back arrow, document title, fading page indicator, Go to page icon, 3-level zoom
+        // Unified Top Bar: Back, Title, fading Page indicator, Search, Copy text, Notes, Go to page, Fit/zoom
         Surface(
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 2.dp,
@@ -1035,9 +425,9 @@ private fun PdfContinuousPageScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                        .padding(horizontal = 2.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
                     IconButton(
                         onClick = onBack,
@@ -1080,7 +470,7 @@ private fun PdfContinuousPageScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             )
                         }
                     }
@@ -1104,6 +494,30 @@ private fun PdfContinuousPageScreen(
                         Icon(
                             imageVector = Icons.Default.Search,
                             contentDescription = stringResource(id = R.string.reader_search_pdf_cd)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = { showCopyTextSheet = true },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("reader_copy_text_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ContentCopy,
+                            contentDescription = stringResource(id = R.string.reader_copy_text_cd)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = { showNotesSheet = true },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("reader_notes_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.StickyNote2,
+                            contentDescription = stringResource(id = R.string.reader_notes_cd)
                         )
                     }
 
@@ -1135,6 +549,7 @@ private fun PdfContinuousPageScreen(
                                 else -> 1.0f
                             }
                         },
+                        contentPadding = PaddingValues(horizontal = 6.dp),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("reader_zoom_control_button")
@@ -1165,15 +580,9 @@ private fun PdfContinuousPageScreen(
                                 jumpToSearchMatch(currentMatchIndex)
                             }
                         },
-                        onPreviousMatch = {
-                            jumpToSearchMatch(currentMatchIndex - 1)
-                        },
-                        onNextMatch = {
-                            jumpToSearchMatch(currentMatchIndex + 1)
-                        },
-                        onToggleResultsExpanded = {
-                            showSearchResults = !showSearchResults
-                        },
+                        onPreviousMatch = { jumpToSearchMatch(currentMatchIndex - 1) },
+                        onNextMatch = { jumpToSearchMatch(currentMatchIndex + 1) },
+                        onToggleResultsExpanded = { showSearchResults = !showSearchResults },
                         onClose = {
                             isSearchOpen = false
                             searchQuery = ""
@@ -1182,17 +591,6 @@ private fun PdfContinuousPageScreen(
                         }
                     )
                 }
-
-                // Compact Page view / Text view toggle below top bar
-                ReaderModeToggle(
-                    viewMode = ReaderViewMode.PAGE_VIEW,
-                    onSelectMode = { mode ->
-                        if (mode == ReaderViewMode.TEXT_VIEW) {
-                            onSwitchToTextView()
-                        }
-                    },
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                )
             }
         }
 
@@ -1290,13 +688,41 @@ private fun PdfContinuousPageScreen(
                     query = searchQuery,
                     matches = searchMatches,
                     selectedMatchIndex = currentMatchIndex,
-                    onSelectMatch = { index, _ ->
-                        jumpToSearchMatch(index)
-                    },
+                    onSelectMatch = { index, _ -> jumpToSearchMatch(index) },
                     modifier = Modifier.align(Alignment.TopCenter)
                 )
             }
         }
+    }
+
+    if (showCopyTextSheet) {
+        val currentPageText = pagesByNumber[activePage]?.text.orEmpty()
+        ReaderCopyTextBottomSheet(
+            pageNumber = activePage,
+            totalPages = effectiveTotalPages,
+            hasStoredText = hasStoredText,
+            pageText = currentPageText,
+            fontSize = fontSize,
+            onSelectFontSize = { fontSize = it },
+            onSaveAsNote = { excerpt ->
+                showCopyTextSheet = false
+                onOpenSaveNote(activePage, excerpt)
+            },
+            onDismiss = { showCopyTextSheet = false }
+        )
+    }
+
+    if (showNotesSheet) {
+        ReaderNotesBottomSheet(
+            documentTitle = document.title,
+            documentNotes = documentNotes,
+            documentsById = documentsById,
+            onEditNote = onEditNote,
+            onDeleteNote = onDeleteNote,
+            onMakeAnkiCard = onMakeAnkiCard,
+            onSendToAi = onSendToAi,
+            onDismiss = { showNotesSheet = false }
+        )
     }
 
     if (showGoToPageDialog) {

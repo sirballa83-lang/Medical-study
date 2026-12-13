@@ -7,6 +7,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -149,7 +151,9 @@ class Phase3JPdfPageSearchTest {
                 Result.success(fakeSession)
             }
 
+            var teardownComposition by mutableStateOf(false)
             composeRule.setContent {
+                if (teardownComposition) return@setContent
                 val docs by repo.allDocuments.collectAsState(initial = emptyList())
                 val docPages by repo.observeDocumentPages(doc.id).collectAsState(initial = emptyList())
                 val allBookmarks by repo.allDocumentBookmarks.collectAsState(initial = emptyList())
@@ -267,21 +271,22 @@ class Phase3JPdfPageSearchTest {
             }
             composeRule.waitForIdle()
 
-            // Text view bookmarks & notes still work cleanly
-            composeRule.onNodeWithTag("reader_mode_text_view").performClick()
+            // Copy text & Notes work directly from unified reader without switching modes
+            composeRule.onNodeWithTag("reader_mode_toggle").assertDoesNotExist()
+            composeRule.onNodeWithTag("reader_copy_text_button").performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithTag("reader_mode_text_view").assertIsSelected()
-            composeRule.onNodeWithTag("reader_bookmark_button").performClick()
-            composeRule.waitForIdle()
-            composeRule.onNodeWithTag("reader_select_mode_button").performScrollTo().performClick()
-            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("reader_copy_text_sheet").assertIsDisplayed()
             composeRule.onNodeWithTag("reader_save_as_note_button").performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithText("Save note").performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithTag("reader_list")
-                .performScrollToNode(hasText("Notes from this document (1)"))
-            composeRule.onNodeWithText("Notes from this document (1)").assertIsDisplayed()
+
+            composeRule.onNodeWithTag("reader_notes_button").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("reader_notes_sheet").assertIsDisplayed()
+            composeRule.onNodeWithText("Notes (1)").assertIsDisplayed()
+            teardownComposition = true
+            composeRule.waitForIdle()
         } finally {
             db.close()
         }
@@ -332,13 +337,24 @@ class Phase3JPdfPageSearchTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText(
-            "Search is not available for this document because it has no text layer."
+            "No text found. Search and copy are not available for this document."
         ).assertIsDisplayed()
         composeRule.onNodeWithTag("reader_pdf_search_input").assertDoesNotExist()
 
         composeRule.onNodeWithTag("reader_pdf_search_close").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("reader_pdf_search_bar").assertDoesNotExist()
+        composeRule.onNodeWithTag("reader_pdf_page_image_1").assertIsDisplayed()
+
+        // Copy text on scanned PDF also shows the unified notice and does not crash
+        composeRule.onNodeWithTag("reader_copy_text_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("reader_copy_no_text_layer").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "No text found. Search and copy are not available for this document."
+        ).assertIsDisplayed()
+        composeRule.onNodeWithTag("reader_copy_sheet_close").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("reader_pdf_page_image_1").assertIsDisplayed()
     }
 }

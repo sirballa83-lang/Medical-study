@@ -17,11 +17,6 @@ enum class ReaderFontSize(val label: String, val sp: Int) {
     LARGE("Large", 21)
 }
 
-enum class ReaderViewMode(val label: String) {
-    PAGE_VIEW("Page view"),
-    TEXT_VIEW("Text view")
-}
-
 fun formatLibrarySourceLabel(
     activeDocumentTitle: String?,
     fallbackDocumentTitle: String,
@@ -62,12 +57,46 @@ data class LibrarySearchResult(
     val snippet: String
 )
 
+enum class PdfImportStorageMode(val label: String) {
+    KEEP_ORIGINAL("Keep original PDF"),
+    STORE_COMPRESSED_PAGES("Store compressed pages")
+}
+
+enum class PdfConversionQuality(val label: String, val dpi: Int) {
+    STANDARD("Standard (about 130 dpi)", 130),
+    HIGH("High (about 180 dpi)", 180)
+}
+
+data class PdfConversionResultSummary(
+    val documentId: String,
+    val documentTitle: String,
+    val storedPagesBytes: Long,
+    val originalPdfBytes: Long,
+    val originalPdfExists: Boolean
+) {
+    val storedPagesLargerThanOriginal: Boolean
+        get() = originalPdfExists && storedPagesBytes > originalPdfBytes
+}
+
+data class PendingPdfImportOptions(
+    val uri: Uri,
+    val fileName: String,
+    val fileSizeBytes: Long?,
+    val estimatedImportTime: String?,
+    val isLargeFile: Boolean,
+    val subjectTrackId: String,
+    val storageMode: PdfImportStorageMode = PdfImportStorageMode.KEEP_ORIGINAL,
+    val quality: PdfConversionQuality = PdfConversionQuality.STANDARD
+)
+
 data class PendingLargeLibraryImport(
     val uri: Uri,
     val fileName: String,
     val fileSizeBytes: Long,
     val estimatedImportTime: String,
-    val subjectTrackId: String
+    val subjectTrackId: String,
+    val storageMode: PdfImportStorageMode = PdfImportStorageMode.KEEP_ORIGINAL,
+    val quality: PdfConversionQuality = PdfConversionQuality.STANDARD
 )
 
 data class IncompleteLibraryImportCheckpoint(
@@ -95,12 +124,42 @@ sealed interface LibraryImportState {
         val currentPage: Int,
         val totalPages: Int
     ) : LibraryImportState
+    data class Converting(
+        val fileName: String,
+        val currentPage: Int,
+        val totalPages: Int
+    ) : LibraryImportState
     data class Incomplete(
         val checkpoint: IncompleteLibraryImportCheckpoint
     ) : LibraryImportState
-    data class Success(val message: String) : LibraryImportState
-    data class Warning(val message: String) : LibraryImportState
+    data class Success(
+        val message: String,
+        val conversionSummary: PdfConversionResultSummary? = null
+    ) : LibraryImportState
+    data class Warning(
+        val message: String,
+        val conversionSummary: PdfConversionResultSummary? = null
+    ) : LibraryImportState
     data class Error(val message: String) : LibraryImportState
+}
+
+fun estimateConvertedPagesSizeText(
+    originalFileSizeBytes: Long?,
+    quality: PdfConversionQuality
+): String {
+    if (originalFileSizeBytes == null || originalFileSizeBytes <= 0L) {
+        return when (quality) {
+            PdfConversionQuality.STANDARD -> "Varies by page count (~90-180 KB/page)"
+            PdfConversionQuality.HIGH -> "Varies by page count (~150-300 KB/page)"
+        }
+    }
+    val (lowFactor, highFactor) = when (quality) {
+        PdfConversionQuality.STANDARD -> 0.55 to 1.25
+        PdfConversionQuality.HIGH -> 0.90 to 1.95
+    }
+    val minEst = (originalFileSizeBytes * lowFactor).toLong().coerceAtLeast(1024L)
+    val maxEst = (originalFileSizeBytes * highFactor).toLong().coerceAtLeast(minEst)
+    return "About ${formatLibrarySize(minEst)} - ${formatLibrarySize(maxEst)}"
 }
 
 fun formatLibrarySize(bytes: Long): String {

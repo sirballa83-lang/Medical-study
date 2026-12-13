@@ -10,10 +10,12 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ai.MedAiService
+import com.example.data.local.AndroidPdfDocumentSession
 import com.example.data.local.AnkiCardEntity
 import com.example.data.local.AnkiDeckImportSummary
 import com.example.data.local.AnkiDeckImportUiState
 import com.example.data.local.AnkiDeckImporter
+import com.example.data.local.AnkiDeckMediaStore
 import com.example.data.local.AnkiDeckParseOutcome
 import com.example.data.local.AppSearchEngine
 import com.example.data.local.AskQuotaStore
@@ -34,6 +36,8 @@ import com.example.data.local.LibrarySummaryUiState
 import com.example.data.local.LibraryUriInspection
 import com.example.data.local.MedRepository
 import com.example.data.local.NotebookNoteEntity
+import com.example.data.local.PdfDocumentSession
+import com.example.data.local.PdfPageImageStore
 import com.example.data.local.RemoveImportedKnowledgeCoordinator
 import com.example.data.local.RemoveImportedKnowledgeDialogState
 import com.example.data.local.SeedNotebookData
@@ -57,7 +61,10 @@ import com.example.data.model.ExamTrack
 import com.example.data.model.IncompleteLibraryImportCheckpoint
 import com.example.data.model.LibraryImportState
 import com.example.data.model.LibrarySearchResult
+import com.example.data.model.PdfConversionQuality
+import com.example.data.model.PdfImportStorageMode
 import com.example.data.model.PendingLargeLibraryImport
+import com.example.data.model.PendingPdfImportOptions
 import com.example.data.model.PlannerExamTarget
 import com.example.data.model.QBankSourceFilter
 import com.example.data.model.SUBJECT_OTHER_ID
@@ -81,6 +88,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -125,7 +133,9 @@ class MedMasteryViewModel(
     private val currentUserDisplayName: String,
     private val currentUserEmail: String,
     private val importedKnowledgeCloudCleaner: ImportedKnowledgeCloudCleaner? = firestoreRepository,
-    private val autoResumeIncompleteImportOnLaunch: Boolean = true
+    private val autoResumeIncompleteImportOnLaunch: Boolean = true,
+    private val pdfConversionSessionFactory: (Context, String) -> Result<PdfDocumentSession> =
+        AndroidPdfDocumentSession::openFromLibrary
 ) : ViewModel() {
 
     private val isGuestMode: Boolean
@@ -218,9 +228,16 @@ class MedMasteryViewModel(
     private val _libraryImportState = MutableStateFlow<LibraryImportState>(LibraryImportState.Idle)
     val libraryImportState: StateFlow<LibraryImportState> = _libraryImportState.asStateFlow()
 
+    private val _pendingPdfImportOptions = MutableStateFlow<PendingPdfImportOptions?>(null)
+    val pendingPdfImportOptions: StateFlow<PendingPdfImportOptions?> =
+        _pendingPdfImportOptions.asStateFlow()
+
     private val _pendingLargeLibraryImport = MutableStateFlow<PendingLargeLibraryImport?>(null)
     val pendingLargeLibraryImport: StateFlow<PendingLargeLibraryImport?> =
         _pendingLargeLibraryImport.asStateFlow()
+
+    private val _libraryDiskRevision = MutableStateFlow(0)
+    val libraryDiskRevision: StateFlow<Int> = _libraryDiskRevision.asStateFlow()
 
     private var libraryImportJob: Job? = null
 
@@ -348,13 +365,11 @@ class MedMasteryViewModel(
                 cloudRepo = firestoreRepository!!
             )
         }
-        if (!autoResumeIncompleteImportOnLaunch) {
-            checkIncompleteLibraryImportOnLaunch()
-        } else {
-            viewModelScope.launch {
+        viewModelScope.launch {
+            if (autoResumeIncompleteImportOnLaunch) {
                 sessionPrepared.await()
-                checkIncompleteLibraryImportOnLaunch()
             }
+            checkIncompleteLibraryImportOnLaunch()
         }
     }
 
@@ -1172,7 +1187,15 @@ class MedMasteryViewModel(
         _libraryImportState.value = LibraryImportState.Idle
     }
 
-    private fun checkIncompleteLibraryImportOnLaunch() {
+    private suspend fun checkIncompleteLibraryImportOnLaunch() {
+        val cleanedInterruptedConversion = repository.cleanupInterruptedPdfConversions()
+        if (cleanedInterruptedConversion) {
+            _libraryDiskRevision.value++
+            _libraryImportState.value = LibraryImportState.Error(
+                PdfPageImageStore.CONVERSION_INCOMPLETE_MESSAGE
+            )
+            return
+        }
         val checkpoint = studyPrefsStore.getIncompleteLibraryImport() ?: return
         val storedFile = com.example.data.local.LibraryStorageAndExtractor
             .resolveStoredFile(appContext, checkpoint.storedFileName)
@@ -1194,6 +1217,9 @@ class MedMasteryViewModel(
                 is LibraryUriInspection.Rejected -> {
                     _libraryImportState.value = LibraryImportState.Error(inspection.message)
                 }
+                is LibraryUriInspection.RequiresPdfImportChoice -> {
+                    _pendingPdfImportOptions.value = inspection.pending
+                }
                 is LibraryUriInspection.RequiresLargeFileConfirmation -> {
                     _pendingLargeLibraryImport.value = inspection.pending
                 }
@@ -1209,6 +1235,44 @@ class MedMasteryViewModel(
         }
     }
 
+    fun selectPdfImportStorageMode(mode: PdfImportStorageMode) {
+        val current = _pendingPdfImportOptions.value ?: return
+        _pendingPdfImportOptions.value = current.copy(storageMode = mode)
+    }
+
+    fun selectPdfImportQuality(quality: PdfConversionQuality) {
+        val current = _pendingPdfImportOptions.value ?: return
+        _pendingPdfImportOptions.value = current.copy(quality = quality)
+    }
+
+    fun confirmPdfImportOptions() {
+        val pending = _pendingPdfImportOptions.value ?: return
+        _pendingPdfImportOptions.value = null
+        if (libraryImportJob?.isActive == true) return
+        startLibraryImportJob(
+            uri = pending.uri,
+            subjectTrackId = pending.subjectTrackId,
+            initialFileName = pending.fileName,
+            knownTotalBytes = pending.fileSizeBytes ?: 0L,
+            storageMode = pending.storageMode,
+            quality = pending.quality
+        )
+    }
+
+    fun cancelPdfImportOptions() {
+        _pendingPdfImportOptions.value = null
+    }
+
+    fun selectLargeImportStorageMode(mode: PdfImportStorageMode) {
+        val current = _pendingLargeLibraryImport.value ?: return
+        _pendingLargeLibraryImport.value = current.copy(storageMode = mode)
+    }
+
+    fun selectLargeImportQuality(quality: PdfConversionQuality) {
+        val current = _pendingLargeLibraryImport.value ?: return
+        _pendingLargeLibraryImport.value = current.copy(quality = quality)
+    }
+
     fun confirmLargeLibraryImport() {
         val pending = _pendingLargeLibraryImport.value ?: return
         _pendingLargeLibraryImport.value = null
@@ -1217,7 +1281,9 @@ class MedMasteryViewModel(
             uri = pending.uri,
             subjectTrackId = pending.subjectTrackId,
             initialFileName = pending.fileName,
-            knownTotalBytes = pending.fileSizeBytes
+            knownTotalBytes = pending.fileSizeBytes,
+            storageMode = pending.storageMode,
+            quality = pending.quality
         )
     }
 
@@ -1242,6 +1308,7 @@ class MedMasteryViewModel(
         if (checkpoint != null) {
             viewModelScope.launch {
                 repository.discardIncompleteLibraryImport(checkpoint)
+                _libraryDiskRevision.value++
             }
         } else {
             studyPrefsStore.clearIncompleteLibraryImport()
@@ -1252,7 +1319,9 @@ class MedMasteryViewModel(
         uri: Uri,
         subjectTrackId: String,
         initialFileName: String,
-        knownTotalBytes: Long
+        knownTotalBytes: Long,
+        storageMode: PdfImportStorageMode = PdfImportStorageMode.KEEP_ORIGINAL,
+        quality: PdfConversionQuality = PdfConversionQuality.STANDARD
     ) {
         libraryImportJob?.cancel()
         libraryImportJob = viewModelScope.launch {
@@ -1266,6 +1335,8 @@ class MedMasteryViewModel(
                 val outcome = repository.importLibraryDocument(
                     uri = uri,
                     subjectTrackId = subjectTrackId,
+                    storageMode = storageMode,
+                    quality = quality,
                     onCopying = { resolvedName ->
                         activeFileName = resolvedName
                         _libraryImportState.value = LibraryImportState.Copying(
@@ -1288,15 +1359,33 @@ class MedMasteryViewModel(
                             currentPage = currentPage,
                             totalPages = totalPages
                         )
-                    }
+                    },
+                    onConvertingProgress = { currentPage, totalPages ->
+                        _libraryImportState.value = LibraryImportState.Converting(
+                            fileName = activeFileName,
+                            currentPage = currentPage,
+                            totalPages = totalPages
+                        )
+                    },
+                    pdfSessionFactory = pdfConversionSessionFactory
                 )
                 applyLibraryImportOutcome(outcome)
             } catch (ce: CancellationException) {
-                val checkpoint = studyPrefsStore.getIncompleteLibraryImport()
-                _libraryImportState.value = if (checkpoint != null) {
-                    LibraryImportState.Incomplete(checkpoint)
+                if (_libraryImportState.value is LibraryImportState.Converting) {
+                    withContext(NonCancellable) {
+                        repository.cleanupInterruptedPdfConversions()
+                    }
+                    _libraryDiskRevision.value++
+                    _libraryImportState.value = LibraryImportState.Error(
+                        PdfPageImageStore.CONVERSION_INCOMPLETE_MESSAGE
+                    )
                 } else {
-                    LibraryImportState.Idle
+                    val checkpoint = studyPrefsStore.getIncompleteLibraryImport()
+                    _libraryImportState.value = if (checkpoint != null) {
+                        LibraryImportState.Incomplete(checkpoint)
+                    } else {
+                        LibraryImportState.Idle
+                    }
                 }
                 throw ce
             }
@@ -1338,11 +1427,68 @@ class MedMasteryViewModel(
     }
 
     private fun applyLibraryImportOutcome(outcome: LibraryImportOutcome) {
-        _libraryImportState.value = when (outcome) {
-            is LibraryImportOutcome.Success -> LibraryImportState.Success(outcome.message)
-            is LibraryImportOutcome.ScannedPdf -> LibraryImportState.Warning(outcome.message)
-            is LibraryImportOutcome.Incomplete -> LibraryImportState.Incomplete(outcome.checkpoint)
-            is LibraryImportOutcome.Error -> LibraryImportState.Error(outcome.message)
+        when (outcome) {
+            is LibraryImportOutcome.Success -> {
+                if (outcome.conversionSummary != null) {
+                    _libraryDiskRevision.value++
+                }
+                _libraryImportState.value = LibraryImportState.Success(
+                    message = outcome.message,
+                    conversionSummary = outcome.conversionSummary
+                )
+            }
+            is LibraryImportOutcome.ScannedPdf -> {
+                if (outcome.conversionSummary != null) {
+                    _libraryDiskRevision.value++
+                }
+                _libraryImportState.value = LibraryImportState.Warning(
+                    message = outcome.message,
+                    conversionSummary = outcome.conversionSummary
+                )
+            }
+            is LibraryImportOutcome.Incomplete -> {
+                _libraryImportState.value = LibraryImportState.Incomplete(outcome.checkpoint)
+            }
+            is LibraryImportOutcome.Error -> {
+                _libraryDiskRevision.value++
+                _libraryImportState.value = LibraryImportState.Error(outcome.message)
+            }
+        }
+    }
+
+    fun deleteOriginalPdfToSaveSpace(document: DocumentEntity) {
+        viewModelScope.launch {
+            val updatedStatus = repository.deleteOriginalPdfForDocument(document)
+            if (updatedStatus != null) {
+                _libraryDiskRevision.value++
+                when (val current = _libraryImportState.value) {
+                    is LibraryImportState.Success -> {
+                        val summary = current.conversionSummary
+                        if (summary != null && summary.documentId == document.id) {
+                            _libraryImportState.value = current.copy(
+                                conversionSummary = summary.copy(
+                                    storedPagesBytes = updatedStatus.storedPagesBytes,
+                                    originalPdfBytes = 0L,
+                                    originalPdfExists = false
+                                )
+                            )
+                        }
+                    }
+                    is LibraryImportState.Warning -> {
+                        val summary = current.conversionSummary
+                        if (summary != null && summary.documentId == document.id) {
+                            _libraryImportState.value = current.copy(
+                                conversionSummary = summary.copy(
+                                    storedPagesBytes = updatedStatus.storedPagesBytes,
+                                    originalPdfBytes = 0L,
+                                    originalPdfExists = false
+                                )
+                            )
+                        }
+                    }
+                    else -> Unit
+                }
+            }
         }
     }
 
@@ -1367,6 +1513,7 @@ class MedMasteryViewModel(
                 _libraryImportState.value = LibraryImportState.Idle
             }
             repository.deleteLibraryDocument(document, deleteNotesAndCards)
+            _libraryDiskRevision.value++
         }
     }
 
@@ -1640,6 +1787,8 @@ class MedMasteryViewModel(
     // --- Phase 3K: Anki Deck Import (.tsv, .csv, .apkg) ---
 
     fun importAnkiDeckUri(uri: Uri) {
+        val previousPreview = _ankiDeckImportState.value as? AnkiDeckImportUiState.Preview
+        AnkiDeckMediaStore.deleteStagedDir(previousPreview?.draft?.stagedMediaDir)
         viewModelScope.launch {
             _ankiDeckImportState.value = AnkiDeckImportUiState.Loading("Reading deck file...")
             val outcome = withContext(Dispatchers.IO) {
@@ -1657,14 +1806,18 @@ class MedMasteryViewModel(
         val draft = preview.draft
         viewModelScope.launch {
             val entities = AnkiDeckImporter.toAnkiCardEntities(draft)
-            val saved = repository.saveImportedAnkiDeck(draft.deckSlug, entities)
+            val saved = repository.saveImportedAnkiDeck(draft.deckSlug, entities, draft.stagedMediaDir)
             _ankiDeckImportState.value = if (saved) {
                 AnkiDeckImportUiState.Saved(
                     AnkiDeckImportSummary(
                         deckName = draft.deckName,
                         totalSaved = entities.size,
                         skippedCount = draft.skippedCount,
-                        hasSkippedMedia = draft.hasSkippedMedia
+                        savedMediaCount = draft.savedMediaCount,
+                        skippedTooLargeCount = draft.skippedTooLargeCount,
+                        skippedAudioVideoCount = draft.skippedAudioVideoCount,
+                        totalMediaCount = draft.totalMediaCount,
+                        mediaLimitExceeded = draft.mediaLimitExceeded
                     )
                 )
             } else {
@@ -1674,6 +1827,8 @@ class MedMasteryViewModel(
     }
 
     fun dismissAnkiDeckImport() {
+        val previousPreview = _ankiDeckImportState.value as? AnkiDeckImportUiState.Preview
+        AnkiDeckMediaStore.deleteStagedDir(previousPreview?.draft?.stagedMediaDir)
         _ankiDeckImportState.value = AnkiDeckImportUiState.Idle
     }
 
