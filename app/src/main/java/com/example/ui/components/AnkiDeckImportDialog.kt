@@ -29,10 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.data.local.ANKI_DECK_MEDIA_SKIPPED_MESSAGE
 import com.example.data.local.AnkiDeckImportDraft
 
 @Composable
@@ -47,108 +45,126 @@ fun AnkiDeckImportPreviewDialog(
         onDismissRequest = onCancel,
         title = { Text(stringResource(id = R.string.anki_import_deck_preview_title)) },
         text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 340.dp)
+                    .testTag("anki_deck_preview_list"),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                    shape = MaterialTheme.shapes.small,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = draft.deckName,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.testTag("anki_deck_preview_name")
-                        )
-                        Text(
-                            text = "${draft.cards.size} cards · ${draft.skippedCount} skipped",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.testTag("anki_deck_preview_counts")
-                        )
-                    }
-                }
-
-                if (draft.hasSkippedMedia) {
+                item {
                     Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
                         shape = MaterialTheme.shapes.small,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier.padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Info,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
                             Text(
-                                text = ANKI_DECK_MEDIA_SKIPPED_MESSAGE,
+                                text = draft.deckName,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.testTag("anki_deck_preview_name")
+                            )
+                            Text(
+                                text = "${draft.cards.size} cards · ${draft.skippedCount} skipped",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.testTag("anki_deck_preview_media_notice")
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.testTag("anki_deck_preview_counts")
                             )
                         }
                     }
                 }
 
-                Text(
-                    text = "First ${previewCards.size} of ${draft.cards.size} cards",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 260.dp)
-                        .testTag("anki_deck_preview_list"),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    itemsIndexed(previewCards, key = { _, card -> card.id }) { index, card ->
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                            ),
+                if (draft.hasMediaWarning) {
+                    item {
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = MaterialTheme.shapes.small,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("anki_deck_preview_card_${index + 1}")
+                                .testTag("anki_deck_preview_media_notice")
                         ) {
-                            Column(
+                            Row(
                                 modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Info,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier
+                                        .padding(top = 2.dp)
+                                        .size(16.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    draft.mediaNotices.forEach { notice ->
+                                        Text(
+                                            text = notice,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Text(
+                        text = "First ${previewCards.size} of ${draft.cards.size} cards",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                itemsIndexed(previewCards, key = { _, card -> card.id }) { index, card ->
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("anki_deck_preview_card_${index + 1}")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                shape = MaterialTheme.shapes.extraSmall
                             ) {
                                 Text(
-                                    text = if (card.isCloze) "Front (Cloze)" else "Front",
+                                    text = card.track.shortBadge,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.SemiBold
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
+                            }
+                            AnkiHtmlCardWebView(
+                                html = card.front,
+                                mediaDir = draft.stagedMediaDir,
+                                baseFontSizeSp = 13f,
+                                testTag = "anki_deck_preview_front_${index + 1}"
+                            )
+                            if (card.back.isNotBlank()) {
                                 Text(
-                                    text = card.front,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis
+                                    text = "Back:",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                if (card.back.isNotBlank()) {
-                                    Text(
-                                        text = "Back: ${card.back}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                AnkiHtmlCardWebView(
+                                    html = card.back,
+                                    mediaDir = draft.stagedMediaDir,
+                                    baseFontSizeSp = 13f,
+                                    testTag = "anki_deck_preview_back_${index + 1}"
+                                )
                             }
                         }
                     }

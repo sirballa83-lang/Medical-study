@@ -9,7 +9,11 @@ import com.example.data.model.LARGE_LIBRARY_FILE_THRESHOLD_BYTES
 import com.example.data.model.LibraryDocFormat
 import com.example.data.model.LibrarySearchResult
 import com.example.data.model.MAX_LIBRARY_FILE_BYTES
+import com.example.data.model.PdfConversionQuality
+import com.example.data.model.PdfConversionResultSummary
+import com.example.data.model.PdfImportStorageMode
 import com.example.data.model.PendingLargeLibraryImport
+import com.example.data.model.PendingPdfImportOptions
 import com.example.data.model.SCANNED_PDF_WARNING_MESSAGE
 import com.example.data.model.SUBJECT_OTHER_ID
 import com.example.data.model.estimateLibraryImportTimeText
@@ -19,6 +23,7 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -28,12 +33,23 @@ import java.util.UUID
 import kotlin.coroutines.coroutineContext
 
 sealed interface LibraryImportOutcome {
-    data class Success(val document: DocumentEntity, val message: String) : LibraryImportOutcome
-    data class ScannedPdf(val document: DocumentEntity, val message: String) : LibraryImportOutcome
+    data class Success(
+        val document: DocumentEntity,
+        val message: String,
+        val conversionSummary: PdfConversionResultSummary? = null
+    ) : LibraryImportOutcome
+
+    data class ScannedPdf(
+        val document: DocumentEntity,
+        val message: String,
+        val conversionSummary: PdfConversionResultSummary? = null
+    ) : LibraryImportOutcome
+
     data class Incomplete(
         val checkpoint: IncompleteLibraryImportCheckpoint,
         val message: String
     ) : LibraryImportOutcome
+
     data class Error(val message: String) : LibraryImportOutcome
 }
 
@@ -42,6 +58,10 @@ sealed interface LibraryUriInspection {
         val fileName: String,
         val format: LibraryDocFormat,
         val knownSizeBytes: Long?
+    ) : LibraryUriInspection
+
+    data class RequiresPdfImportChoice(
+        val pending: PendingPdfImportOptions
     ) : LibraryUriInspection
 
     data class RequiresLargeFileConfirmation(
@@ -152,6 +172,19 @@ object LibraryStorageAndExtractor {
             )
         }
 
+        if (format == LibraryDocFormat.PDF) {
+            return@withContext LibraryUriInspection.RequiresPdfImportChoice(
+                pending = PendingPdfImportOptions(
+                    uri = uri,
+                    fileName = cleanDisplayName,
+                    fileSizeBytes = knownSize,
+                    estimatedImportTime = knownSize?.let { estimateLibraryImportTimeText(it) },
+                    isLargeFile = false,
+                    subjectTrackId = subjectTrackId
+                )
+            )
+        }
+
         LibraryUriInspection.Ready(
             fileName = cleanDisplayName,
             format = format,
@@ -164,9 +197,13 @@ object LibraryStorageAndExtractor {
         db: MedMasteryDatabase,
         uri: Uri,
         subjectTrackId: String = SUBJECT_OTHER_ID,
+        storageMode: PdfImportStorageMode = PdfImportStorageMode.KEEP_ORIGINAL,
+        quality: PdfConversionQuality = PdfConversionQuality.STANDARD,
         onCopying: (String) -> Unit = {},
         onCopyProgress: (copiedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
-        onExtractingProgress: (currentPage: Int, totalPages: Int) -> Unit = { _, _ -> }
+        onExtractingProgress: (currentPage: Int, totalPages: Int) -> Unit = { _, _ -> },
+        onConvertingProgress: (currentPage: Int, totalPages: Int) -> Unit = { _, _ -> },
+        pdfSessionFactory: (Context, String) -> Result<PdfDocumentSession> = AndroidPdfDocumentSession::openFromLibrary
     ): LibraryImportOutcome = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
         val meta = queryUriMetadata(resolver, uri)
@@ -210,7 +247,7 @@ object LibraryStorageAndExtractor {
             is LibraryCopyResult.Error -> return@withContext LibraryImportOutcome.Error(copyResult.message)
         }
 
-        // Extract text incrementally & store DocumentEntity + DocumentPageEntity rows
+        // Extract text incrementally & store DocumentEntity + DocumentPageEntity rows (+ optional WebP pages)
         extractAndPersistStoredFile(
             context = context,
             db = db,
@@ -222,7 +259,11 @@ object LibraryStorageAndExtractor {
             format = format,
             subjectTrackId = subjectTrackId,
             fileSizeBytes = copiedBytes,
-            onExtractingProgress = onExtractingProgress
+            storageMode = storageMode,
+            quality = quality,
+            onExtractingProgress = onExtractingProgress,
+            onConvertingProgress = onConvertingProgress,
+            pdfSessionFactory = pdfSessionFactory
         )
     }
 
@@ -309,9 +350,14 @@ object LibraryStorageAndExtractor {
         subjectTrackId: String = SUBJECT_OTHER_ID,
         fileSizeBytes: Long = storedFile.length(),
         startFromPage: Int = 1,
-        onExtractingProgress: (currentPage: Int, totalPages: Int) -> Unit = { _, _ -> }
+        storageMode: PdfImportStorageMode = PdfImportStorageMode.KEEP_ORIGINAL,
+        quality: PdfConversionQuality = PdfConversionQuality.STANDARD,
+        onExtractingProgress: (currentPage: Int, totalPages: Int) -> Unit = { _, _ -> },
+        onConvertingProgress: (currentPage: Int, totalPages: Int) -> Unit = { _, _ -> },
+        pdfSessionFactory: (Context, String) -> Result<PdfDocumentSession> = AndroidPdfDocumentSession::openFromLibrary
     ): LibraryImportOutcome = withContext(Dispatchers.IO) {
         var extractionStarted = false
+        var conversionStarted = false
         var activeCheckpoint: IncompleteLibraryImportCheckpoint? = null
         var insertedDocumentCreatedNow = false
 
@@ -430,7 +476,7 @@ object LibraryStorageAndExtractor {
                     }
 
                     LibraryImportCheckpointPrefs.clear(context)
-                    val finalDoc = db.documentDao().getDocumentById(documentId)
+                    var finalDoc = db.documentDao().getDocumentById(documentId)
                         ?: DocumentEntity(
                             id = documentId,
                             title = title,
@@ -445,15 +491,62 @@ object LibraryStorageAndExtractor {
                             importedAt = System.currentTimeMillis()
                         )
 
+                    var conversionSummary: PdfConversionResultSummary? = null
+                    if (storageMode == PdfImportStorageMode.STORE_COMPRESSED_PAGES) {
+                        conversionStarted = true
+                        IncompletePdfConversionPrefs.save(
+                            context = context,
+                            documentId = documentId,
+                            storedFileName = storedFileName,
+                            synchronous = true
+                        )
+                        val conversionOutcome = PdfPageImageStore.convertPdfToWebpPages(
+                            context = context,
+                            documentId = documentId,
+                            storedFileName = storedFileName,
+                            expectedPageCount = totalPages,
+                            quality = quality,
+                            onConvertingProgress = onConvertingProgress,
+                            sessionFactory = pdfSessionFactory
+                        )
+                        when (conversionOutcome) {
+                            is PdfPagesConversionOutcome.Failed -> {
+                                cleanupAbortedPdfConversion(
+                                    context = context,
+                                    db = db,
+                                    documentId = documentId,
+                                    storedFile = storedFile
+                                )
+                                return@withContext LibraryImportOutcome.Error(conversionOutcome.message)
+                            }
+                            is PdfPagesConversionOutcome.Success -> {
+                                IncompletePdfConversionPrefs.clear(context)
+                                val originalBytesOnDisk = if (storedFile.exists()) storedFile.length() else fileSizeBytes
+                                val totalTrackedBytes = originalBytesOnDisk + conversionOutcome.storedPagesBytes
+                                db.documentDao().updateFileSizeBytes(documentId, totalTrackedBytes)
+                                finalDoc = finalDoc.copy(fileSizeBytes = totalTrackedBytes)
+                                conversionSummary = PdfConversionResultSummary(
+                                    documentId = documentId,
+                                    documentTitle = title,
+                                    storedPagesBytes = conversionOutcome.storedPagesBytes,
+                                    originalPdfBytes = originalBytesOnDisk,
+                                    originalPdfExists = storedFile.exists()
+                                )
+                            }
+                        }
+                    }
+
                     if (!hasText) {
                         LibraryImportOutcome.ScannedPdf(
                             document = finalDoc,
-                            message = SCANNED_PDF_WARNING_MESSAGE
+                            message = SCANNED_PDF_WARNING_MESSAGE,
+                            conversionSummary = conversionSummary
                         )
                     } else {
                         LibraryImportOutcome.Success(
                             document = finalDoc,
-                            message = "Imported \"$title\" ($totalPages pages)."
+                            message = "Imported \"$title\" ($totalPages pages).",
+                            conversionSummary = conversionSummary
                         )
                     }
                 }
@@ -499,16 +592,34 @@ object LibraryStorageAndExtractor {
                 }
             }
         } catch (ce: CancellationException) {
-            if (!extractionStarted) {
-                storedFile.delete()
-                if (insertedDocumentCreatedNow) {
-                    runCatching { db.documentDao().deleteDocumentById(documentId) }
+            withContext(NonCancellable) {
+                if (conversionStarted) {
+                    cleanupAbortedPdfConversion(
+                        context = context,
+                        db = db,
+                        documentId = documentId,
+                        storedFile = storedFile
+                    )
+                } else if (!extractionStarted) {
+                    storedFile.delete()
+                    if (insertedDocumentCreatedNow) {
+                        runCatching { db.documentDao().deleteDocumentById(documentId) }
+                    }
+                } else {
+                    activeCheckpoint?.let { LibraryImportCheckpointPrefs.save(context, it, synchronous = true) }
                 }
-            } else {
-                activeCheckpoint?.let { LibraryImportCheckpointPrefs.save(context, it, synchronous = true) }
             }
             throw ce
         } catch (e: Throwable) {
+            if (conversionStarted) {
+                cleanupAbortedPdfConversion(
+                    context = context,
+                    db = db,
+                    documentId = documentId,
+                    storedFile = storedFile
+                )
+                return@withContext LibraryImportOutcome.Error(PdfPageImageStore.CONVERSION_INCOMPLETE_MESSAGE)
+            }
             val savedCheckpoint = activeCheckpoint
             if (extractionStarted && savedCheckpoint != null && savedCheckpoint.lastSavedPage > 0) {
                 LibraryImportCheckpointPrefs.save(context, savedCheckpoint, synchronous = true)
@@ -528,6 +639,25 @@ object LibraryStorageAndExtractor {
                 )
             }
         }
+    }
+
+    private suspend fun cleanupAbortedPdfConversion(
+        context: Context,
+        db: MedMasteryDatabase,
+        documentId: String,
+        storedFile: File
+    ) {
+        PdfPageImageStore.deleteDocumentFolder(context, documentId)
+        if (storedFile.exists()) {
+            storedFile.delete()
+        }
+        runCatching {
+            db.searchIndexDao().deleteLibraryPagesForDocument(documentId)
+            db.documentDao().deletePagesForDocument(documentId)
+            db.documentDao().deleteDocumentById(documentId)
+        }
+        LibraryImportCheckpointPrefs.clear(context)
+        IncompletePdfConversionPrefs.clear(context)
     }
 
     fun splitTextIntoPages(text: String, targetChars: Int = TEXT_PAGE_TARGET_CHARS): List<String> {

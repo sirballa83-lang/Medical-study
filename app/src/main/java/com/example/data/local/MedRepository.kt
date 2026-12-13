@@ -14,6 +14,8 @@ import com.example.data.model.IncompleteLibraryImportCheckpoint
 import com.example.data.model.LIBRARY_NOTES_NOTEBOOK_ID
 import com.example.data.model.LibrarySearchResult
 import com.example.data.model.MAX_LIBRARY_NOTE_CHARS
+import com.example.data.model.PdfConversionQuality
+import com.example.data.model.PdfImportStorageMode
 import com.example.data.model.QBankSourceFilter
 import com.example.data.model.SUBJECT_OTHER_ID
 import com.example.data.model.TestSessionEngine
@@ -23,6 +25,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.UUID
 
 private const val TAG = "MedRepository"
@@ -698,9 +701,17 @@ class MedRepository(
 
     suspend fun deleteAnkiCard(id: String) = withContext(Dispatchers.IO) {
         try {
+            val existing = if (id.startsWith("import_deck_")) db.ankiCardDao().getById(id) else null
             db.withTransaction {
                 db.ankiCardDao().deleteById(id)
                 db.searchIndexDao().deleteByGroupAndItemId(AppSearchGroup.ANKI.name, id)
+            }
+            if (existing != null) {
+                val deckSlug = AnkiDeckImporter.toDeckSlug(existing.subjectTrackId)
+                val prefix = "import_deck_${deckSlug}_"
+                if (db.ankiCardDao().getImportedCardIds().none { it.startsWith(prefix) }) {
+                    AnkiDeckMediaStore.deleteDeckMediaDir(context, deckSlug)
+                }
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to delete Anki card", e)
@@ -750,18 +761,26 @@ class MedRepository(
     suspend fun importLibraryDocument(
         uri: Uri,
         subjectTrackId: String = SUBJECT_OTHER_ID,
+        storageMode: PdfImportStorageMode = PdfImportStorageMode.KEEP_ORIGINAL,
+        quality: PdfConversionQuality = PdfConversionQuality.STANDARD,
         onCopying: (String) -> Unit = {},
         onCopyProgress: (copiedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
-        onExtractingProgress: (currentPage: Int, totalPages: Int) -> Unit = { _, _ -> }
+        onExtractingProgress: (currentPage: Int, totalPages: Int) -> Unit = { _, _ -> },
+        onConvertingProgress: (currentPage: Int, totalPages: Int) -> Unit = { _, _ -> },
+        pdfSessionFactory: (Context, String) -> Result<PdfDocumentSession> = AndroidPdfDocumentSession::openFromLibrary
     ): LibraryImportOutcome = withContext(Dispatchers.IO) {
         LibraryStorageAndExtractor.importDocumentFromUri(
             context = context,
             db = db,
             uri = uri,
             subjectTrackId = subjectTrackId,
+            storageMode = storageMode,
+            quality = quality,
             onCopying = onCopying,
             onCopyProgress = onCopyProgress,
-            onExtractingProgress = onExtractingProgress
+            onExtractingProgress = onExtractingProgress,
+            onConvertingProgress = onConvertingProgress,
+            pdfSessionFactory = pdfSessionFactory
         )
     }
 
@@ -788,9 +807,62 @@ class MedRepository(
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to remove incomplete library import DB rows", e)
             } finally {
+                PdfPageImageStore.deleteDocumentFolder(context, checkpoint.documentId)
                 LibraryStorageAndExtractor.deleteStoredFile(context, checkpoint.storedFileName)
                 LibraryImportCheckpointPrefs.clear(context)
+                if (IncompletePdfConversionPrefs.load(context)?.documentId == checkpoint.documentId) {
+                    IncompletePdfConversionPrefs.clear(context)
+                }
             }
+        }
+
+    suspend fun cleanupInterruptedPdfConversions(): Boolean = withContext(Dispatchers.IO) {
+        val marker = IncompletePdfConversionPrefs.load(context)
+        val diskIds = PdfPageImageStore.findInterruptedConversionDocumentIds(context)
+        val targetIds = buildSet {
+            if (marker != null && marker.documentId.isNotBlank()) add(marker.documentId)
+            addAll(diskIds)
+        }
+        if (targetIds.isEmpty()) return@withContext false
+
+        for (docId in targetIds) {
+            val storedName = runCatching { db.documentDao().getDocumentById(docId)?.storedFileName }.getOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?: marker?.takeIf { it.documentId == docId }?.storedFileName?.takeIf { it.isNotBlank() }
+                ?: "$docId.pdf"
+            PdfPageImageStore.deleteDocumentFolder(context, docId)
+            LibraryStorageAndExtractor.deleteStoredFile(context, storedName)
+            runCatching {
+                db.withTransaction {
+                    db.searchIndexDao().deleteLibraryPagesForDocument(docId)
+                    db.documentDao().deletePagesForDocument(docId)
+                    db.documentDao().deleteDocumentById(docId)
+                }
+            }
+            if (LibraryImportCheckpointPrefs.load(context)?.documentId == docId) {
+                LibraryImportCheckpointPrefs.clear(context)
+            }
+        }
+        IncompletePdfConversionPrefs.clear(context)
+        true
+    }
+
+    suspend fun deleteOriginalPdfForDocument(document: DocumentEntity): DocumentDiskStorageStatus? =
+        withContext(Dispatchers.IO) {
+            if (!PdfPageImageStore.hasCompletedStoredPages(context, document.id)) {
+                return@withContext null
+            }
+            val deleted = LibraryStorageAndExtractor.deleteStoredFile(context, document.storedFileName)
+            if (!deleted) {
+                return@withContext null
+            }
+            val updatedStatus = PdfPageImageStore.getDocumentDiskStatus(context, document)
+            try {
+                db.documentDao().updateFileSizeBytes(document.id, updatedStatus.storedPagesBytes)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to update fileSizeBytes after deleting original PDF", e)
+            }
+            updatedStatus
         }
 
     suspend fun renameLibraryDocument(documentId: String, newTitle: String) = withContext(Dispatchers.IO) {
@@ -981,9 +1053,13 @@ class MedRepository(
                 db.documentDao().deletePagesForDocument(document.id)
                 db.documentDao().deleteDocumentById(document.id)
             }
+            PdfPageImageStore.deleteDocumentFolder(context, document.id)
             LibraryStorageAndExtractor.deleteStoredFile(context, document.storedFileName)
             if (LibraryImportCheckpointPrefs.load(context)?.documentId == document.id) {
                 LibraryImportCheckpointPrefs.clear(context)
+            }
+            if (IncompletePdfConversionPrefs.load(context)?.documentId == document.id) {
+                IncompletePdfConversionPrefs.clear(context)
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to delete library document", e)
@@ -1062,7 +1138,8 @@ class MedRepository(
 
     suspend fun saveImportedAnkiDeck(
         deckSlug: String,
-        cards: List<AnkiCardEntity>
+        cards: List<AnkiCardEntity>,
+        stagedMediaDir: File? = null
     ): Boolean = withContext(Dispatchers.IO) {
         try {
             val prefix = "import_deck_${deckSlug}_"
@@ -1078,6 +1155,7 @@ class MedRepository(
                     upsertAnkiCardsInIndex(cards)
                 }
             }
+            AnkiDeckMediaStore.promoteStagedMediaToDeck(context, stagedMediaDir, deckSlug)
             true
         } catch (e: Exception) {
             Log.e(TAG, "Failed to save imported Anki deck ($deckSlug)", e)
@@ -1122,7 +1200,11 @@ class MedRepository(
 
     suspend fun removeImportedKnowledge(): ImportedKnowledgeRemovalResult = withContext(Dispatchers.IO) {
         try {
-            db.withTransaction {
+            val deckSlugs = db.ankiCardDao().getAllOnce()
+                .filter { it.id.startsWith("import_deck_") }
+                .map { AnkiDeckImporter.toDeckSlug(it.subjectTrackId) }
+                .distinct()
+            val result = db.withTransaction {
                 val notesRemoved = db.notebookNoteDao().deleteImportedNotes()
                 val cardsRemoved = db.ankiCardDao().deleteImportedCards()
                 db.searchIndexDao().deleteImportedByGroup(AppSearchGroup.NOTES.name)
@@ -1132,6 +1214,8 @@ class MedRepository(
                     cardsRemoved = cardsRemoved
                 )
             }
+            AnkiDeckMediaStore.deleteAllImportedDeckMedia(context, deckSlugs)
+            result
         } catch (e: Exception) {
             Log.e(TAG, "Failed to remove imported knowledge from Room", e)
             ImportedKnowledgeRemovalResult(notesRemoved = 0, cardsRemoved = 0)

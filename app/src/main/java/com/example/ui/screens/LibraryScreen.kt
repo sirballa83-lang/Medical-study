@@ -68,25 +68,36 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.local.AnkiCardEntity
 import com.example.data.local.DocumentBookmarkEntity
 import com.example.data.local.DocumentEntity
 import com.example.data.local.DocumentSummaryEntity
 import com.example.data.local.LibrarySummaryUiState
 import com.example.data.local.NotebookNoteEntity
+import com.example.data.local.PdfPageImageStore
 import com.example.data.model.LibraryImportState
 import com.example.data.model.LibrarySearchResult
 import com.example.data.model.LibrarySubjects
+import com.example.data.model.PdfConversionQuality
+import com.example.data.model.PdfImportStorageMode
 import com.example.data.model.PendingLargeLibraryImport
+import com.example.data.model.PendingPdfImportOptions
 import com.example.data.model.SUBJECT_OTHER_ID
 import com.example.data.model.SummaryLength
 import com.example.data.model.formatLibrarySize
+import com.example.ui.components.DeleteOriginalPdfConfirmDialog
 import com.example.ui.components.DocumentSummariesDialog
+import com.example.ui.components.LargePdfImportConfirmDialog
 import com.example.ui.components.LibrarySummaryFlowDialog
+import com.example.ui.components.PdfConversionSummaryBlock
+import com.example.ui.components.PdfImportOptionsDialog
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -132,6 +143,15 @@ fun LibraryScreen(
     onCancelLargeImport: () -> Unit = {},
     onResumeIncompleteImport: () -> Unit = {},
     onDiscardIncompleteImport: () -> Unit = {},
+    pendingPdfImport: PendingPdfImportOptions? = null,
+    onSelectPdfStorageMode: (PdfImportStorageMode) -> Unit = {},
+    onSelectPdfQuality: (PdfConversionQuality) -> Unit = {},
+    onConfirmPdfImport: () -> Unit = {},
+    onCancelPdfImport: () -> Unit = {},
+    onSelectLargeImportStorageMode: (PdfImportStorageMode) -> Unit = {},
+    onSelectLargeImportQuality: (PdfConversionQuality) -> Unit = {},
+    libraryDiskRevision: Int = 0,
+    onDeleteOriginalPdf: (DocumentEntity) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val openDocumentLauncher = rememberLauncherForActivityResult(
@@ -150,13 +170,16 @@ fun LibraryScreen(
     var renameDraft by remember { mutableStateOf("") }
     var docToChangeSubject by remember { mutableStateOf<DocumentEntity?>(null) }
     var docToDelete by remember { mutableStateOf<DocumentEntity?>(null) }
+    var docToDeleteOriginalPdf by remember { mutableStateOf<DocumentEntity?>(null) }
     var docForSummaries by remember { mutableStateOf<DocumentEntity?>(null) }
 
-    val totalLibraryBytes = remember(documents) { documents.sumOf { it.fileSizeBytes } }
+    val totalLibraryBytes = remember(documents, libraryDiskRevision) { documents.sumOf { it.fileSizeBytes } }
     val dateFormatter = remember { SimpleDateFormat("MMM d, yyyy", Locale.getDefault()) }
     val numberFormatter = remember { NumberFormat.getIntegerInstance(Locale.getDefault()) }
 
-    val isBusy = importState is LibraryImportState.Copying || importState is LibraryImportState.Extracting
+    val isBusy = importState is LibraryImportState.Copying ||
+        importState is LibraryImportState.Extracting ||
+        importState is LibraryImportState.Converting
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -270,7 +293,10 @@ fun LibraryScreen(
                         state = importState,
                         onDismiss = onDismissImportStatus,
                         onResumeIncomplete = onResumeIncompleteImport,
-                        onDiscardIncomplete = onDiscardIncompleteImport
+                        onDiscardIncomplete = onDiscardIncompleteImport,
+                        onRequestDeleteOriginalPdfById = { docId ->
+                            docToDeleteOriginalPdf = documents.firstOrNull { it.id == docId }
+                        }
                     )
                 }
             }
@@ -395,6 +421,7 @@ fun LibraryScreen(
                         document = doc,
                         bookmarks = bookmarksByDoc[doc.id].orEmpty(),
                         summaryCount = docSummaries.size,
+                        libraryDiskRevision = libraryDiskRevision,
                         formattedDate = dateFormatter.format(Date(doc.importedAt)),
                         formattedChars = numberFormatter.format(doc.characterCount),
                         onOpen = { onOpenDocument(doc.id, null) },
@@ -407,6 +434,7 @@ fun LibraryScreen(
                             renameDraft = doc.title
                         },
                         onChangeSubject = { docToChangeSubject = doc },
+                        onRequestDeleteOriginalPdf = { docToDeleteOriginalPdf = doc },
                         onDelete = { docToDelete = doc }
                     )
                 }
@@ -582,52 +610,37 @@ fun LibraryScreen(
         )
     }
 
-    // Large File (> 50 MB) Confirmation Dialog
+    // PDF Import Storage Options Dialog (<= 50 MB PDFs)
+    pendingPdfImport?.let { pending ->
+        PdfImportOptionsDialog(
+            pending = pending,
+            onSelectStorageMode = onSelectPdfStorageMode,
+            onSelectQuality = onSelectPdfQuality,
+            onConfirm = onConfirmPdfImport,
+            onDismiss = onCancelPdfImport
+        )
+    }
+
+    // Large File (> 50 MB) Confirmation Dialog (with PDF storage options for PDFs)
     pendingLargeImport?.let { pending ->
-        AlertDialog(
-            onDismissRequest = onCancelLargeImport,
-            title = { Text("Import large PDF?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = pending.fileName,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Size: ${formatLibrarySize(pending.fileSizeBytes)}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.testTag("library_large_import_size")
-                    )
-                    Text(
-                        text = "Estimated import time: ${pending.estimatedImportTime}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.testTag("library_large_import_eta")
-                    )
-                    Text(
-                        text = "The file will be copied and indexed in the background so you can keep using the app.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+        LargePdfImportConfirmDialog(
+            pending = pending,
+            onSelectStorageMode = onSelectLargeImportStorageMode,
+            onSelectQuality = onSelectLargeImportQuality,
+            onConfirm = onConfirmLargeImport,
+            onDismiss = onCancelLargeImport
+        )
+    }
+
+    // Delete Original PDF Confirmation Dialog
+    docToDeleteOriginalPdf?.let { target ->
+        DeleteOriginalPdfConfirmDialog(
+            document = target,
+            onConfirmDeleteOriginal = {
+                onDeleteOriginalPdf(target)
+                docToDeleteOriginalPdf = null
             },
-            confirmButton = {
-                Button(
-                    onClick = onConfirmLargeImport,
-                    modifier = Modifier.testTag("library_large_import_confirm")
-                ) {
-                    Text("Continue")
-                }
-            },
-            dismissButton = {
-                OutlinedButton(
-                    onClick = onCancelLargeImport,
-                    modifier = Modifier.testTag("library_large_import_cancel")
-                ) {
-                    Text("Cancel")
-                }
-            },
-            modifier = Modifier.testTag("library_large_import_dialog")
+            onDismiss = { docToDeleteOriginalPdf = null }
         )
     }
 }
@@ -637,7 +650,8 @@ private fun LibraryImportBanner(
     state: LibraryImportState,
     onDismiss: () -> Unit,
     onResumeIncomplete: () -> Unit = {},
-    onDiscardIncomplete: () -> Unit = {}
+    onDiscardIncomplete: () -> Unit = {},
+    onRequestDeleteOriginalPdfById: (String) -> Unit = {}
 ) {
     when (state) {
         is LibraryImportState.Idle -> Unit
@@ -698,6 +712,37 @@ private fun LibraryImportBanner(
                     )
                     Text(
                         text = "You can keep using the app while indexing finishes.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                    )
+                    LinearProgressIndicator(
+                        progress = { fraction },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+        is LibraryImportState.Converting -> {
+            val fraction = if (state.totalPages > 0) {
+                (state.currentPage.toFloat() / state.totalPages.toFloat()).coerceIn(0f, 1f)
+            } else 0f
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("library_converting_banner")
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Converting page ${state.currentPage} of ${state.totalPages} — ${state.fileName}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text(
+                        text = "Compressing pages to WebP images on this device...",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                     )
@@ -781,25 +826,36 @@ private fun LibraryImportBanner(
                     .fillMaxWidth()
                     .testTag("library_success_banner")
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = state.message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.minimumInteractiveComponentSize()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Dismiss message"
+                        Text(
+                            text = state.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Dismiss message"
+                            )
+                        }
+                    }
+                    state.conversionSummary?.let { summary ->
+                        PdfConversionSummaryBlock(
+                            summary = summary,
+                            onRequestDeleteOriginalPdf = onRequestDeleteOriginalPdfById
                         )
                     }
                 }
@@ -812,31 +868,42 @@ private fun LibraryImportBanner(
                     .fillMaxWidth()
                     .testTag("library_warning_banner")
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.WarningAmber,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                    Text(
-                        text = state.message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.minimumInteractiveComponentSize()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Dismiss warning"
+                            imageVector = Icons.Default.WarningAmber,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Text(
+                            text = state.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Dismiss warning"
+                            )
+                        }
+                    }
+                    state.conversionSummary?.let { summary ->
+                        PdfConversionSummaryBlock(
+                            summary = summary,
+                            onRequestDeleteOriginalPdf = onRequestDeleteOriginalPdfById
                         )
                     }
                 }
@@ -940,6 +1007,7 @@ private fun LibraryDocumentCard(
     document: DocumentEntity,
     bookmarks: List<DocumentBookmarkEntity>,
     summaryCount: Int,
+    libraryDiskRevision: Int,
     formattedDate: String,
     formattedChars: String,
     onOpen: () -> Unit,
@@ -949,14 +1017,19 @@ private fun LibraryDocumentCard(
     onViewSummaries: () -> Unit,
     onRename: () -> Unit,
     onChangeSubject: () -> Unit,
+    onRequestDeleteOriginalPdf: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val context = LocalContext.current
     var menuExpanded by remember { mutableStateOf(false) }
     val isPdf = document.mimeType == "application/pdf"
     val formatBadge = when {
         isPdf -> "PDF"
         document.originalFileName.lowercase().endsWith(".md") -> "MD"
         else -> "TXT"
+    }
+    val diskStatus = remember(document.id, document.storedFileName, document.fileSizeBytes, libraryDiskRevision) {
+        if (isPdf) PdfPageImageStore.getDocumentDiskStatus(context, document) else null
     }
 
     Card(
@@ -1028,12 +1101,43 @@ private fun LibraryDocumentCard(
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
+                        if (diskStatus?.hasStoredPages == true) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                shape = RoundedCornerShape(50.dp)
+                            ) {
+                                Text(
+                                    text = if (diskStatus.hasOriginalPdf) "Images + PDF" else "Images only",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
                     }
                     Text(
                         text = "${document.pageCount} ${if (document.pageCount == 1) "page" else "pages"} · Resume p. ${document.lastPageRead} · $formattedChars chars · ${formatLibrarySize(document.fileSizeBytes)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (diskStatus?.hasStoredPages == true) {
+                        Text(
+                            text = if (diskStatus.hasOriginalPdf) {
+                                "Stored pages: ${formatLibrarySize(diskStatus.storedPagesBytes)} · Original PDF: ${formatLibrarySize(diskStatus.originalPdfBytes)}"
+                            } else {
+                                "Stored pages: ${formatLibrarySize(diskStatus.storedPagesBytes)} · Original PDF removed"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        if (diskStatus.storedPagesLargerThanOriginal) {
+                            Text(
+                                text = stringResource(id = R.string.library_pdf_converted_larger_warning),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
                     Text(
                         text = if (document.hasExtractableText) {
                             "Imported $formattedDate · Tap to read"
@@ -1193,6 +1297,16 @@ private fun LibraryDocumentCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Summaries ($summaryCount)")
+                }
+                if (diskStatus?.hasStoredPages == true && diskStatus.hasOriginalPdf) {
+                    OutlinedButton(
+                        onClick = onRequestDeleteOriginalPdf,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("library_doc_delete_original_pdf_${document.id}")
+                    ) {
+                        Text(stringResource(id = R.string.library_pdf_delete_original_button))
+                    }
                 }
             }
         }

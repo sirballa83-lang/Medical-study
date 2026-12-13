@@ -5,11 +5,16 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.os.Looper
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -22,6 +27,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -59,6 +65,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import java.io.File
 
@@ -351,7 +358,10 @@ class Phase3IPdfPageReaderTest {
 
             val fakeSession = TrackingPdfSession(pageCount = totalPages)
 
+            var clipboardManagerRef: androidx.compose.ui.platform.ClipboardManager? = null
+            var teardownComposition by mutableStateOf(false)
             composeRule.setContent {
+                if (teardownComposition) return@setContent
                 val docs by repo.allDocuments.collectAsState(initial = emptyList())
                 val docPages by repo.observeDocumentPages(doc.id).collectAsState(initial = emptyList())
                 val allBookmarks by repo.allDocumentBookmarks.collectAsState(initial = emptyList())
@@ -360,6 +370,7 @@ class Phase3IPdfPageReaderTest {
                 val activeDoc = docs.firstOrNull { it.id == doc.id } ?: doc
                 val docNotes = notes.filter { it.sourceDocumentId == doc.id }
                 val docsById = docs.associateBy { it.id }
+                clipboardManagerRef = LocalClipboardManager.current
 
                 MedMasteryTheme {
                     ReaderScreen(
@@ -379,8 +390,12 @@ class Phase3IPdfPageReaderTest {
                         onSaveNote = { targetDoc, page, excerpt, comment ->
                             runBlocking { repo.saveLibraryNote(targetDoc, page, excerpt, comment) }
                         },
-                        onUpdateNote = { _, _, _ -> },
-                        onDeleteNote = { },
+                        onUpdateNote = { noteId, excerpt, comment ->
+                            runBlocking { repo.updateLibraryNote(noteId, excerpt, comment) }
+                        },
+                        onDeleteNote = { noteId ->
+                            runBlocking { repo.deleteLibraryNote(noteId) }
+                        },
                         onCreateAnkiCard = { _, _, _, _, _ -> },
                         onOpenAsk = { _, _ -> },
                         pdfSessionFactory = { _, _ -> Result.success(fakeSession) }
@@ -390,14 +405,20 @@ class Phase3IPdfPageReaderTest {
 
             composeRule.waitForIdle()
 
-            // Page view is default for PDFs & renders continuous vertical list
-            composeRule.onNodeWithTag("reader_mode_page_view").assertIsSelected()
-            composeRule.onNodeWithTag("reader_mode_text_view").assertIsNotSelected()
+            // Unified reader has NO Page view / Text view toggle and shows page picture directly
+            composeRule.onNodeWithTag("reader_mode_toggle").assertDoesNotExist()
+            composeRule.onNodeWithTag("reader_mode_page_view").assertDoesNotExist()
+            composeRule.onNodeWithTag("reader_mode_text_view").assertDoesNotExist()
             composeRule.onNodeWithTag("reader_top_bar_title").assertIsDisplayed()
+            composeRule.onNodeWithTag("reader_pdf_search_button").assertIsDisplayed()
+            composeRule.onNodeWithTag("reader_copy_text_button").assertIsDisplayed()
+            composeRule.onNodeWithTag("reader_notes_button").assertIsDisplayed()
+            composeRule.onNodeWithTag("reader_go_to_page_button").assertIsDisplayed()
+            composeRule.onNodeWithTag("reader_zoom_control_button").assertIsDisplayed()
             composeRule.onNodeWithTag("reader_pdf_scroll_list").assertIsDisplayed()
             composeRule.onNodeWithTag("reader_pdf_page_image_1").assertIsDisplayed()
 
-            // Clutter removed from Page view
+            // Clutter and inline Text view controls removed from main PDF reader
             composeRule.onNodeWithTag("reader_prev_button").assertDoesNotExist()
             composeRule.onNodeWithTag("reader_next_button").assertDoesNotExist()
             composeRule.onNodeWithTag("reader_page_input").assertDoesNotExist()
@@ -467,45 +488,87 @@ class Phase3IPdfPageReaderTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("reader_scroll_page_indicator").assertDoesNotExist()
 
-            // Switch to Text view -> keeps Font size, bookmarks, Select mode, Save as note, and Notes list
-            composeRule.onNodeWithTag("reader_mode_text_view").performClick()
+            // Tap Copy text -> opens bottom sheet with font selector, selectable page text, Copy page, Save as note
+            composeRule.onNodeWithTag("reader_copy_text_button").performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithTag("reader_mode_text_view").assertIsSelected()
+            composeRule.onNodeWithTag("reader_copy_text_sheet").assertIsDisplayed()
+            composeRule.onNodeWithText("Page 35 of 50").assertIsDisplayed()
             composeRule.onNodeWithTag("reader_font_small").assertIsDisplayed()
-
-            composeRule.onNodeWithTag("reader_bookmark_button").performClick()
+            composeRule.onNodeWithTag("reader_font_large").performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithTag("reader_list")
-                .performScrollToNode(hasTestTag("reader_bookmark_chip_35"))
-            composeRule.onNodeWithTag("reader_bookmark_chip_35").assertIsDisplayed()
+            composeRule.onNodeWithTag("reader_font_large").assertIsSelected()
+            composeRule.onNodeWithTag("reader_copy_page_text").assertIsDisplayed()
 
-            composeRule.onNodeWithTag("reader_list")
-                .performScrollToNode(hasTestTag("reader_page_text"))
-            composeRule.onNodeWithTag("reader_page_text").assertIsDisplayed()
+            // Copy page copies whole page 35 text
+            composeRule.onNodeWithTag("reader_copy_page_button").performClick()
+            composeRule.waitForIdle()
+            assertTrue(clipboardManagerRef?.getText()?.text.orEmpty().contains("Page 35: Sepsis bundle"))
 
-            composeRule.onNodeWithTag("reader_list")
-                .performScrollToNode(hasTestTag("reader_select_mode_button"))
-            composeRule.onNodeWithTag("reader_select_mode_button").performScrollTo().performClick()
+            // Swiping down closes Copy text panel and stays on page 35 picture
+            composeRule.onNodeWithTag("reader_copy_text_sheet").performTouchInput { swipeDown() }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("reader_copy_text_sheet").assertDoesNotExist()
+            composeRule.onNodeWithTag("reader_pdf_page_image_35").assertIsDisplayed()
+
+            // Reopen Copy text -> Save as note saves note with page 35
+            composeRule.onNodeWithTag("reader_copy_text_button").performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("reader_save_as_note_button").performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithText("Save note").performClick()
+            composeRule.onNodeWithTag("save_note_comment_input").performTextReplacement("Target MAP >= 65")
+            composeRule.onNodeWithTag("confirm_save_library_note").performClick()
             composeRule.waitForIdle()
+            composeRule.onNodeWithTag("reader_pdf_page_image_35").assertIsDisplayed()
 
-            composeRule.onNodeWithTag("reader_list")
-                .performScrollToNode(hasText("Notes from this document (1)"))
-            composeRule.onNodeWithText("Notes from this document (1)").assertIsDisplayed()
+            val savedDocNotes = runBlocking {
+                db.notebookNoteDao().getAllOnce().filter { it.sourceDocumentId == doc.id }
+            }
+            assertEquals(1, savedDocNotes.size)
+            val savedNote = savedDocNotes.first()
+            assertEquals(35, savedNote.sourcePage)
+            assertEquals("Target MAP >= 65", savedNote.userComment)
 
-            // Verify saved library note + untouched QBank attempts, notes, Anki cards, and Test Mode blocks
+            // Tap Notes icon -> shows saved notes with page number, edit and delete
+            composeRule.onNodeWithTag("reader_notes_button").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("reader_notes_sheet").assertIsDisplayed()
+            composeRule.onNodeWithText("Notes (1)").assertIsDisplayed()
+            composeRule.onNodeWithText("From: Harrison Tables & Diagrams, p. 35").assertIsDisplayed()
+
+            // Edit note
+            composeRule.onNodeWithTag("edit_library_note_${savedNote.id}").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("edit_note_comment_input").performTextReplacement("Updated MAP target")
+            composeRule.onNodeWithTag("confirm_edit_library_note").performClick()
+            composeRule.waitForIdle()
+            assertEquals("Updated MAP target", runBlocking { db.notebookNoteDao().getById(savedNote.id)?.userComment })
+
+            // Delete note
+            composeRule.onNodeWithTag("delete_library_note_${savedNote.id}").performClick()
+            composeRule.waitUntil(timeoutMillis = 3000L) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                runBlocking { db.notebookNoteDao().getById(savedNote.id) == null } &&
+                    runCatching {
+                        composeRule.onNodeWithTag("reader_notes_empty").assertIsDisplayed()
+                        true
+                    }.getOrDefault(false)
+            }
+            composeRule.onNodeWithTag("reader_notes_empty").assertIsDisplayed()
+            composeRule.onNodeWithTag("reader_notes_sheet_close").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("reader_pdf_page_image_35").assertIsDisplayed()
+
+            // Verify untouched QBank attempts, existing notes, Anki cards, and Test Mode blocks
             runBlocking {
-                val allNotes = db.notebookNoteDao().getAllOnce()
-                assertTrue(allNotes.any { it.sourceDocumentId == doc.id && it.sourcePage == 35 })
+                assertFalse(db.notebookNoteDao().getAllOnce().any { it.id == savedNote.id })
                 assertNotNull(db.notebookNoteDao().getById("existing_note_1"))
                 assertNotNull(db.ankiCardDao().getById("existing_card_1"))
                 assertEquals(1, db.vignetteAttemptDao().getAllOnce().size)
                 assertNotNull(db.testBlockDao().getById("block_keep_1"))
                 assertNotNull(db.documentDao().getDocumentById(doc.id))
             }
+            teardownComposition = true
+            composeRule.waitForIdle()
         } finally {
             db.close()
         }
@@ -617,5 +680,59 @@ class Phase3IPdfPageReaderTest {
         composeRule.onNodeWithTag("reader_pdf_scroll_list").assertDoesNotExist()
         composeRule.onNodeWithTag("reader_page_text").assertIsDisplayed()
         composeRule.onNodeWithTag("reader_select_mode_button").assertIsDisplayed()
+    }
+
+    @Test
+    fun `blank page in searchable PDF shows No text stored for this page in Copy text sheet`() {
+        val doc = DocumentEntity(
+            id = "doc_blank_page_pdf",
+            title = "Diagram & Blank Page Atlas",
+            originalFileName = "Diagram_Atlas.pdf",
+            storedFileName = "doc_blank_page_pdf.pdf",
+            mimeType = "application/pdf",
+            subjectTrackId = SubjectTrack.INTERNAL_MEDICINE.id,
+            pageCount = 3,
+            characterCount = 50,
+            fileSizeBytes = 2048L,
+            hasExtractableText = true,
+            lastPageRead = 2
+        )
+        val session = TrackingPdfSession(pageCount = 3)
+
+        composeRule.setContent {
+            MedMasteryTheme {
+                ReaderScreen(
+                    document = doc,
+                    pages = listOf(
+                        DocumentPageEntity(documentId = doc.id, pageNumber = 1, text = "Page 1 has searchable text."),
+                        DocumentPageEntity(documentId = doc.id, pageNumber = 2, text = ""),
+                        DocumentPageEntity(documentId = doc.id, pageNumber = 3, text = "Page 3 also has text.")
+                    ),
+                    bookmarks = emptyList(),
+                    documentNotes = emptyList(),
+                    documentsById = mapOf(doc.id to doc),
+                    initialPageOverride = 2,
+                    onBack = {},
+                    onUpdateLastPageRead = { _, _ -> },
+                    onToggleBookmark = { _, _ -> },
+                    onSaveNote = { _, _, _, _ -> },
+                    onUpdateNote = { _, _, _ -> },
+                    onDeleteNote = {},
+                    onCreateAnkiCard = { _, _, _, _, _ -> },
+                    onOpenAsk = { _, _ -> },
+                    pdfSessionFactory = { _, _ -> Result.success(session) }
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("reader_pdf_page_image_2").assertIsDisplayed()
+        composeRule.onNodeWithTag("reader_copy_text_button").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("reader_copy_blank_page_message").assertIsDisplayed()
+        composeRule.onNodeWithText("No text stored for this page.").assertIsDisplayed()
+        composeRule.onNodeWithTag("reader_copy_page_button").assertIsNotEnabled()
+        composeRule.onNodeWithTag("reader_save_as_note_button").assertIsNotEnabled()
     }
 }

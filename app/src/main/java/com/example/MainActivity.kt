@@ -337,6 +337,8 @@ private fun MedMasteryAppShell(
     val sendToAiState by viewModel.sendToAiState.collectAsStateWithLifecycle()
     val documentsById = remember(libraryDocuments) { libraryDocuments.associateBy { it.id } }
     val libraryImportState by viewModel.libraryImportState.collectAsStateWithLifecycle()
+    val pendingPdfImportOptions by viewModel.pendingPdfImportOptions.collectAsStateWithLifecycle()
+    val libraryDiskRevision by viewModel.libraryDiskRevision.collectAsStateWithLifecycle()
     val knowledgeImportState by viewModel.knowledgeImportState.collectAsStateWithLifecycle()
     val ankiDeckImportState by viewModel.ankiDeckImportState.collectAsStateWithLifecycle()
     val removeImportedKnowledgeState by viewModel.removeImportedKnowledgeState.collectAsStateWithLifecycle()
@@ -595,7 +597,16 @@ private fun MedMasteryAppShell(
                             onConfirmLargeImport = viewModel::confirmLargeLibraryImport,
                             onCancelLargeImport = viewModel::cancelLargeLibraryImport,
                             onResumeIncompleteImport = viewModel::resumeIncompleteLibraryImport,
-                            onDiscardIncompleteImport = viewModel::discardIncompleteLibraryImport
+                            onDiscardIncompleteImport = viewModel::discardIncompleteLibraryImport,
+                            pendingPdfImport = pendingPdfImportOptions,
+                            onSelectPdfStorageMode = viewModel::selectPdfImportStorageMode,
+                            onSelectPdfQuality = viewModel::selectPdfImportQuality,
+                            onConfirmPdfImport = viewModel::confirmPdfImportOptions,
+                            onCancelPdfImport = viewModel::cancelPdfImportOptions,
+                            onSelectLargeImportStorageMode = viewModel::selectLargeImportStorageMode,
+                            onSelectLargeImportQuality = viewModel::selectLargeImportQuality,
+                            libraryDiskRevision = libraryDiskRevision,
+                            onDeleteOriginalPdf = viewModel::deleteOriginalPdfToSaveSpace
                         )
                     }
                     composable("library_notes") {

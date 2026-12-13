@@ -71,11 +71,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.data.local.ANKI_DECK_MEDIA_SKIPPED_MESSAGE
 import com.example.data.local.AiVerificationKeys
 import com.example.data.local.AnkiCardEntity
 import com.example.data.local.AnkiDeckImportUiState
 import com.example.data.local.AnkiDeckImporter
+import com.example.data.local.AnkiDeckMediaStore
 import com.example.data.local.AppSearchEngine
 import com.example.data.local.DocumentEntity
 import com.example.data.local.RemoveImportedKnowledgeDialogState
@@ -87,6 +87,7 @@ import com.example.data.model.formatLibrarySourceLabel
 import com.example.ui.AiTaskState
 import com.example.ui.components.AiContentVerificationBar
 import com.example.ui.components.AnkiDeckImportPreviewDialog
+import com.example.ui.components.AnkiHtmlCardWebView
 import com.example.ui.components.DeleteImportedItemsDialog
 import kotlinx.coroutines.yield
 
@@ -358,12 +359,14 @@ fun AnkiStudioScreen(
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onTertiaryContainer
                                         )
-                                        if (summary.hasSkippedMedia) {
-                                            Text(
-                                                text = ANKI_DECK_MEDIA_SKIPPED_MESSAGE,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onTertiaryContainer
-                                            )
+                                        if (summary.hasMediaWarning) {
+                                            summary.mediaNotices.forEach { notice ->
+                                                Text(
+                                                    text = notice,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                                                )
+                                            }
                                         }
                                     }
                                     IconButton(
@@ -500,14 +503,14 @@ fun AnkiStudioScreen(
                             AnkiStudyCardItem(
                                 card = card,
                                 documentsById = documentsById,
-                                isCloze = card.track == AnkiCardTrack.CLOZE_TSV.name,
+                                isCloze = AnkiCardTrack.isClozeTrack(card.track),
                                 isVerified = verifyKey in verifiedKeys,
                                 onToggleVerified = { checked -> onToggleVerified(verifyKey, checked) },
                                 onToggleMastered = { onToggleMastered(card) },
                                 onDelete = { onDeleteCard(card.id) },
                                 onSendToAi = {
-                                    val cleanFront = cleanAnkiHtml(card.front)
-                                    val cleanBack = cleanAnkiHtml(card.back)
+                                    val cleanFront = AppSearchEngine.cleanAnkiMarkup(card.front, preserveNewlines = true)
+                                    val cleanBack = AppSearchEngine.cleanAnkiMarkup(card.back, preserveNewlines = true)
                                     val bodyText = buildString {
                                         append("Front: ")
                                         append(cleanFront)
@@ -517,7 +520,7 @@ fun AnkiStudioScreen(
                                         }
                                         if (card.extra.isNotBlank()) {
                                             append("\n\nTags: ")
-                                            append(cleanAnkiHtml(card.extra))
+                                            append(AppSearchEngine.cleanAnkiMarkup(card.extra, preserveNewlines = true))
                                         }
                                     }
                                     onSendToAi(
@@ -691,8 +694,8 @@ fun AnkiStudioScreen(
                     onToggleMastered = { onToggleMastered(card) },
                     onDelete = { onDeleteCard(card.id) },
                     onSendToAi = {
-                        val cleanFront = cleanAnkiHtml(card.front)
-                        val cleanBack = cleanAnkiHtml(card.back)
+                        val cleanFront = AppSearchEngine.cleanAnkiMarkup(card.front, preserveNewlines = true)
+                        val cleanBack = AppSearchEngine.cleanAnkiMarkup(card.back, preserveNewlines = true)
                         val sourceLabel = if (card.sourceDocumentId.isNotBlank()) {
                             formatLibrarySourceLabel(
                                 activeDocumentTitle = documentsById[card.sourceDocumentId]?.title,
@@ -709,7 +712,7 @@ fun AnkiStudioScreen(
                             append(cleanBack)
                             if (card.sourceDocumentId.isBlank() && card.extra.isNotBlank()) {
                                 append("\n\nPearl: ")
-                                append(cleanAnkiHtml(card.extra))
+                                append(AppSearchEngine.cleanAnkiMarkup(card.extra, preserveNewlines = true))
                             }
                         }
                         onSendToAi(
@@ -765,16 +768,6 @@ fun AnkiStudioScreen(
     }
 }
 
-private fun cleanAnkiHtml(raw: String): String =
-    raw.replace("<br>", "\n")
-        .replace("<br/>", "\n")
-        .replace("<br />", "\n")
-        .replace("<b>", "")
-        .replace("</b>", "")
-        .replace("<i>", "")
-        .replace("</i>", "")
-        .trim()
-
 @Composable
 private fun AnkiStudyCardItem(
     card: AnkiCardEntity,
@@ -790,6 +783,22 @@ private fun AnkiStudyCardItem(
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val subjectLabel = SubjectTrack.entries.find { it.id == card.subjectTrackId }?.shortName ?: card.subjectTrackId
+    val parsedTrack = AnkiCardTrack.fromName(card.track)
+    val trackBadgeText = parsedTrack?.takeIf { it.isDeckImportTrack }?.shortBadge
+        ?: "$subjectLabel · ${if (isCloze) "CLOZE TSV" else "BASIC HTML"}"
+    val deckMediaDir = remember(card.id, card.subjectTrackId) {
+        if (card.id.startsWith("import_deck_")) {
+            AnkiDeckMediaStore.getDeckMediaDir(context, AnkiDeckImporter.toDeckSlug(card.subjectTrackId))
+        } else {
+            null
+        }
+    }
+    val frontFontSizeSp = MaterialTheme.typography.bodyLarge.fontSize.let {
+        if (it.isSp) it.value else 16f
+    }
+    val backFontSizeSp = MaterialTheme.typography.bodyMedium.fontSize.let {
+        if (it.isSp) it.value else 14f
+    }
 
     Card(
         onClick = { revealed = !revealed },
@@ -813,7 +822,7 @@ private fun AnkiStudyCardItem(
                         shape = MaterialTheme.shapes.extraSmall
                     ) {
                         Text(
-                            text = "$subjectLabel · ${if (isCloze) "CLOZE TSV" else "BASIC HTML"}",
+                            text = trackBadgeText,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -839,26 +848,27 @@ private fun AnkiStudyCardItem(
                 }
             }
 
-            SelectionContainer {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = card.front.replace("<br>", "\n").replace("<b>", "").replace("</b>", "").replace("<i>", "").replace("</i>", ""),
-                        style = MaterialTheme.typography.bodyLarge
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                AnkiHtmlCardWebView(
+                    html = card.front,
+                    mediaDir = deckMediaDir,
+                    baseFontSizeSp = frontFontSizeSp,
+                    onCardTap = { revealed = !revealed },
+                    testTag = "anki_card_front_webview_${card.id}"
+                )
 
-                    if (card.sourceDocumentId.isNotBlank()) {
-                        val sourceLabel = formatLibrarySourceLabel(
-                            activeDocumentTitle = documentsById[card.sourceDocumentId]?.title,
-                            fallbackDocumentTitle = card.extra,
-                            page = card.sourcePage
-                        )
-                        Text(
-                            text = sourceLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.testTag("anki_source_${card.id}")
-                        )
-                    }
+                if (card.sourceDocumentId.isNotBlank()) {
+                    val sourceLabel = formatLibrarySourceLabel(
+                        activeDocumentTitle = documentsById[card.sourceDocumentId]?.title,
+                        fallbackDocumentTitle = card.extra,
+                        page = card.sourcePage
+                    )
+                    Text(
+                        text = sourceLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.testTag("anki_source_${card.id}")
+                    )
                 }
             }
 
@@ -874,33 +884,25 @@ private fun AnkiStudyCardItem(
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
                     shape = MaterialTheme.shapes.small,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("anki_card_revealed_${card.id}")
                 ) {
-                    SelectionContainer {
-                        Column(
-                            modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            val cleanedBack = card.back
-                                .replace("<br>", "\n")
-                                .replace("<b>", "")
-                                .replace("</b>", "")
-                                .replace("<i>", "")
-                                .replace("</i>", "")
-                            if (cleanedBack.isNotBlank()) {
-                                Text(
-                                    text = cleanedBack,
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                            } else if (isCloze) {
-                                Text(
-                                    text = "Cloze prompt (inline answer)",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            if (card.sourceDocumentId.isBlank() && card.extra.isNotBlank()) {
-                                val extraPrefix = if (card.id.startsWith("import_deck_")) "Tags" else "Pearl"
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (card.back.isNotBlank()) {
+                            AnkiHtmlCardWebView(
+                                html = card.back,
+                                mediaDir = deckMediaDir,
+                                baseFontSizeSp = backFontSizeSp,
+                                testTag = "anki_card_back_webview_${card.id}"
+                            )
+                        }
+                        if (card.sourceDocumentId.isBlank() && card.extra.isNotBlank()) {
+                            val extraPrefix = if (card.id.startsWith("import_deck_")) "Tags" else "Pearl"
+                            SelectionContainer {
                                 Text(
                                     text = "$extraPrefix: ${card.extra}",
                                     style = MaterialTheme.typography.bodySmall,

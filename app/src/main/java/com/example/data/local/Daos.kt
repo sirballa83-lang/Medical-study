@@ -527,6 +527,9 @@ interface DocumentDao {
     @Query("UPDATE documents SET lastPageRead = :page WHERE id = :id")
     suspend fun updateLastPageRead(id: String, page: Int)
 
+    @Query("UPDATE documents SET fileSizeBytes = :fileSizeBytes WHERE id = :id")
+    suspend fun updateFileSizeBytes(id: String, fileSizeBytes: Long)
+
     @Query("DELETE FROM documents WHERE id = :id")
     suspend fun deleteDocumentById(id: String)
 

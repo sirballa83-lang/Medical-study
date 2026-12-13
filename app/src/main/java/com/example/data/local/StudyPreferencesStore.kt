@@ -30,6 +30,7 @@ private const val KEY_LAST_IMPORT_REMOVAL_AT = "last_imported_removal_at"
 private const val KEY_LAST_IMPORT_REMOVAL_CLOUD = "last_imported_removal_cloud"
 private const val KEY_LAST_IMPORT_REMOVAL_ERROR = "last_imported_removal_error"
 private const val KEY_INCOMPLETE_LIBRARY_IMPORT_JSON = "incomplete_library_import_json"
+private const val KEY_INCOMPLETE_PDF_CONVERSION_JSON = "incomplete_pdf_conversion_json"
 
 data class ImportedKnowledgeRemovalRecord(
     val totalRemoved: Int,
@@ -159,6 +160,13 @@ class StudyPreferencesStore(context: Context) {
 
     fun clearIncompleteLibraryImport() {
         LibraryImportCheckpointPrefs.clear(prefs)
+    }
+
+    fun getIncompletePdfConversion(): IncompletePdfConversionMarker? =
+        IncompletePdfConversionPrefs.load(prefs)
+
+    fun clearIncompletePdfConversion() {
+        IncompletePdfConversionPrefs.clear(prefs)
     }
 
     private fun loadPlannerState(): StudyPlannerState {
@@ -339,5 +347,66 @@ object LibraryImportCheckpointPrefs {
 
     internal fun clear(prefs: android.content.SharedPreferences) {
         prefs.edit().remove(KEY_INCOMPLETE_LIBRARY_IMPORT_JSON).apply()
+    }
+}
+
+data class IncompletePdfConversionMarker(
+    val documentId: String,
+    val storedFileName: String
+)
+
+object IncompletePdfConversionPrefs {
+    fun load(context: Context): IncompletePdfConversionMarker? {
+        val prefs = context.applicationContext.getSharedPreferences(
+            PREFS_STUDY_FEATURES,
+            Context.MODE_PRIVATE
+        )
+        return load(prefs)
+    }
+
+    fun save(
+        context: Context,
+        documentId: String,
+        storedFileName: String,
+        synchronous: Boolean = true
+    ) {
+        val prefs = context.applicationContext.getSharedPreferences(
+            PREFS_STUDY_FEATURES,
+            Context.MODE_PRIVATE
+        )
+        val json = JSONObject()
+            .put("documentId", documentId)
+            .put("storedFileName", storedFileName)
+        val editor = prefs.edit().putString(KEY_INCOMPLETE_PDF_CONVERSION_JSON, json.toString())
+        if (synchronous) {
+            editor.commit()
+        } else {
+            editor.apply()
+        }
+    }
+
+    fun clear(context: Context) {
+        val prefs = context.applicationContext.getSharedPreferences(
+            PREFS_STUDY_FEATURES,
+            Context.MODE_PRIVATE
+        )
+        clear(prefs)
+    }
+
+    internal fun load(prefs: android.content.SharedPreferences): IncompletePdfConversionMarker? {
+        val raw = prefs.getString(KEY_INCOMPLETE_PDF_CONVERSION_JSON, null) ?: return null
+        if (raw.isBlank()) return null
+        return try {
+            val json = JSONObject(raw)
+            val documentId = json.optString("documentId", "").trim()
+            val storedFileName = json.optString("storedFileName", "").trim()
+            if (documentId.isEmpty()) null else IncompletePdfConversionMarker(documentId, storedFileName)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    internal fun clear(prefs: android.content.SharedPreferences) {
+        prefs.edit().remove(KEY_INCOMPLETE_PDF_CONVERSION_JSON).commit()
     }
 }
