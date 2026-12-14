@@ -47,7 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -59,6 +59,7 @@ import com.example.data.model.ExamTrack
 import com.example.data.model.SubjectTrack
 import com.example.ui.AiTaskState
 import com.example.ui.components.AiContentVerificationBar
+import com.example.ui.util.ExternalLinkOpener
 
 @Composable
 fun SocraticTutorScreen(
@@ -80,7 +81,7 @@ fun SocraticTutorScreen(
     var useHighThinking by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
-    val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
 
     LaunchedEffect(targetMessageId, messages) {
         val targetId = targetMessageId ?: return@LaunchedEffect
@@ -344,12 +345,7 @@ fun SocraticTutorScreen(
                                                 }
                                                 if (urlPart.startsWith("http")) {
                                                     AssistChip(
-                                                        onClick = {
-                                                            try {
-                                                                uriHandler.openUri(urlPart)
-                                                            } catch (_: Exception) {
-                                                            }
-                                                        },
+                                                        onClick = { ExternalLinkOpener.open(context, urlPart) },
                                                         label = { Text("Open Source") }
                                                     )
                                                 }

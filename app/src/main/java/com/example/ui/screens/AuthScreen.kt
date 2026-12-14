@@ -57,6 +57,7 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.example.R
+import com.example.data.local.MedMasteryDatabase
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -65,6 +66,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -193,6 +195,17 @@ fun AuthScreen(
     var isAutoSigningIn by remember { mutableStateOf(allowAutoSignIn) }
     var isButtonLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var dbVignetteCount by remember { mutableStateOf(0) }
+
+    LaunchedEffect(context) {
+        dbVignetteCount = withContext(Dispatchers.IO) {
+            try {
+                MedMasteryDatabase.getInstance(context).vignetteDao().count()
+            } catch (_: Exception) {
+                0
+            }
+        }
+    }
 
     LaunchedEffect(allowAutoSignIn) {
         if (!allowAutoSignIn) {
@@ -274,12 +287,16 @@ fun AuthScreen(
                     ) {
                         AuthHighlightRow(
                             icon = Icons.Default.Quiz,
-                            title = "1,410+ OnCourse Clinical Vignettes",
+                            title = if (dbVignetteCount > 0) {
+                                "$dbVignetteCount OnCourse Clinical Vignettes"
+                            } else {
+                                "OnCourse Clinical Vignettes"
+                            },
                             subtitle = "5-phase reasoning chains, distractor audits & STG/ATLS comparisons"
                         )
                         AuthHighlightRow(
                             icon = Icons.Default.LibraryBooks,
-                            title = "13 Audited Subject Notebooks",
+                            title = "Audited Subject Notebooks",
                             subtitle = "Cloud-synced bookmarks and cleaned lecture notes"
                         )
                         AuthHighlightRow(

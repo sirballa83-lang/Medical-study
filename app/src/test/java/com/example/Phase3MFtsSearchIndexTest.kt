@@ -36,7 +36,7 @@ import com.example.data.model.StudyPlannerState
 import com.example.data.model.SubjectTrack
 import com.example.ui.CloudSyncState
 import com.example.ui.MedMasteryViewModel
-import com.example.ui.screens.CommandHubScreen
+import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.MedMasteryTheme
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -401,32 +401,23 @@ class Phase3MFtsSearchIndexTest {
             composeRule.setContent {
                 val rebuildUiState = viewModel.searchIndexRebuildState.collectAsState().value
                 MedMasteryTheme {
-                    CommandHubScreen(
-                        selectedExamTrack = ExamTrack.USMLE_STEP_3,
-                        plannerState = StudyPlannerState(),
-                        readResourceCount = 0,
-                        notes = emptyList(),
-                        vignettes = emptyList(),
-                        attempts = emptyList(),
-                        wrongAnswerCount = 0,
-                        ankiCards = emptyList(),
+                    SettingsScreen(
                         userDisplayName = "Guest",
                         userEmail = "",
                         cloudSyncState = CloudSyncState.Guest,
                         onSignIn = {},
                         onSignOut = {},
-                        onSelectExamTrack = {},
-                        onOpenSubjectQBank = {},
-                        onNavigateNotebooks = {},
-                        onNavigateTutor = {},
-                        onNavigateAnki = {},
-                        onNavigatePlanner = {},
-                        onNavigateResources = {},
-                        onNavigateWrongAnswers = {},
-                        onNavigateProgress = {},
+                        vignetteCount = 0,
+                        notebookNoteCount = 0,
+                        ankiCardCount = 0,
                         libraryDocumentCount = 0,
-                        libraryTotalBytes = 0L,
-                        onNavigateLibrary = {},
+                        importedNotesCount = 0,
+                        importedCardsCount = 0,
+                        deleteImportedState = com.example.data.local.RemoveImportedKnowledgeDialogState.Closed,
+                        lastImportedRemoval = null,
+                        onOpenDeleteImportedItems = {},
+                        onConfirmDeleteImportedItems = {},
+                        onDismissDeleteImportedItems = {},
                         searchIndexRebuildState = rebuildUiState,
                         onRebuildSearchIndex = viewModel::rebuildSearchIndex
                     )
@@ -448,7 +439,7 @@ class Phase3MFtsSearchIndexTest {
                 assertEquals(0, repo.searchAppWideAll("CoronaryAneurysmRisk", true).getValue(AppSearchGroup.NOTES).totalCount)
             }
 
-            composeRule.onNodeWithTag("command_hub_list")
+            composeRule.onNodeWithTag("settings_list")
                 .performScrollToNode(hasTestTag("rebuild_search_index_button"))
             composeRule.onNodeWithTag("rebuild_search_index_button").performClick()
 
@@ -458,7 +449,7 @@ class Phase3MFtsSearchIndexTest {
                 state is SearchIndexRebuildState.Completed &&
                     runBlocking { db.searchIndexDao().count() } == expectedTotal
             }
-            composeRule.onNodeWithTag("command_hub_list")
+            composeRule.onNodeWithTag("settings_list")
                 .performScrollToNode(hasTestTag("rebuild_search_index_status"))
             composeRule.onNodeWithTag("rebuild_search_index_status").assertIsDisplayed()
 

@@ -64,4 +64,20 @@
     <string name="library_pdf_converted_larger_warning">Stored pages are larger than the original PDF. Keeping the original is recommended.</string>
     <string name="library_pdf_conversion_incomplete_error">Conversion did not finish. Import the file again.</string>
     <string name="anki_card_display_error">This card could not be displayed</string>
+    <string name="nav_settings">Settings</string>
+    <string name="cd_settings">Settings</string>
+    <string name="home_todays_plan_title">Today\'s plan</string>
+    <string name="home_set_exam_date">Set an exam date</string>
+    <string name="home_open_planner">Open Planner</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_account_title">Account</string>
+    <string name="settings_about_content_title">About my content</string>
+    <string name="settings_maintenance_title">Maintenance</string>
+    <string name="settings_developer_title">Developer</string>
+    <string name="portal_see_all">See all</string>
+    <string name="portal_requires_login">Requires your login</string>
+    <string name="portal_google_sign_in">Google sign-in</string>
+    <string name="resources_search_placeholder">Search guidelines, references, tools…</string>
+    <string name="resources_no_matches">No matching links</string>
+    <string name="resources_footer_notice">Links open in your browser. Content belongs to its owner. Check guideline dates against the source.</string>
 </resources>

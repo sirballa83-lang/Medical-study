@@ -279,7 +279,7 @@ fun ProgressScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "Weakest Subjects First (All 10 Tracks)",
+                        text = "Weakest Subjects First",
                         style = MaterialTheme.typography.titleLarge
                     )
                     Text(

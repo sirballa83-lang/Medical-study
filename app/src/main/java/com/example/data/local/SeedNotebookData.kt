@@ -1,67 +1,21 @@
 package com.example.data.local
 
-import com.example.data.model.ExternalResourceLink
 import com.example.data.model.InternalGuidelineDoc
 import com.example.data.model.NotebookSpec
 import com.example.data.model.SubjectTrack
 
 object SeedNotebookData {
 
-    val externalResources: List<ExternalResourceLink> = listOf(
-        ExternalResourceLink(
-            id = "res_perplexity",
-            title = "Perplexity Medical Search",
-            category = "External Research",
-            description = "Rapid literature & 2025-2026 guideline cross-verification.",
-            url = "https://www.perplexity.ai"
-        ),
-        ExternalResourceLink(
-            id = "res_medscape",
-            title = "Medscape Reference",
-            category = "External Research",
-            description = "Drug dosing, renal adjustments, and emergency monographs.",
-            url = "https://reference.medscape.com"
-        ),
-        ExternalResourceLink(
-            id = "res_who",
-            title = "WHO Consolidated Guidelines",
-            category = "International / ERMP",
-            description = "WHO 2025 PPH (E-MOTIVE), HIV/TB, Malaria, IMNCI, and EML.",
-            url = "https://www.who.int/publications/guidelines"
-        ),
-        ExternalResourceLink(
-            id = "res_efda",
-            title = "Ethiopian STG & EFDA Portal",
-            category = "Ethiopian Protocol",
-            description = "Ethiopian Standard Treatment Guidelines (4th Ed. / 2021) & EML.",
-            url = "https://www.efda.gov.et"
-        ),
-        ExternalResourceLink(
-            id = "res_acc",
-            title = "ACC / AHA Clinical Guidelines",
-            category = "USMLE Step 3",
-            description = "ACS, HFrEF GDMT, Stroke, and Valvular Heart Disease updates.",
-            url = "https://www.acc.org/guidelines"
-        ),
-        ExternalResourceLink(
-            id = "res_facs",
-            title = "ACS ATLS Trauma Resources",
-            category = "Surgery / ATLS",
-            description = "ATLS 11th Edition trauma resuscitation and airway algorithms.",
-            url = "https://www.facs.org/quality-programs/trauma/education/advanced-trauma-life-support/"
-        )
-    )
-
     val internalGuidelines: List<InternalGuidelineDoc> = listOf(
         InternalGuidelineDoc(
             id = "doc_ermp_papers",
             title = "ERMP (2019-2022) & EMLE 2021 QBank",
             category = "ERMP 2027 Core",
-            summary = "Consolidated third-order vignettes & full Socratic 5-phase case analyses across 1,407 QBank asset cases (599 ERMP 2019-2021 + 140 ERMP 2022 + 668 EMLE 2021; 1,417 total base vignettes with 10 Step 3 core cases).",
+            summary = "Consolidated third-order vignettes & full Socratic 5-phase case analyses from the ERMP 2019-2021, ERMP 2022, EMLE 2021, and USMLE Step 3 core archives.",
             keyHighlights = listOf(
-                "EMLE 2021 Upgraded Socratic Bank (668 cases, Sep1-Oct5): Individually authored clinical probes, deductive chains, option-by-option distractor audits, 3-column Phase 4 Ethiopian STG vs. international guideline matrices, and cross-system transfer follow-ups.",
-                "ERMP 2022 v2 Clinical Set (140 5-option cases, Q1-Q137 & U1-U12): Bespoke 5-phase reasoning chains & option-by-option distractor audits covering White-Coat vs Masked HTN, Salbutamol rescue vs Prednisolone in acute asthma, Nephrogenic DI, MgSO4 eclampsia prophylaxis, HIV VL <1000 vaginal delivery, and EGD-first for melena.",
-                "ERMP 2019-2021 Recall & Core Archive (599 cases): Full Ethiopian STG 2021, ACC/AHA, ACOG, ATLS 11th Ed., and WHO protocol cross-audits."
+                "EMLE 2021 Upgraded Socratic Bank: Individually authored clinical probes, deductive chains, option-by-option distractor audits, 3-column Phase 4 Ethiopian STG vs. international guideline matrices, and cross-system transfer follow-ups.",
+                "ERMP 2022 v2 Clinical Set: Bespoke 5-phase reasoning chains & option-by-option distractor audits covering White-Coat vs Masked HTN, Salbutamol rescue vs Prednisolone in acute asthma, Nephrogenic DI, MgSO4 eclampsia prophylaxis, HIV VL <1000 vaginal delivery, and EGD-first for melena.",
+                "ERMP 2019-2021 Recall & Core Archive: Full Ethiopian STG 2021, ACC/AHA, ACOG, ATLS 11th Ed., and WHO protocol cross-audits."
             )
         ),
         InternalGuidelineDoc(

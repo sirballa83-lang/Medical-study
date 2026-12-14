@@ -38,8 +38,8 @@ import com.example.data.remote.ImportedKnowledgeCloudCleaner
 import com.example.ui.AiTaskState
 import com.example.ui.CloudSyncState
 import com.example.ui.screens.AnkiStudioScreen
-import com.example.ui.screens.CommandHubScreen
 import com.example.ui.screens.KnowledgeHubScreen
+import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.MedMasteryTheme
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -631,7 +631,7 @@ class Phase3HRemoveImportedKnowledgeTest {
     }
 
     @Test
-    fun `command hub link shows confirmation dialog, cancels cleanly, reports removed count, and second tap shows zero`() {
+    fun `settings maintenance Delete imported items confirms before removing, cancels cleanly, reports removed count, and second tap shows zero`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.getSharedPreferences("med_mastery_study_features", Context.MODE_PRIVATE).edit().clear().commit()
         val db = openInMemoryDb(context)
@@ -654,58 +654,49 @@ class Phase3HRemoveImportedKnowledgeTest {
             )
 
             composeRule.setContent {
+                val notes by repo.allNotes.collectAsState(initial = emptyList())
+                val cards by repo.allAnkiCards.collectAsState(initial = emptyList())
                 val dialogState by coordinator.dialogState.collectAsStateWithLifecycle()
                 val lastRemoval by coordinator.lastRemoval.collectAsStateWithLifecycle()
                 MedMasteryTheme {
-                    CommandHubScreen(
-                        selectedExamTrack = ExamTrack.USMLE_STEP_3,
-                        plannerState = StudyPlannerState(),
-                        readResourceCount = 0,
-                        notes = emptyList(),
-                        vignettes = emptyList(),
-                        attempts = emptyList(),
-                        wrongAnswerCount = 0,
-                        ankiCards = emptyList(),
+                    SettingsScreen(
                         userDisplayName = "Guest",
                         userEmail = "",
                         cloudSyncState = CloudSyncState.Guest,
                         onSignIn = {},
                         onSignOut = {},
-                        onSelectExamTrack = {},
-                        onOpenSubjectQBank = {},
-                        onNavigateNotebooks = {},
-                        onNavigateTutor = {},
-                        onNavigateAnki = {},
-                        onNavigatePlanner = {},
-                        onNavigateResources = {},
-                        onNavigateWrongAnswers = {},
-                        onNavigateProgress = {},
+                        vignetteCount = 0,
+                        notebookNoteCount = notes.count { it.sourceDocumentId.isBlank() },
+                        ankiCardCount = cards.size,
                         libraryDocumentCount = 0,
-                        libraryTotalBytes = 0L,
-                        onNavigateLibrary = {},
-                        removeImportedKnowledgeState = dialogState,
+                        importedNotesCount = notes.count { it.id.startsWith("import_") },
+                        importedCardsCount = cards.count { it.id.startsWith("import_") },
+                        deleteImportedState = dialogState,
                         lastImportedRemoval = lastRemoval,
-                        onOpenRemoveImportedKnowledge = { coordinator.openConfirmDialog() },
-                        onConfirmRemoveImportedKnowledge = {
+                        onOpenDeleteImportedItems = { coordinator.openConfirmDialog() },
+                        onConfirmDeleteImportedItems = {
                             runBlocking { coordinator.confirmAndRemove(nowMillis = 8000L) }
                         },
-                        onDismissRemoveImportedKnowledge = { coordinator.dismiss() }
+                        onDismissDeleteImportedItems = { coordinator.dismiss() },
+                        searchIndexRebuildState = com.example.data.model.SearchIndexRebuildState.Idle,
+                        onRebuildSearchIndex = {}
                     )
                 }
             }
 
-            // Scroll to footer link and open confirmation dialog
-            composeRule.onNodeWithTag("command_hub_list")
-                .performScrollToNode(hasTestTag("remove_imported_knowledge_link"))
-            composeRule.onNodeWithTag("remove_imported_knowledge_link").performScrollTo().performClick()
+            // Scroll to Maintenance section and open confirmation dialog
+            composeRule.onNodeWithTag("settings_list")
+                .performScrollToNode(hasTestTag("settings_delete_imported_button"))
+            composeRule.onNodeWithTag("settings_delete_imported_button").performScrollTo().performClick()
             composeRule.waitForIdle()
 
             composeRule.onNodeWithText(
-                "This removes all notes and cards that were imported from JSON files. Your own notes, cards and quiz history stay. Continue?"
+                "This deletes all cards and notes imported from JSON files. Your own notes and cards are not affected. Continue?"
             ).assertIsDisplayed()
+            composeRule.onNodeWithText("4 imported items (3 notes, 1 cards)").assertIsDisplayed()
 
             // Cancel leaves imported items intact
-            composeRule.onNodeWithTag("remove_imported_cancel_button").performClick()
+            composeRule.onNodeWithTag("delete_imported_cancel_button").performClick()
             composeRule.waitForIdle()
             runBlocking {
                 assertEquals(3, db.notebookNoteDao().getImportedNoteIds().size)
@@ -713,26 +704,26 @@ class Phase3HRemoveImportedKnowledgeTest {
             }
 
             // Open again and tap Continue -> removes 4 rows
-            composeRule.onNodeWithTag("command_hub_list")
-                .performScrollToNode(hasTestTag("remove_imported_knowledge_link"))
-            composeRule.onNodeWithTag("remove_imported_knowledge_link").performScrollTo().performClick()
+            composeRule.onNodeWithTag("settings_list")
+                .performScrollToNode(hasTestTag("settings_delete_imported_button"))
+            composeRule.onNodeWithTag("settings_delete_imported_button").performScrollTo().performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithTag("remove_imported_continue_button").performClick()
+            composeRule.onNodeWithTag("delete_imported_continue_button").performClick()
             composeRule.waitForIdle()
 
             composeRule.onNodeWithText("4 rows removed (3 notes, 1 Anki cards).").assertIsDisplayed()
-            composeRule.onNodeWithTag("remove_imported_done_button").performClick()
+            composeRule.onNodeWithTag("delete_imported_done_button").performClick()
             composeRule.waitForIdle()
 
-            // Opening option again shows the 4 rows removed count before continuing
-            composeRule.onNodeWithTag("command_hub_list")
-                .performScrollToNode(hasTestTag("remove_imported_knowledge_link"))
-            composeRule.onNodeWithTag("remove_imported_knowledge_link").performScrollTo().performClick()
+            // Opening option again shows 0 imported items before continuing
+            composeRule.onNodeWithTag("settings_list")
+                .performScrollToNode(hasTestTag("settings_delete_imported_button"))
+            composeRule.onNodeWithTag("settings_delete_imported_button").performScrollTo().performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithText("Last removal: 4 rows removed (3 notes, 1 Anki cards).").assertIsDisplayed()
+            composeRule.onNodeWithText("0 imported items").assertIsDisplayed()
 
             // Second confirmation shows 0 rows removed
-            composeRule.onNodeWithTag("remove_imported_continue_button").performClick()
+            composeRule.onNodeWithTag("delete_imported_continue_button").performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithText("0 rows removed (0 notes, 0 Anki cards).").assertIsDisplayed()
         } finally {
