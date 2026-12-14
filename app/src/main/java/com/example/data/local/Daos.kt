@@ -257,6 +257,9 @@ interface AnkiCardDao {
     @Query("DELETE FROM anki_cards WHERE SUBSTR(id, 1, 7) = 'import_'")
     suspend fun deleteImportedCards(): Int
 
+    @Query("DELETE FROM anki_cards WHERE SUBSTR(id, 1, LENGTH(:prefix)) = :prefix")
+    suspend fun deleteByIdPrefix(prefix: String): Int
+
     @Query("SELECT COUNT(*) FROM anki_cards")
     suspend fun count(): Int
 

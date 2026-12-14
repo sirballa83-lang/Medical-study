@@ -46,6 +46,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -69,6 +70,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.AiVerificationKeys
@@ -111,6 +113,7 @@ fun AnkiStudioScreen(
     deckImportState: AnkiDeckImportUiState = AnkiDeckImportUiState.Idle,
     onImportDeckUri: (Uri) -> Unit = {},
     onConfirmSaveDeckImport: () -> Unit = {},
+    onCancelDeckImport: () -> Unit = {},
     onDismissDeckImport: () -> Unit = {},
     onNavigateSearch: () -> Unit = {},
     targetCard: AppSearchTarget.AnkiCard? = null,
@@ -311,19 +314,57 @@ fun AnkiStudioScreen(
                                     .fillMaxWidth()
                                     .testTag("anki_deck_import_loading")
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(18.dp),
-                                        strokeWidth = 2.dp
-                                    )
-                                    Text(
-                                        text = deckImportState.fileName,
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = deckImportState.label,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("anki_deck_import_loading_label")
+                                        )
+                                        if (deckImportState.progressPercent != null) {
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                text = "${deckImportState.progressPercent}%",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.testTag("anki_deck_import_percent")
+                                            )
+                                        }
+                                        Spacer(Modifier.width(4.dp))
+                                        TextButton(
+                                            onClick = onCancelDeckImport,
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("anki_deck_import_cancel")
+                                        ) {
+                                            Text(stringResource(id = R.string.action_cancel))
+                                        }
+                                    }
+                                    if (deckImportState.progressPercent != null) {
+                                        LinearProgressIndicator(
+                                            progress = { deckImportState.progressPercent.coerceIn(0, 100) / 100f },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("anki_deck_import_progress")
+                                        )
+                                    } else {
+                                        LinearProgressIndicator(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("anki_deck_import_progress")
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -359,6 +400,15 @@ fun AnkiStudioScreen(
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onTertiaryContainer
                                         )
+                                        if (summary.skippedMediaCount > 0) {
+                                            Text(
+                                                text = "Skipped media: ${summary.skippedMediaCount}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                modifier = Modifier.testTag("anki_deck_saved_skipped_media_count")
+                                            )
+                                        }
                                         if (summary.hasMediaWarning) {
                                             summary.mediaNotices.forEach { notice ->
                                                 Text(
@@ -379,6 +429,44 @@ fun AnkiStudioScreen(
                                             imageVector = Icons.Default.Close,
                                             contentDescription = "Dismiss",
                                             tint = MaterialTheme.colorScheme.onTertiaryContainer
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        is AnkiDeckImportUiState.Cancelled -> {
+                            Card(
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("anki_deck_import_cancelled")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = deckImportState.message,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = onDismissDeckImport,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("anki_deck_import_dismiss")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = "Dismiss",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }

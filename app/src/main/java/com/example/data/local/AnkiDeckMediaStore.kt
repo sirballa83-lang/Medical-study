@@ -231,7 +231,8 @@ fun buildAnkiDeckMediaNotices(
     skippedTooLargeCount: Int,
     skippedAudioVideoCount: Int,
     totalMediaCount: Int,
-    mediaLimitExceeded: Boolean
+    mediaLimitExceeded: Boolean,
+    skippedOverLimitCount: Int = 0
 ): List<String> = buildList {
     if (skippedTooLargeCount > 0) {
         add("$skippedTooLargeCount media files skipped because they are too large.")
@@ -240,9 +241,14 @@ fun buildAnkiDeckMediaNotices(
         add("$skippedAudioVideoCount audio or video files are not supported in this version.")
     }
     if (mediaLimitExceeded) {
+        val extraSuffix = if (skippedOverLimitCount > 0) {
+            " ($skippedOverLimitCount extra media files skipped)"
+        } else {
+            ""
+        }
         add(
             "This deck has $totalMediaCount media files (more than $MAX_ANKI_MEDIA_FILES_PER_DECK). " +
-                "Cards were imported and extra media files beyond $MAX_ANKI_MEDIA_FILES_PER_DECK were skipped."
+                "Cards were imported and extra media files beyond $MAX_ANKI_MEDIA_FILES_PER_DECK were skipped$extraSuffix."
         )
     }
 }

@@ -776,6 +776,7 @@ private fun MedMasteryAppShell(
                             deckImportState = ankiDeckImportState,
                             onImportDeckUri = viewModel::importAnkiDeckUri,
                             onConfirmSaveDeckImport = viewModel::confirmSaveAnkiDeckImport,
+                            onCancelDeckImport = viewModel::cancelAnkiDeckImport,
                             onDismissDeckImport = viewModel::dismissAnkiDeckImport,
                             onNavigateSearch = { navigateTo(AppDestination.Search.route) },
                             targetCard = pendingAnkiTarget,
