@@ -32,6 +32,7 @@ private const val KEY_LAST_IMPORT_REMOVAL_CLOUD = "last_imported_removal_cloud"
 private const val KEY_LAST_IMPORT_REMOVAL_ERROR = "last_imported_removal_error"
 private const val KEY_INCOMPLETE_LIBRARY_IMPORT_JSON = "incomplete_library_import_json"
 private const val KEY_INCOMPLETE_PDF_CONVERSION_JSON = "incomplete_pdf_conversion_json"
+private const val KEY_INCOMPLETE_ANKI_IMPORT_JSON = "incomplete_anki_import_json"
 
 data class ImportedKnowledgeRemovalRecord(
     val totalRemoved: Int,
@@ -174,6 +175,20 @@ class StudyPreferencesStore(context: Context) {
 
     fun clearIncompletePdfConversion() {
         IncompletePdfConversionPrefs.clear(prefs)
+    }
+
+    fun getIncompleteAnkiImport(): IncompleteAnkiImportCheckpoint? =
+        IncompleteAnkiImportPrefs.load(prefs)
+
+    fun saveIncompleteAnkiImport(
+        checkpoint: IncompleteAnkiImportCheckpoint,
+        synchronous: Boolean = true
+    ) {
+        IncompleteAnkiImportPrefs.save(prefs, checkpoint, synchronous)
+    }
+
+    fun clearIncompleteAnkiImport(synchronous: Boolean = true) {
+        IncompleteAnkiImportPrefs.clear(prefs, synchronous)
     }
 
     private fun loadPlannerState(): StudyPlannerState {
@@ -415,5 +430,88 @@ object IncompletePdfConversionPrefs {
 
     internal fun clear(prefs: android.content.SharedPreferences) {
         prefs.edit().remove(KEY_INCOMPLETE_PDF_CONVERSION_JSON).commit()
+    }
+}
+
+data class IncompleteAnkiImportCheckpoint(
+    val fileName: String,
+    val deckSlug: String? = null,
+    val savingStarted: Boolean = false,
+    val startedAtMillis: Long = System.currentTimeMillis()
+)
+
+object IncompleteAnkiImportPrefs {
+    fun load(context: Context): IncompleteAnkiImportCheckpoint? {
+        val prefs = context.applicationContext.getSharedPreferences(
+            PREFS_STUDY_FEATURES,
+            Context.MODE_PRIVATE
+        )
+        return load(prefs)
+    }
+
+    fun save(
+        context: Context,
+        checkpoint: IncompleteAnkiImportCheckpoint,
+        synchronous: Boolean = true
+    ) {
+        val prefs = context.applicationContext.getSharedPreferences(
+            PREFS_STUDY_FEATURES,
+            Context.MODE_PRIVATE
+        )
+        save(prefs, checkpoint, synchronous)
+    }
+
+    fun clear(context: Context, synchronous: Boolean = true) {
+        val prefs = context.applicationContext.getSharedPreferences(
+            PREFS_STUDY_FEATURES,
+            Context.MODE_PRIVATE
+        )
+        clear(prefs, synchronous)
+    }
+
+    internal fun load(prefs: android.content.SharedPreferences): IncompleteAnkiImportCheckpoint? {
+        val raw = prefs.getString(KEY_INCOMPLETE_ANKI_IMPORT_JSON, null) ?: return null
+        if (raw.isBlank()) return null
+        return try {
+            val json = JSONObject(raw)
+            val fileName = json.optString("fileName", "").trim()
+            if (fileName.isEmpty()) return null
+            val slug = json.optString("deckSlug", "").trim().takeIf { it.isNotEmpty() }
+            IncompleteAnkiImportCheckpoint(
+                fileName = fileName,
+                deckSlug = slug,
+                savingStarted = json.optBoolean("savingStarted", false),
+                startedAtMillis = json.optLong("startedAtMillis", System.currentTimeMillis())
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    internal fun save(
+        prefs: android.content.SharedPreferences,
+        checkpoint: IncompleteAnkiImportCheckpoint,
+        synchronous: Boolean = true
+    ) {
+        val json = JSONObject()
+            .put("fileName", checkpoint.fileName)
+            .put("deckSlug", checkpoint.deckSlug.orEmpty())
+            .put("savingStarted", checkpoint.savingStarted)
+            .put("startedAtMillis", checkpoint.startedAtMillis)
+        val editor = prefs.edit().putString(KEY_INCOMPLETE_ANKI_IMPORT_JSON, json.toString())
+        if (synchronous) {
+            editor.commit()
+        } else {
+            editor.apply()
+        }
+    }
+
+    internal fun clear(prefs: android.content.SharedPreferences, synchronous: Boolean = true) {
+        val editor = prefs.edit().remove(KEY_INCOMPLETE_ANKI_IMPORT_JSON)
+        if (synchronous) {
+            editor.commit()
+        } else {
+            editor.apply()
+        }
     }
 }

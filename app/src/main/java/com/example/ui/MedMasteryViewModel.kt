@@ -10,13 +10,18 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ai.MedAiService
+import com.example.data.local.ANKI_IMPORT_CANCELLED_MESSAGE
+import com.example.data.local.ANKI_IMPORT_INCOMPLETE_MESSAGE
 import com.example.data.local.AndroidPdfDocumentSession
 import com.example.data.local.AnkiCardEntity
+import com.example.data.local.AnkiDeckImportStage
 import com.example.data.local.AnkiDeckImportSummary
 import com.example.data.local.AnkiDeckImportUiState
 import com.example.data.local.AnkiDeckImporter
 import com.example.data.local.AnkiDeckMediaStore
 import com.example.data.local.AnkiDeckParseOutcome
+import com.example.data.local.IncompleteAnkiImportCheckpoint
+import com.example.data.local.formatSavingAnkiCardsMessage
 import com.example.data.local.AppSearchEngine
 import com.example.data.local.AskQuotaStore
 import com.example.data.local.DocumentBookmarkEntity
@@ -247,6 +252,8 @@ class MedMasteryViewModel(
     private val _ankiDeckImportState = MutableStateFlow<AnkiDeckImportUiState>(AnkiDeckImportUiState.Idle)
     val ankiDeckImportState: StateFlow<AnkiDeckImportUiState> = _ankiDeckImportState.asStateFlow()
 
+    private var ankiImportJob: Job? = null
+
     private val removeImportedKnowledgeCoordinator by lazy {
         RemoveImportedKnowledgeCoordinator(
             repository = repository,
@@ -370,6 +377,10 @@ class MedMasteryViewModel(
                 sessionPrepared.await()
             }
             checkIncompleteLibraryImportOnLaunch()
+        }
+        viewModelScope.launch {
+            sessionPrepared.await()
+            checkIncompleteAnkiImportOnLaunch()
         }
     }
 
@@ -1784,51 +1795,202 @@ class MedMasteryViewModel(
         }
     }
 
-    // --- Phase 3K: Anki Deck Import (.tsv, .csv, .apkg) ---
+    // --- Phase 3K + 1 GB Safe Streaming: Anki Deck Import (.tsv, .csv, .apkg) ---
 
-    fun importAnkiDeckUri(uri: Uri) {
-        val previousPreview = _ankiDeckImportState.value as? AnkiDeckImportUiState.Preview
-        AnkiDeckMediaStore.deleteStagedDir(previousPreview?.draft?.stagedMediaDir)
-        viewModelScope.launch {
-            _ankiDeckImportState.value = AnkiDeckImportUiState.Loading("Reading deck file...")
-            val outcome = withContext(Dispatchers.IO) {
-                AnkiDeckImporter.parseFromUri(appContext, uri)
+    private suspend fun checkIncompleteAnkiImportOnLaunch() {
+        val checkpoint = studyPrefsStore.getIncompleteAnkiImport()
+        if (checkpoint != null) {
+            repository.cleanupInterruptedAnkiImport(
+                deckSlug = checkpoint.deckSlug.takeIf { checkpoint.savingStarted },
+                deleteSavedDeckMedia = checkpoint.savingStarted
+            )
+            studyPrefsStore.clearIncompleteAnkiImport(synchronous = true)
+            _ankiDeckImportState.value = AnkiDeckImportUiState.Error(ANKI_IMPORT_INCOMPLETE_MESSAGE)
+        } else {
+            withContext(Dispatchers.IO) {
+                AnkiDeckImporter.cleanupLeftoverTempFiles(appContext.cacheDir)
             }
-            _ankiDeckImportState.value = when (outcome) {
-                is AnkiDeckParseOutcome.Success -> AnkiDeckImportUiState.Preview(outcome.draft)
-                is AnkiDeckParseOutcome.Error -> AnkiDeckImportUiState.Error(outcome.message)
+        }
+    }
+
+    fun importAnkiDeckUri(
+        uri: Uri,
+        availableCacheBytesProvider: (java.io.File) -> Long = AnkiDeckImporter::getAvailableCacheBytes
+    ) {
+        if (ankiImportJob?.isActive == true) return
+        val previousPreview = _ankiDeckImportState.value as? AnkiDeckImportUiState.Preview
+        AnkiDeckImporter.cleanupDraftTempFiles(previousPreview?.draft, deleteStagedMedia = true)
+        studyPrefsStore.clearIncompleteAnkiImport(synchronous = true)
+
+        ankiImportJob = viewModelScope.launch {
+            _ankiDeckImportState.value = AnkiDeckImportUiState.Loading(
+                label = "Checking deck file...",
+                stage = AnkiDeckImportStage.READING
+            )
+            try {
+                val outcome = withContext(Dispatchers.IO) {
+                    AnkiDeckImporter.parseFromUri(
+                        context = appContext,
+                        uri = uri,
+                        availableCacheBytesProvider = availableCacheBytesProvider,
+                        onCopyStarting = { name ->
+                            studyPrefsStore.saveIncompleteAnkiImport(
+                                IncompleteAnkiImportCheckpoint(
+                                    fileName = name,
+                                    deckSlug = null,
+                                    savingStarted = false
+                                ),
+                                synchronous = true
+                            )
+                            _ankiDeckImportState.value = AnkiDeckImportUiState.Loading(
+                                label = "Copying $name...",
+                                fileName = name,
+                                stage = AnkiDeckImportStage.COPYING,
+                                progressPercent = 0
+                            )
+                        },
+                        onCopyProgress = { name, _, _, percent ->
+                            val pctText = if (percent != null) " $percent%" else ""
+                            _ankiDeckImportState.value = AnkiDeckImportUiState.Loading(
+                                label = "Copying $name...$pctText",
+                                fileName = name,
+                                stage = AnkiDeckImportStage.COPYING,
+                                progressPercent = percent
+                            )
+                        },
+                        onReadingStage = { name ->
+                            _ankiDeckImportState.value = AnkiDeckImportUiState.Loading(
+                                label = "Reading $name...",
+                                fileName = name,
+                                stage = AnkiDeckImportStage.READING,
+                                progressPercent = null
+                            )
+                        }
+                    )
+                }
+                when (outcome) {
+                    is AnkiDeckParseOutcome.Success -> {
+                        _ankiDeckImportState.value = AnkiDeckImportUiState.Preview(outcome.draft)
+                    }
+                    is AnkiDeckParseOutcome.Error -> {
+                        studyPrefsStore.clearIncompleteAnkiImport(synchronous = true)
+                        _ankiDeckImportState.value = AnkiDeckImportUiState.Error(outcome.message)
+                    }
+                }
+            } catch (ce: CancellationException) {
+                withContext(NonCancellable) {
+                    AnkiDeckImporter.cleanupLeftoverTempFiles(appContext.cacheDir)
+                    studyPrefsStore.clearIncompleteAnkiImport(synchronous = true)
+                }
+                _ankiDeckImportState.value = AnkiDeckImportUiState.Cancelled(ANKI_IMPORT_CANCELLED_MESSAGE)
+                throw ce
             }
         }
     }
 
     fun confirmSaveAnkiDeckImport() {
+        if (ankiImportJob?.isActive == true) return
         val preview = _ankiDeckImportState.value as? AnkiDeckImportUiState.Preview ?: return
         val draft = preview.draft
-        viewModelScope.launch {
-            val entities = AnkiDeckImporter.toAnkiCardEntities(draft)
-            val saved = repository.saveImportedAnkiDeck(draft.deckSlug, entities, draft.stagedMediaDir)
-            _ankiDeckImportState.value = if (saved) {
-                AnkiDeckImportUiState.Saved(
-                    AnkiDeckImportSummary(
-                        deckName = draft.deckName,
-                        totalSaved = entities.size,
-                        skippedCount = draft.skippedCount,
-                        savedMediaCount = draft.savedMediaCount,
-                        skippedTooLargeCount = draft.skippedTooLargeCount,
-                        skippedAudioVideoCount = draft.skippedAudioVideoCount,
-                        totalMediaCount = draft.totalMediaCount,
-                        mediaLimitExceeded = draft.mediaLimitExceeded
-                    )
+
+        ankiImportJob = viewModelScope.launch {
+            studyPrefsStore.saveIncompleteAnkiImport(
+                IncompleteAnkiImportCheckpoint(
+                    fileName = draft.fileName,
+                    deckSlug = draft.deckSlug,
+                    savingStarted = true
+                ),
+                synchronous = true
+            )
+            _ankiDeckImportState.value = AnkiDeckImportUiState.Loading(
+                label = formatSavingAnkiCardsMessage(0, draft.totalCardCount),
+                fileName = draft.fileName,
+                stage = AnkiDeckImportStage.SAVING,
+                progressPercent = 0,
+                processedCount = 0,
+                totalCount = draft.totalCardCount
+            )
+            try {
+                val savedCount = repository.saveImportedAnkiDeckStreamed(
+                    deckSlug = draft.deckSlug,
+                    draft = draft,
+                    onSavingProgress = { savedSoFar, totalCount ->
+                        val pct = if (totalCount > 0) {
+                            ((savedSoFar * 100L) / totalCount).toInt().coerceIn(0, 100)
+                        } else {
+                            100
+                        }
+                        _ankiDeckImportState.value = AnkiDeckImportUiState.Loading(
+                            label = formatSavingAnkiCardsMessage(savedSoFar, totalCount),
+                            fileName = draft.fileName,
+                            stage = AnkiDeckImportStage.SAVING,
+                            progressPercent = pct,
+                            processedCount = savedSoFar,
+                            totalCount = totalCount
+                        )
+                    }
                 )
-            } else {
-                AnkiDeckImportUiState.Error("Failed to save imported deck into local database.")
+                studyPrefsStore.clearIncompleteAnkiImport(synchronous = true)
+                _ankiDeckImportState.value = if (savedCount >= 0) {
+                    AnkiDeckImportUiState.Saved(
+                        AnkiDeckImportSummary(
+                            deckName = draft.deckName,
+                            totalSaved = savedCount,
+                            skippedCount = draft.skippedCount,
+                            savedMediaCount = draft.savedMediaCount,
+                            skippedTooLargeCount = draft.skippedTooLargeCount,
+                            skippedAudioVideoCount = draft.skippedAudioVideoCount,
+                            skippedOverLimitMediaCount = draft.skippedOverLimitMediaCount,
+                            skippedOtherMediaCount = draft.skippedOtherMediaCount,
+                            totalMediaCount = draft.totalMediaCount,
+                            mediaLimitExceeded = draft.mediaLimitExceeded
+                        )
+                    )
+                } else {
+                    AnkiDeckImportUiState.Error("Failed to save imported deck into local database.")
+                }
+            } catch (ce: CancellationException) {
+                withContext(NonCancellable) {
+                    AnkiDeckImporter.cleanupDraftTempFiles(draft, deleteStagedMedia = true)
+                    repository.cleanupInterruptedAnkiImport(
+                        deckSlug = draft.deckSlug,
+                        deleteSavedDeckMedia = true
+                    )
+                    studyPrefsStore.clearIncompleteAnkiImport(synchronous = true)
+                }
+                _ankiDeckImportState.value = AnkiDeckImportUiState.Cancelled(ANKI_IMPORT_CANCELLED_MESSAGE)
+                throw ce
             }
         }
     }
 
+    fun cancelAnkiDeckImport() {
+        val current = _ankiDeckImportState.value
+        val activeJob = ankiImportJob
+        if (activeJob?.isActive == true) {
+            activeJob.cancel()
+            return
+        }
+        if (current is AnkiDeckImportUiState.Preview) {
+            AnkiDeckImporter.cleanupDraftTempFiles(current.draft, deleteStagedMedia = true)
+            studyPrefsStore.clearIncompleteAnkiImport(synchronous = true)
+            _ankiDeckImportState.value = AnkiDeckImportUiState.Cancelled(ANKI_IMPORT_CANCELLED_MESSAGE)
+        } else {
+            dismissAnkiDeckImport()
+        }
+    }
+
     fun dismissAnkiDeckImport() {
+        val activeJob = ankiImportJob
+        if (activeJob?.isActive == true) {
+            activeJob.cancel()
+            return
+        }
         val previousPreview = _ankiDeckImportState.value as? AnkiDeckImportUiState.Preview
-        AnkiDeckMediaStore.deleteStagedDir(previousPreview?.draft?.stagedMediaDir)
+        if (previousPreview != null) {
+            AnkiDeckImporter.cleanupDraftTempFiles(previousPreview.draft, deleteStagedMedia = true)
+            studyPrefsStore.clearIncompleteAnkiImport(synchronous = true)
+        }
         _ankiDeckImportState.value = AnkiDeckImportUiState.Idle
     }
 

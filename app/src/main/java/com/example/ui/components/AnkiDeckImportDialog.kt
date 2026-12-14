@@ -39,7 +39,7 @@ fun AnkiDeckImportPreviewDialog(
     onSave: () -> Unit,
     onCancel: () -> Unit
 ) {
-    val previewCards = draft.cards.take(5)
+    val previewCards = draft.previewCards
 
     AlertDialog(
         onDismissRequest = onCancel,
@@ -69,7 +69,7 @@ fun AnkiDeckImportPreviewDialog(
                                 modifier = Modifier.testTag("anki_deck_preview_name")
                             )
                             Text(
-                                text = "${draft.cards.size} cards · ${draft.skippedCount} skipped",
+                                text = "${draft.totalCardCount} cards · ${draft.skippedCount} skipped",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.testTag("anki_deck_preview_counts")
@@ -101,6 +101,15 @@ fun AnkiDeckImportPreviewDialog(
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (draft.skippedMediaCount > 0) {
+                                        Text(
+                                            text = "Skipped media: ${draft.skippedMediaCount}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.testTag("anki_deck_preview_skipped_media_count")
+                                        )
+                                    }
                                     draft.mediaNotices.forEach { notice ->
                                         Text(
                                             text = notice,
@@ -116,7 +125,7 @@ fun AnkiDeckImportPreviewDialog(
 
                 item {
                     Text(
-                        text = "First ${previewCards.size} of ${draft.cards.size} cards",
+                        text = "First ${previewCards.size} of ${draft.totalCardCount} cards",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

@@ -19,7 +19,11 @@ import com.example.data.model.PdfImportStorageMode
 import com.example.data.model.QBankSourceFilter
 import com.example.data.model.SUBJECT_OTHER_ID
 import com.example.data.model.TestSessionEngine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -1141,25 +1145,100 @@ class MedRepository(
         cards: List<AnkiCardEntity>,
         stagedMediaDir: File? = null
     ): Boolean = withContext(Dispatchers.IO) {
+        val prefix = "import_deck_${deckSlug}_"
         try {
-            val prefix = "import_deck_${deckSlug}_"
             db.withTransaction {
-                val existingIds = db.ankiCardDao().getImportedCardIds()
-                    .filter { it.startsWith(prefix) }
-                existingIds.forEach { oldId ->
-                    db.ankiCardDao().deleteById(oldId)
-                }
+                db.ankiCardDao().deleteByIdPrefix(prefix)
                 db.searchIndexDao().deleteByGroupAndItemIdPrefix(AppSearchGroup.ANKI.name, prefix)
-                if (cards.isNotEmpty()) {
-                    db.ankiCardDao().insertAll(cards)
-                    upsertAnkiCardsInIndex(cards)
+            }
+            if (cards.isNotEmpty()) {
+                cards.chunked(ANKI_DB_BATCH_SIZE).forEach { batch ->
+                    currentCoroutineContext().ensureActive()
+                    db.withTransaction {
+                        db.ankiCardDao().insertAll(batch)
+                        db.searchIndexDao().insertAll(batch.map { AppSearchEngine.toSearchIndexEntity(it) })
+                    }
                 }
             }
             AnkiDeckMediaStore.promoteStagedMediaToDeck(context, stagedMediaDir, deckSlug)
             true
+        } catch (ce: CancellationException) {
+            withContext(NonCancellable) {
+                cleanupInterruptedAnkiImport(deckSlug = deckSlug, deleteSavedDeckMedia = false)
+                AnkiDeckMediaStore.deleteStagedDir(stagedMediaDir)
+            }
+            throw ce
         } catch (e: Exception) {
             Log.e(TAG, "Failed to save imported Anki deck ($deckSlug)", e)
+            cleanupInterruptedAnkiImport(deckSlug = deckSlug, deleteSavedDeckMedia = false)
+            AnkiDeckMediaStore.deleteStagedDir(stagedMediaDir)
             false
+        }
+    }
+
+    suspend fun saveImportedAnkiDeckStreamed(
+        deckSlug: String,
+        draft: AnkiDeckImportDraft,
+        batchSize: Int = ANKI_DB_BATCH_SIZE,
+        onSavingProgress: (savedCount: Int, totalCount: Int) -> Unit = { _, _ -> }
+    ): Int = withContext(Dispatchers.IO) {
+        val prefix = "import_deck_${deckSlug}_"
+        var savedSoFar = 0
+        try {
+            db.withTransaction {
+                db.ankiCardDao().deleteByIdPrefix(prefix)
+                db.searchIndexDao().deleteByGroupAndItemIdPrefix(AppSearchGroup.ANKI.name, prefix)
+            }
+
+            AnkiDeckImporter.streamAnkiCardBatches(
+                draft = draft,
+                batchSize = batchSize
+            ) { batch ->
+                currentCoroutineContext().ensureActive()
+                if (batch.isNotEmpty()) {
+                    db.withTransaction {
+                        db.ankiCardDao().insertAll(batch)
+                        db.searchIndexDao().insertAll(batch.map { AppSearchEngine.toSearchIndexEntity(it) })
+                    }
+                    savedSoFar += batch.size
+                    onSavingProgress(savedSoFar, maxOf(draft.totalCardCount, savedSoFar))
+                }
+            }
+
+            AnkiDeckMediaStore.promoteStagedMediaToDeck(context, draft.stagedMediaDir, deckSlug)
+            savedSoFar
+        } catch (ce: CancellationException) {
+            withContext(NonCancellable) {
+                AnkiDeckImporter.cleanupDraftTempFiles(draft, deleteStagedMedia = true)
+                cleanupInterruptedAnkiImport(deckSlug = deckSlug, deleteSavedDeckMedia = true)
+            }
+            throw ce
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed streamed Anki deck save ($deckSlug)", e)
+            AnkiDeckImporter.cleanupDraftTempFiles(draft, deleteStagedMedia = true)
+            cleanupInterruptedAnkiImport(deckSlug = deckSlug, deleteSavedDeckMedia = true)
+            -1
+        }
+    }
+
+    suspend fun cleanupInterruptedAnkiImport(
+        deckSlug: String?,
+        deleteSavedDeckMedia: Boolean = true
+    ) = withContext(Dispatchers.IO) {
+        try {
+            AnkiDeckImporter.cleanupLeftoverTempFiles(context.cacheDir)
+            if (!deckSlug.isNullOrBlank()) {
+                val prefix = "import_deck_${deckSlug}_"
+                db.withTransaction {
+                    db.ankiCardDao().deleteByIdPrefix(prefix)
+                    db.searchIndexDao().deleteByGroupAndItemIdPrefix(AppSearchGroup.ANKI.name, prefix)
+                }
+                if (deleteSavedDeckMedia) {
+                    AnkiDeckMediaStore.deleteDeckMediaDir(context, deckSlug)
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to clean up interrupted Anki import ($deckSlug)", e)
         }
     }
 

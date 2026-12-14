@@ -227,21 +227,22 @@ class Phase3KAnkiDeckImportTest {
         val draft = (outcome as AnkiDeckParseOutcome.Success).draft
         assertEquals("ERMP_Emergency_Pearls", draft.deckName)
         assertEquals(AnkiDeckSourceFormat.TSV, draft.sourceFormat)
-        assertEquals(3, draft.cards.size)
+        assertEquals(3, draft.totalCardCount)
+        assertEquals(3, draft.previewCards.size)
         assertEquals(3, draft.skippedCount)
         assertEquals(0, draft.savedMediaCount)
         assertFalse(draft.hasMediaWarning)
 
         // Raw HTML is preserved without stripping or entity decoding
-        assertEquals("<b>Front</b> Question 1", draft.cards[0].front)
-        assertEquals("Back Answer 1 &gt; 0", draft.cards[0].back)
-        assertEquals("cardio_tag", draft.cards[0].tags)
-        assertEquals(AnkiCardTrack.TSV_BASIC, draft.cards[0].track)
+        assertEquals("<b>Front</b> Question 1", draft.previewCards[0].front)
+        assertEquals("Back Answer 1 &gt; 0", draft.previewCards[0].back)
+        assertEquals("cardio_tag", draft.previewCards[0].tags)
+        assertEquals(AnkiCardTrack.TSV_BASIC, draft.previewCards[0].track)
 
-        assertTrue(draft.cards[1].isCloze)
-        assertEquals(AnkiCardTrack.TSV_CLOZE, draft.cards[1].track)
-        assertEquals("What treats [...]?", draft.cards[1].front)
-        assertEquals("What treats <b>hyperkalemia</b>?", draft.cards[1].back)
+        assertTrue(draft.previewCards[1].isCloze)
+        assertEquals(AnkiCardTrack.TSV_CLOZE, draft.previewCards[1].track)
+        assertEquals("What treats [...]?", draft.previewCards[1].front)
+        assertEquals("What treats <b>hyperkalemia</b>?", draft.previewCards[1].back)
     }
 
     @Test
@@ -261,14 +262,14 @@ class Phase3KAnkiDeckImportTest {
         val draft = (outcome as AnkiDeckParseOutcome.Success).draft
         assertEquals("Nephrology_Export", draft.deckName)
         assertEquals(AnkiDeckSourceFormat.CSV, draft.sourceFormat)
-        assertEquals(2, draft.cards.size)
+        assertEquals(2, draft.totalCardCount)
         assertEquals(1, draft.skippedCount)
         assertFalse(draft.hasMediaWarning)
 
-        assertEquals("Front, with comma", draft.cards[0].front)
-        assertEquals("Line 1\nLine 2 with \"quoted\" pearl", draft.cards[0].back)
-        assertEquals("tag1,tag2", draft.cards[0].tags)
-        assertEquals(AnkiCardTrack.CSV_BASIC, draft.cards[0].track)
+        assertEquals("Front, with comma", draft.previewCards[0].front)
+        assertEquals("Line 1\nLine 2 with \"quoted\" pearl", draft.previewCards[0].back)
+        assertEquals("tag1,tag2", draft.previewCards[0].tags)
+        assertEquals(AnkiCardTrack.CSV_BASIC, draft.previewCards[0].track)
     }
 
     @Test
@@ -301,18 +302,18 @@ class Phase3KAnkiDeckImportTest {
 
         assertEquals("Cardiology High Yield", draft.deckName)
         assertEquals(AnkiDeckSourceFormat.APKG, draft.sourceFormat)
-        assertEquals(2, draft.cards.size)
+        assertEquals(2, draft.totalCardCount)
         assertEquals(1, draft.skippedCount)
         assertEquals(1, draft.savedMediaCount)
         assertFalse(draft.hasMediaWarning)
 
         // Stored HTML keeps raw tags, entities, and unrewritten <img src="ecg.png">
-        val basic = draft.cards[0]
+        val basic = draft.previewCards[0]
         assertEquals("<div>First-line for HFrEF &gt; 40%?<br><img src=\"ecg.png\"></div>", basic.front)
         assertEquals("<table><tr><th>Drug</th></tr><tr><td>ARNI</td></tr></table>", basic.back)
         assertEquals(AnkiCardTrack.APKG_BASIC, basic.track)
 
-        val cloze = draft.cards[1]
+        val cloze = draft.previewCards[1]
         assertEquals("<div>[loop] is used for acute overload &amp; dyspnea</div>", cloze.front)
         assertEquals("<div><b>Furosemide</b> is used for acute overload &amp; dyspnea</div>", cloze.back)
         assertEquals(AnkiCardTrack.APKG_CLOZE, cloze.track)
@@ -385,7 +386,7 @@ class Phase3KAnkiDeckImportTest {
         assertTrue("Expected zstd parse success but got $outcome", outcome is AnkiDeckParseOutcome.Success)
         val draft = (outcome as AnkiDeckParseOutcome.Success).draft
         assertEquals("Renal Mastery", draft.deckName)
-        assertEquals(2, draft.cards.size)
+        assertEquals(2, draft.totalCardCount)
         assertEquals(1, draft.savedMediaCount)
         assertFalse(draft.hasMediaWarning)
 
@@ -394,10 +395,10 @@ class Phase3KAnkiDeckImportTest {
         assertArrayEquals(imagePayload, extractedImage.readBytes())
 
         // Brace-aware cloze inside LaTeX preserves \frac{1}{2} cleanly
-        assertEquals("[...] shows \\(\\text{Fe}_{\\text{Na}} = [...]\\)%", draft.cards[1].front)
-        assertEquals("<b>PSGN</b> shows \\(\\text{Fe}_{\\text{Na}} = \\boldsymbol{\\frac{1}{2}}\\)%", draft.cards[1].back)
+        assertEquals("[...] shows \\(\\text{Fe}_{\\text{Na}} = [...]\\)%", draft.previewCards[1].front)
+        assertEquals("<b>PSGN</b> shows \\(\\text{Fe}_{\\text{Na}} = \\boldsymbol{\\frac{1}{2}}\\)%", draft.previewCards[1].back)
 
-        AnkiDeckMediaStore.deleteStagedDir(draft.stagedMediaDir)
+        AnkiDeckImporter.cleanupDraftTempFiles(draft, deleteStagedMedia = true)
     }
 
     @Test
@@ -499,11 +500,11 @@ class Phase3KAnkiDeckImportTest {
         )
         assertTrue(over2kOutcome is AnkiDeckParseOutcome.Success)
         val over2kDraft = (over2kOutcome as AnkiDeckParseOutcome.Success).draft
-        assertEquals(1, over2kDraft.cards.size)
+        assertEquals(1, over2kDraft.totalCardCount)
         assertEquals(MAX_ANKI_MEDIA_FILES_PER_DECK, over2kDraft.savedMediaCount)
         assertTrue(over2kDraft.mediaLimitExceeded)
         assertTrue(over2kDraft.mediaNotices.any { it.contains("more than $MAX_ANKI_MEDIA_FILES_PER_DECK") })
-        AnkiDeckMediaStore.deleteStagedDir(over2kDraft.stagedMediaDir)
+        AnkiDeckImporter.cleanupDraftTempFiles(over2kDraft, deleteStagedMedia = true)
     }
 
     @Test
@@ -539,16 +540,15 @@ class Phase3KAnkiDeckImportTest {
             AnkiDeckImporter.parseFile(binaryFile, "random.dat", cacheDir)
         )
 
-        val bigBuilder = StringBuilder((MAX_ANKI_DECK_BYTES + 1024L).toInt())
-        bigBuilder.append("Front\tBack\n")
-        val line = "Question text\tAnswer text\n"
-        while (bigBuilder.length <= MAX_ANKI_DECK_BYTES) {
-            bigBuilder.append(line)
+        val oversizedFile = File(cacheDir, "huge.tsv")
+        java.io.RandomAccessFile(oversizedFile, "rw").use { raf ->
+            raf.setLength(MAX_ANKI_DECK_BYTES + 1024L)
         }
         assertEquals(
             AnkiDeckParseOutcome.Error(ANKI_DECK_TOO_LARGE_MESSAGE),
-            AnkiDeckImporter.parseDelimitedText(bigBuilder.toString(), "huge.tsv")
+            AnkiDeckImporter.parseFile(oversizedFile, "huge.tsv", cacheDir)
         )
+        oversizedFile.delete()
     }
 
     @Test
@@ -783,31 +783,33 @@ class Phase3KAnkiDeckImportTest {
                         onConfirmSaveDeckImport = {
                             val preview = stateHolder as? AnkiDeckImportUiState.Preview
                             if (preview != null) {
-                                val entities = AnkiDeckImporter.toAnkiCardEntities(preview.draft)
                                 runBlocking {
+                                    val entities = AnkiDeckImporter.toAnkiCardEntities(preview.draft)
                                     repo.saveImportedAnkiDeck(
                                         preview.draft.deckSlug,
                                         entities,
                                         preview.draft.stagedMediaDir
                                     )
-                                }
-                                stateHolder = AnkiDeckImportUiState.Saved(
-                                    AnkiDeckImportSummary(
-                                        deckName = preview.draft.deckName,
-                                        totalSaved = entities.size,
-                                        skippedCount = preview.draft.skippedCount,
-                                        savedMediaCount = preview.draft.savedMediaCount,
-                                        skippedTooLargeCount = preview.draft.skippedTooLargeCount,
-                                        skippedAudioVideoCount = preview.draft.skippedAudioVideoCount,
-                                        totalMediaCount = preview.draft.totalMediaCount,
-                                        mediaLimitExceeded = preview.draft.mediaLimitExceeded
+                                    stateHolder = AnkiDeckImportUiState.Saved(
+                                        AnkiDeckImportSummary(
+                                            deckName = preview.draft.deckName,
+                                            totalSaved = entities.size,
+                                            skippedCount = preview.draft.skippedCount,
+                                            savedMediaCount = preview.draft.savedMediaCount,
+                                            skippedTooLargeCount = preview.draft.skippedTooLargeCount,
+                                            skippedAudioVideoCount = preview.draft.skippedAudioVideoCount,
+                                            skippedOverLimitMediaCount = preview.draft.skippedOverLimitMediaCount,
+                                            skippedOtherMediaCount = preview.draft.skippedOtherMediaCount,
+                                            totalMediaCount = preview.draft.totalMediaCount,
+                                            mediaLimitExceeded = preview.draft.mediaLimitExceeded
+                                        )
                                     )
-                                )
+                                }
                             }
                         },
                         onDismissDeckImport = {
                             val preview = stateHolder as? AnkiDeckImportUiState.Preview
-                            AnkiDeckMediaStore.deleteStagedDir(preview?.draft?.stagedMediaDir)
+                            AnkiDeckImporter.cleanupDraftTempFiles(preview?.draft, deleteStagedMedia = true)
                             stateHolder = AnkiDeckImportUiState.Idle
                         }
                     )
