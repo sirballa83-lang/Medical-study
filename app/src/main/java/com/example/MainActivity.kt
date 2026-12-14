@@ -28,9 +28,11 @@ import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.RuleFolder
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -80,6 +82,7 @@ import com.example.data.remote.authStateFlow
 import com.example.data.model.AppSearchTarget
 import com.example.data.model.BlockMode
 import com.example.data.model.QBankSourceFilter
+import com.example.data.model.ResourceCategory
 import com.example.data.model.TimerOption
 import com.example.ui.MedMasteryViewModel
 import com.example.ui.components.LibraryAskBottomSheet
@@ -95,6 +98,7 @@ import com.example.ui.screens.ProgressScreen
 import com.example.ui.screens.ReaderScreen
 import com.example.ui.screens.ResourcesScreen
 import com.example.ui.screens.SearchScreen
+import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SocraticTutorScreen
 import com.example.ui.screens.VignetteEngineScreen
 import com.example.ui.screens.WrongAnswersScreen
@@ -122,6 +126,7 @@ sealed class AppDestination(
     data object Progress : AppDestination("progress", R.string.nav_progress, Icons.Default.BarChart, "nav_progress")
     data object Library : AppDestination("library", R.string.nav_library, Icons.Default.FolderOpen, "nav_library")
     data object Search : AppDestination("search", R.string.search_title, Icons.Default.Search, "nav_search")
+    data object Settings : AppDestination("settings", R.string.nav_settings, Icons.Default.Settings, "nav_settings")
 }
 
 private val bottomNavItems = listOf(
@@ -130,6 +135,12 @@ private val bottomNavItems = listOf(
     AppDestination.QBank,
     AppDestination.Tutor,
     AppDestination.Anki
+)
+
+private val topUtilityItems = listOf(
+    AppDestination.Library,
+    AppDestination.WrongAnswers,
+    AppDestination.Progress
 )
 
 private val railNavItems = listOf(
@@ -143,7 +154,8 @@ private val railNavItems = listOf(
     AppDestination.Planner,
     AppDestination.Resources,
     AppDestination.Tutor,
-    AppDestination.Anki
+    AppDestination.Anki,
+    AppDestination.Settings
 )
 
 class MainActivity : ComponentActivity() {
@@ -319,7 +331,6 @@ private fun MedMasteryAppShell(
     val cloudSyncState by viewModel.cloudSyncState.collectAsStateWithLifecycle()
 
     val plannerState by viewModel.plannerState.collectAsStateWithLifecycle()
-    val readResourceIds by viewModel.readResourceIds.collectAsStateWithLifecycle()
     val notebookLmLinks by viewModel.notebookLmLinks.collectAsStateWithLifecycle()
     val verifiedItemKeys by viewModel.verifiedItemKeys.collectAsStateWithLifecycle()
 
@@ -387,73 +398,18 @@ private fun MedMasteryAppShell(
             contentWindowInsets = WindowInsets.safeDrawing,
             topBar = {
                 if (!useRail) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 2.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 12.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = stringResource(id = R.string.app_name),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(end = 6.dp)
-                            )
-                            val topUtilityItems = listOf(
-                                AppDestination.Library,
-                                AppDestination.WrongAnswers,
-                                AppDestination.Progress,
-                                AppDestination.Planner,
-                                AppDestination.Resources
-                            )
-                            topUtilityItems.forEach { utilDest ->
-                                FilterChip(
-                                    selected = currentRoute == utilDest.route,
-                                    onClick = { navigateTo(utilDest.route) },
-                                    label = { Text(stringResource(id = utilDest.labelRes)) },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = utilDest.icon,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    },
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("top_${utilDest.testTag}")
-                                )
-                            }
-                        }
-                    }
+                    MedMasteryPhoneTopBar(
+                        currentRoute = currentRoute,
+                        onNavigate = navigateTo
+                    )
                 }
             },
             bottomBar = {
                 if (!useRail) {
-                    NavigationBar {
-                        bottomNavItems.forEach { dest ->
-                            NavigationBarItem(
-                                selected = currentRoute == dest.route,
-                                onClick = { navigateTo(dest.route) },
-                                icon = {
-                                    Icon(
-                                        imageVector = dest.icon,
-                                        contentDescription = stringResource(id = dest.labelRes)
-                                    )
-                                },
-                                label = { Text(stringResource(id = dest.labelRes)) },
-                                modifier = Modifier.testTag(dest.testTag)
-                            )
-                        }
-                    }
+                    MedMasteryPhoneBottomBar(
+                        currentRoute = currentRoute,
+                        onNavigate = navigateTo
+                    )
                 }
             }
         ) { innerPadding ->
@@ -490,40 +446,22 @@ private fun MedMasteryAppShell(
                         CommandHubScreen(
                             selectedExamTrack = selectedExamTrack,
                             plannerState = plannerState,
-                            readResourceCount = readResourceIds.size,
-                            notes = notes,
                             vignettes = vignettes,
                             attempts = attempts,
-                            wrongAnswerCount = wrongAnswerLogs.size,
                             ankiCards = ankiCards,
-                            userDisplayName = displayName,
-                            userEmail = email,
-                            cloudSyncState = cloudSyncState,
-                            onSignIn = onSignIn,
-                            onSignOut = onSignOut,
                             onSelectExamTrack = viewModel::selectExamTrack,
                             onOpenSubjectQBank = { subject ->
                                 viewModel.selectSubjectFilter(subject)
                                 navigateTo(AppDestination.QBank.route)
                             },
-                            onNavigateNotebooks = { navigateTo(AppDestination.Notebooks.route) },
                             onNavigateTutor = { navigateTo(AppDestination.Tutor.route) },
-                            onNavigateAnki = { navigateTo(AppDestination.Anki.route) },
                             onNavigatePlanner = { navigateTo(AppDestination.Planner.route) },
-                            onNavigateResources = { navigateTo(AppDestination.Resources.route) },
-                            onNavigateWrongAnswers = { navigateTo(AppDestination.WrongAnswers.route) },
-                            onNavigateProgress = { navigateTo(AppDestination.Progress.route) },
-                            libraryDocumentCount = libraryDocuments.size,
-                            libraryTotalBytes = libraryDocuments.sumOf { it.fileSizeBytes },
-                            onNavigateLibrary = { navigateTo(AppDestination.Library.route) },
                             onNavigateSearch = { navigateTo(AppDestination.Search.route) },
-                            removeImportedKnowledgeState = removeImportedKnowledgeState,
-                            lastImportedRemoval = lastImportedRemoval,
-                            onOpenRemoveImportedKnowledge = viewModel::openRemoveImportedKnowledgeDialog,
-                            onConfirmRemoveImportedKnowledge = viewModel::confirmRemoveImportedKnowledge,
-                            onDismissRemoveImportedKnowledge = viewModel::dismissRemoveImportedKnowledgeDialog,
-                            searchIndexRebuildState = searchIndexRebuildState,
-                            onRebuildSearchIndex = viewModel::rebuildSearchIndex
+                            onSeeAllResources = { category ->
+                                navController.navigate("${AppDestination.Resources.route}?category=${category.name}") {
+                                    launchSingleTop = true
+                                }
+                            }
                         )
                     }
                     composable(AppDestination.Search.route) {
@@ -682,6 +620,8 @@ private fun MedMasteryAppShell(
                             onConfirmSaveKnowledgeImport = viewModel::confirmSaveKnowledgeImport,
                             onDismissKnowledgeImport = viewModel::dismissKnowledgeImport,
                             onMoveNoteToNotebook = viewModel::moveNoteToNotebook,
+                            notebookLmLinks = notebookLmLinks,
+                            onUpdateNotebookLmLink = viewModel::updateNotebookLmLink,
                             importedNotesCount = importedNotesCount,
                             importedCardsCount = importedCardsCount,
                             deleteImportedState = removeImportedKnowledgeState,
@@ -782,12 +722,24 @@ private fun MedMasteryAppShell(
                             }
                         )
                     }
-                    composable(AppDestination.Resources.route) {
+                    composable(
+                        route = "${AppDestination.Resources.route}?category={category}",
+                        arguments = listOf(
+                            navArgument("category") {
+                                type = NavType.StringType
+                                defaultValue = ""
+                            }
+                        )
+                    ) { entry ->
+                        val rawCategory = entry.arguments?.getString("category").orEmpty()
+                        val initialCategory = ResourceCategory.entries.find { it.name == rawCategory }
                         ResourcesScreen(
-                            readResourceIds = readResourceIds,
-                            notebookLmLinks = notebookLmLinks,
-                            onToggleResourceRead = viewModel::toggleResourceRead,
-                            onUpdateNotebookLmLink = viewModel::updateNotebookLmLink
+                            initialCategory = initialCategory,
+                            onBack = if (navController.previousBackStackEntry != null) {
+                                { navController.popBackStack() }
+                            } else {
+                                null
+                            }
                         )
                     }
                     composable(AppDestination.Tutor.route) {
@@ -830,6 +782,28 @@ private fun MedMasteryAppShell(
                             onTargetCardHandled = viewModel::clearPendingAnkiTarget
                         )
                     }
+                    composable(AppDestination.Settings.route) {
+                        SettingsScreen(
+                            userDisplayName = displayName,
+                            userEmail = email,
+                            cloudSyncState = cloudSyncState,
+                            onSignIn = onSignIn,
+                            onSignOut = onSignOut,
+                            vignetteCount = vignettes.size,
+                            notebookNoteCount = notes.count { it.sourceDocumentId.isBlank() },
+                            ankiCardCount = ankiCards.size,
+                            libraryDocumentCount = libraryDocuments.size,
+                            importedNotesCount = importedNotesCount,
+                            importedCardsCount = importedCardsCount,
+                            deleteImportedState = removeImportedKnowledgeState,
+                            lastImportedRemoval = lastImportedRemoval,
+                            onOpenDeleteImportedItems = viewModel::openRemoveImportedKnowledgeDialog,
+                            onConfirmDeleteImportedItems = viewModel::confirmRemoveImportedKnowledge,
+                            onDismissDeleteImportedItems = viewModel::dismissRemoveImportedKnowledgeDialog,
+                            searchIndexRebuildState = searchIndexRebuildState,
+                            onRebuildSearchIndex = viewModel::rebuildSearchIndex
+                        )
+                    }
                 }
             }
         }
@@ -859,6 +833,98 @@ private fun MedMasteryAppShell(
                 onConfirmPrivacyAndContinue = viewModel::confirmSendToAiPrivacyAndContinue,
                 onCancelPrivacyConfirmation = viewModel::cancelSendToAiPrivacyConfirmation,
                 onDismiss = viewModel::dismissSendToAiSheet
+            )
+        }
+    }
+}
+
+@Composable
+fun MedMasteryPhoneTopBar(
+    currentRoute: String?,
+    onNavigate: (String) -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 2.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState())
+                    .testTag("top_utility_bar"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                topUtilityItems.forEach { utilDest ->
+                    FilterChip(
+                        selected = currentRoute == utilDest.route,
+                        onClick = { onNavigate(utilDest.route) },
+                        label = {
+                            Text(
+                                text = stringResource(id = utilDest.labelRes),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = utilDest.icon,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("top_${utilDest.testTag}")
+                    )
+                }
+            }
+            IconButton(
+                onClick = { onNavigate(AppDestination.Settings.route) },
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("top_nav_settings")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Settings,
+                    contentDescription = stringResource(id = R.string.cd_settings),
+                    tint = if (currentRoute == AppDestination.Settings.route) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun MedMasteryPhoneBottomBar(
+    currentRoute: String?,
+    onNavigate: (String) -> Unit
+) {
+    NavigationBar(modifier = Modifier.testTag("phone_bottom_bar")) {
+        bottomNavItems.forEach { dest ->
+            NavigationBarItem(
+                selected = currentRoute == dest.route,
+                onClick = { onNavigate(dest.route) },
+                icon = {
+                    Icon(
+                        imageVector = dest.icon,
+                        contentDescription = stringResource(id = dest.labelRes)
+                    )
+                },
+                label = { Text(stringResource(id = dest.labelRes)) },
+                modifier = Modifier.testTag(dest.testTag)
             )
         }
     }

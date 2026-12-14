@@ -72,7 +72,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -93,6 +92,7 @@ import com.example.ui.components.AiContentVerificationBar
 import com.example.ui.components.DeleteImportedItemsDialog
 import com.example.ui.components.KnowledgeImportReviewDialog
 import com.example.ui.components.MoveImportedNoteNotebookDialog
+import com.example.ui.util.ExternalLinkOpener
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -113,6 +113,8 @@ fun KnowledgeHubScreen(
     onConfirmSaveKnowledgeImport: () -> Unit = {},
     onDismissKnowledgeImport: () -> Unit = {},
     onMoveNoteToNotebook: (noteId: String, targetNotebookId: String) -> Unit = { _, _ -> },
+    notebookLmLinks: Map<String, String> = emptyMap(),
+    onUpdateNotebookLmLink: (notebookId: String, url: String) -> Unit = { _, _ -> },
     importedNotesCount: Int = notes.count { it.id.startsWith("import_") },
     importedCardsCount: Int = 0,
     deleteImportedState: RemoveImportedKnowledgeDialogState = RemoveImportedKnowledgeDialogState.Closed,
@@ -124,6 +126,7 @@ fun KnowledgeHubScreen(
     onTargetNotebookNoteHandled: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var selectedNotebook by remember { mutableStateOf<NotebookSpec?>(null) }
     var showTranscriptStudio by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -185,6 +188,10 @@ fun KnowledgeHubScreen(
         return
     }
 
+    val openNotebookLmBrowser: (String) -> Unit = { rawUrl ->
+        ExternalLinkOpener.open(context, rawUrl)
+    }
+
     val filteredNotebooks = remember(searchQuery) {
         if (searchQuery.isBlank()) SeedNotebookData.notebookSpecs
         else SeedNotebookData.notebookSpecs.filter {
@@ -212,7 +219,7 @@ fun KnowledgeHubScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "13 Specialty Knowledge Notebooks",
+                                text = "Specialty Knowledge Notebooks",
                                 style = MaterialTheme.typography.headlineMedium
                             )
                             Text(
@@ -258,6 +265,24 @@ fun KnowledgeHubScreen(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text("Import knowledge JSON")
+                    }
+                    OutlinedButton(
+                        onClick = onOpenDeleteImportedItems,
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("notebooks_delete_imported_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(id = R.string.delete_imported_items_label))
                     }
                 }
             }
@@ -426,7 +451,18 @@ fun KnowledgeHubScreen(
             }
 
             items(filteredNotebooks, key = { it.id }) { spec ->
-                val noteCount = notes.count { it.notebookId == spec.id && it.sourceDocumentId.isBlank() }
+                val notebookNotes = notes.filter { it.notebookId == spec.id && it.sourceDocumentId.isBlank() }
+                val noteCount = notebookNotes.size
+                val bookmarkedCount = notebookNotes.count { it.isBookmarked }
+                val countBadge = buildString {
+                    append("$noteCount ")
+                    append(if (noteCount == 1) "note" else "notes")
+                    if (bookmarkedCount > 0) {
+                        append(" · $bookmarkedCount saved")
+                    }
+                }
+                val notebookLmUrl = notebookLmLinks[spec.id].orEmpty()
+
                 Card(
                     onClick = { selectedNotebook = spec },
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -436,7 +472,7 @@ fun KnowledgeHubScreen(
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -453,10 +489,12 @@ fun KnowledgeHubScreen(
                                 shape = RoundedCornerShape(50.dp)
                             ) {
                                 Text(
-                                    text = "$noteCount cleaned · B1:${spec.batch1Count} B2:${spec.batch2Count}",
+                                    text = countBadge,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    modifier = Modifier
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        .testTag("notebook_count_badge_${spec.id}")
                                 )
                             }
                         }
@@ -471,29 +509,38 @@ fun KnowledgeHubScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = notebookLmUrl,
+                                onValueChange = { onUpdateNotebookLmLink(spec.id, it) },
+                                label = { Text("NotebookLM link") },
+                                placeholder = { Text("https://notebooklm.google.com/notebook/...") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("notebooklm_input_${spec.id}")
+                            )
+                            OutlinedButton(
+                                onClick = { openNotebookLmBrowser(notebookLmUrl) },
+                                enabled = notebookLmUrl.isNotBlank(),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("notebooklm_open_${spec.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                    contentDescription = "Open ${spec.title} NotebookLM link",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text("Open")
+                            }
+                        }
                     }
-                }
-            }
-
-            item {
-                Spacer(Modifier.height(4.dp))
-                OutlinedButton(
-                    onClick = onOpenDeleteImportedItems,
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .testTag("notebooks_delete_imported_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.DeleteOutline,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(id = R.string.delete_imported_items_label))
                 }
             }
         }
@@ -538,7 +585,6 @@ private fun NotebookDetailView(
 ) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
-    val uriHandler = LocalUriHandler.current
     val listState = rememberLazyListState()
     var showPrompt by remember { mutableStateOf(false) }
     var notePendingMove by remember { mutableStateOf<NotebookNoteEntity?>(null) }
@@ -629,12 +675,7 @@ private fun NotebookDetailView(
                         ) {
                             spec.openAccessUrls.forEach { url ->
                                 AssistChip(
-                                    onClick = {
-                                        try {
-                                            uriHandler.openUri(url)
-                                        } catch (_: Exception) {
-                                        }
-                                    },
+                                    onClick = { ExternalLinkOpener.open(context, url) },
                                     label = { Text(url.removePrefix("https://")) },
                                     leadingIcon = {
                                         Icon(

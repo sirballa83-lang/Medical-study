@@ -514,7 +514,7 @@ fun VignetteEngineScreen(
                     FilterChip(
                         selected = selectedSubject == null,
                         onClick = { onSelectSubject(null) },
-                        label = { Text("All 10 Tracks (${vignettes.size})") },
+                        label = { Text("All Tracks (${vignettes.size})") },
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("qbank_filter_all")

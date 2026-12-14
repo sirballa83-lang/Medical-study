@@ -16,6 +16,7 @@ import org.json.JSONObject
 private const val PREFS_STUDY_FEATURES = "med_mastery_study_features"
 private const val KEY_PLANNER_TARGET = "planner_exam_target"
 private const val KEY_PLANNER_EXAM_DATE = "planner_exam_date_millis"
+private const val KEY_PLANNER_EXAM_DATE_SET = "planner_exam_date_set"
 private const val KEY_PLANNER_SCHEDULE_JSON = "planner_weekly_schedule_json"
 private const val KEY_PLANNER_REMINDER_ENABLED = "planner_reminder_enabled"
 private const val KEY_PLANNER_REMINDER_HOUR = "planner_reminder_hour"
@@ -76,8 +77,14 @@ class StudyPreferencesStore(context: Context) {
     }
 
     fun setExamDateMillis(millis: Long) {
-        prefs.edit().putLong(KEY_PLANNER_EXAM_DATE, millis).apply()
-        _plannerState.value = _plannerState.value.copy(examDateMillis = millis)
+        prefs.edit()
+            .putLong(KEY_PLANNER_EXAM_DATE, millis)
+            .putBoolean(KEY_PLANNER_EXAM_DATE_SET, true)
+            .apply()
+        _plannerState.value = _plannerState.value.copy(
+            examDateMillis = millis,
+            isExamDateSet = true
+        )
     }
 
     fun updateSubjectDailyGoal(
@@ -173,12 +180,11 @@ class StudyPreferencesStore(context: Context) {
         val targetName = prefs.getString(KEY_PLANNER_TARGET, null)
         val target = PlannerExamTarget.entries.firstOrNull { it.name == targetName }
             ?: PlannerExamTarget.ERMP_2027
+        val isExamDateSet = prefs.getBoolean(KEY_PLANNER_EXAM_DATE_SET, false)
         val examDate = if (prefs.contains(KEY_PLANNER_EXAM_DATE)) {
             prefs.getLong(KEY_PLANNER_EXAM_DATE, StudyPlannerState.defaultExamDateMillis())
         } else {
-            val defaultDate = StudyPlannerState.defaultExamDateMillis()
-            prefs.edit().putLong(KEY_PLANNER_EXAM_DATE, defaultDate).apply()
-            defaultDate
+            StudyPlannerState.defaultExamDateMillis()
         }
         val schedule = loadScheduleJson() ?: StudyPlannerState.defaultWeeklySchedule()
         val reminderEnabled = prefs.getBoolean(KEY_PLANNER_REMINDER_ENABLED, false)
@@ -187,6 +193,7 @@ class StudyPreferencesStore(context: Context) {
         return StudyPlannerState(
             examTarget = target,
             examDateMillis = examDate,
+            isExamDateSet = isExamDateSet,
             weeklySchedule = schedule,
             reminderEnabled = reminderEnabled,
             reminderHour = reminderHour,
