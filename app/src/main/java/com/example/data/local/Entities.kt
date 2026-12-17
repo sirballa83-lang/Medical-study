@@ -1,5 +1,6 @@
 package com.example.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Fts4
@@ -213,3 +214,43 @@ data class SearchIndexEntity(
     val titleText: String,
     val bodyText: String
 )
+
+object VignetteCaseDetailStatus {
+    const val DRAFT = "DRAFT"
+    const val CLINICIAN_VERIFIED = "CLINICIAN_VERIFIED"
+    const val RETIRED = "RETIRED"
+}
+
+@Entity(tableName = "vignette_case_detail")
+data class VignetteCaseDetailEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "vignette_id")
+    val vignetteId: String,
+    @ColumnInfo(name = "status")
+    val status: String = VignetteCaseDetailStatus.DRAFT,
+    @ColumnInfo(name = "source_file")
+    val sourceFile: String = "",
+    @ColumnInfo(name = "source_item_no")
+    val sourceItemNo: Int = 0,
+    @ColumnInfo(name = "probe")
+    val probe: String = "",
+    @ColumnInfo(name = "deductive_chain")
+    val deductiveChainJson: String = "[]",
+    @ColumnInfo(name = "option_analysis")
+    val optionAnalysisJson: String = "[]",
+    @ColumnInfo(name = "three_way")
+    val threeWayJson: String = "{}",
+    @ColumnInfo(name = "guideline_matrix")
+    val guidelineMatrixJson: String = "[]",
+    @ColumnInfo(name = "dose_monitoring")
+    val doseMonitoringJson: String = "{}",
+    @ColumnInfo(name = "transfer_question")
+    val transferQuestion: String = "",
+    @ColumnInfo(name = "pearl")
+    val pearl: String = "",
+    @ColumnInfo(name = "verified_by")
+    val verifiedBy: String = "",
+    @ColumnInfo(name = "verified_on")
+    val verifiedOn: Long = 0L
+)
+

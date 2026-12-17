@@ -155,14 +155,15 @@ class Phase2TestModeAndMigrationTest {
         helper.writableDatabase.close()
         helper.close()
 
-        // Re-open with Room v6 via MIGRATION_1_2 .. MIGRATION_5_6
+        // Re-open with Room v7 via MIGRATION_1_2 .. MIGRATION_6_7
         val migratedDb = Room.databaseBuilder(context, MedMasteryDatabase::class.java, dbName)
             .addMigrations(
                 MedMasteryDatabase.MIGRATION_1_2,
                 MedMasteryDatabase.MIGRATION_2_3,
                 MedMasteryDatabase.MIGRATION_3_4,
                 MedMasteryDatabase.MIGRATION_4_5,
-                MedMasteryDatabase.MIGRATION_5_6
+                MedMasteryDatabase.MIGRATION_5_6,
+                MedMasteryDatabase.MIGRATION_6_7
             )
             .allowMainThreadQueries()
             .build()

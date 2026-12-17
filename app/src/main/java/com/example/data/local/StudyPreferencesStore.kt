@@ -33,6 +33,7 @@ private const val KEY_LAST_IMPORT_REMOVAL_ERROR = "last_imported_removal_error"
 private const val KEY_INCOMPLETE_LIBRARY_IMPORT_JSON = "incomplete_library_import_json"
 private const val KEY_INCOMPLETE_PDF_CONVERSION_JSON = "incomplete_pdf_conversion_json"
 private const val KEY_INCOMPLETE_ANKI_IMPORT_JSON = "incomplete_anki_import_json"
+private const val KEY_INCLUDE_DRAFTS_IN_TEST_MODE = "include_drafts_in_test_mode"
 
 data class ImportedKnowledgeRemovalRecord(
     val totalRemoved: Int,
@@ -71,6 +72,9 @@ class StudyPreferencesStore(context: Context) {
 
     private val _lastImportedRemoval = MutableStateFlow(loadLastImportedRemoval())
     val lastImportedRemoval: StateFlow<ImportedKnowledgeRemovalRecord?> = _lastImportedRemoval.asStateFlow()
+
+    private val _includeDraftsInTestMode = MutableStateFlow(loadIncludeDraftsInTestMode())
+    val includeDraftsInTestMode: StateFlow<Boolean> = _includeDraftsInTestMode.asStateFlow()
 
     fun setExamTarget(target: PlannerExamTarget) {
         prefs.edit().putString(KEY_PLANNER_TARGET, target.name).apply()
@@ -157,6 +161,11 @@ class StudyPreferencesStore(context: Context) {
             .putString(KEY_LAST_IMPORT_REMOVAL_ERROR, record.cloudErrorMessage)
             .apply()
         _lastImportedRemoval.value = record
+    }
+
+    fun setIncludeDraftsInTestMode(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_INCLUDE_DRAFTS_IN_TEST_MODE, enabled).apply()
+        _includeDraftsInTestMode.value = enabled
     }
 
     fun getIncompleteLibraryImport(): IncompleteLibraryImportCheckpoint? =
@@ -290,6 +299,10 @@ class StudyPreferencesStore(context: Context) {
             cloudDeleted = prefs.getBoolean(KEY_LAST_IMPORT_REMOVAL_CLOUD, false),
             cloudErrorMessage = prefs.getString(KEY_LAST_IMPORT_REMOVAL_ERROR, null)
         )
+    }
+
+    private fun loadIncludeDraftsInTestMode(): Boolean {
+        return prefs.getBoolean(KEY_INCLUDE_DRAFTS_IN_TEST_MODE, false)
     }
 }
 

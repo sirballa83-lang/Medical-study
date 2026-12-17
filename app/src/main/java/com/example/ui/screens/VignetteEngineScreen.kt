@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.RuleFolder
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -57,8 +58,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.local.AiVerificationKeys
 import com.example.data.local.VignetteAttemptEntity
 import com.example.data.local.VignetteEntity
@@ -68,6 +71,7 @@ import com.example.data.model.BlockMode
 import com.example.data.model.ExamTrack
 import com.example.data.model.QBankSourceFilter
 import com.example.data.model.SendToAiSourceRequest
+import com.example.data.model.StudyMode
 import com.example.data.model.SubjectTrack
 import com.example.data.model.TestBlockResults
 import com.example.data.model.TimerOption
@@ -75,6 +79,7 @@ import com.example.ui.AiTaskState
 import com.example.ui.components.AiContentVerificationBar
 import com.example.ui.components.ErrorTypeTaggerCard
 import com.example.ui.components.OnCourseExplanationPanel
+import com.example.ui.state.VignetteUiState
 
 @Composable
 fun VignetteEngineScreen(
@@ -628,10 +633,6 @@ private fun OnCourseVignetteCard(
     onSelectOption: (String) -> Unit,
     onTagWrongAnswer: (vignetteId: String, errorType: String, note: String) -> Unit
 ) {
-    var showProbeHint by remember(vignette.id) { mutableStateOf(false) }
-    var hideSkippedTagger by remember(vignette.id) { mutableStateOf(false) }
-    val subjectName = SubjectTrack.entries.find { it.id == vignette.subjectTrackId }?.displayName ?: vignette.subjectTrackId
-
     val options = remember(vignette) {
         listOf(
             "A" to vignette.optionA,
@@ -641,6 +642,31 @@ private fun OnCourseVignetteCard(
             "E" to vignette.optionE
         ).filter { it.second.isNotBlank() }
     }
+    val selectedOptionIndex = remember(attempt, options) {
+        attempt?.let { a -> options.indexOfFirst { it.first == a.selectedOption }.takeIf { it >= 0 } }
+    }
+    var uiState by remember(vignette.id) {
+        mutableStateOf(
+            VignetteUiState.initialForQuestion(
+                mode = StudyMode.PRACTICE,
+                selectedOptionIndex = selectedOptionIndex,
+                isSubmitted = false
+            )
+        )
+    }
+    LaunchedEffect(selectedOptionIndex) {
+        if (selectedOptionIndex != null) {
+            uiState = uiState.selectOption(selectedOptionIndex, StudyMode.PRACTICE, isSubmitted = false)
+        }
+    }
+    var hideSkippedTagger by remember(vignette.id) { mutableStateOf(false) }
+    val answered = attempt != null
+    val effectiveSelectedLetter = attempt?.selectedOption
+        ?: uiState.selectedOptionIndex?.let { options.getOrNull(it)?.first }
+    val isOptionsRevealed = uiState.optionsRevealed || answered
+    val isOptionLocked = uiState.isOptionLocked || answered
+    val showRationale = uiState.showRationale || answered
+    val subjectName = SubjectTrack.entries.find { it.id == vignette.subjectTrackId }?.displayName ?: vignette.subjectTrackId
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -727,13 +753,13 @@ private fun OnCourseVignetteCard(
                             )
                         }
                         TextButton(
-                            onClick = { showProbeHint = !showProbeHint },
+                            onClick = { uiState = uiState.toggleSocraticProbe(StudyMode.PRACTICE) },
                             modifier = Modifier.testTag("probe_toggle_${vignette.id}")
                         ) {
-                            Text(if (showProbeHint) "Hide Hint" else "Show Hint")
+                            Text(if (uiState.socraticProbeVisible) "Hide Hint" else "Show Hint")
                         }
                     }
-                    AnimatedVisibility(visible = showProbeHint) {
+                    AnimatedVisibility(visible = uiState.socraticProbeVisible) {
                         SelectionContainer {
                             Text(
                                 text = vignette.phase1ProbeHint,
@@ -745,64 +771,103 @@ private fun OnCourseVignetteCard(
                 }
             }
 
-            // OPTIONS A-E
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                options.forEach { (letter, text) ->
-                    val isSelected = attempt?.selectedOption == letter
-                    val isCorrect = vignette.correctOption == letter
-                    val answered = attempt != null
-
-                    val borderColor = when {
-                        answered && isCorrect -> MaterialTheme.colorScheme.tertiary
-                        answered && isSelected && !isCorrect -> MaterialTheme.colorScheme.error
-                        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
-                    }
-                    val containerColor = when {
-                        answered && isCorrect -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
-                        answered && isSelected && !isCorrect -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
-                        else -> MaterialTheme.colorScheme.surface
-                    }
-
-                    Surface(
-                        onClick = { onSelectOption(letter) },
-                        shape = MaterialTheme.shapes.small,
-                        color = containerColor,
-                        border = BorderStroke(if (answered && (isCorrect || isSelected)) 1.5.dp else 1.dp, borderColor),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .testTag("vignette_${vignette.id}_opt_$letter")
+            // OPTIONS A-E (Anti-spoiler gate until "Initialize Logic Matrix" is tapped; locked once answered)
+            if (!isOptionsRevealed) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        Text(
+                            text = stringResource(R.string.qbank_anti_spoiler_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Button(
+                            onClick = { uiState = uiState.revealOptions() },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("init_logic_matrix_${vignette.id}")
                         ) {
-                            Text(
-                                text = "$letter.",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
+                            Icon(
+                                imageVector = Icons.Default.Visibility,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
                             )
-                            SelectionContainer(modifier = Modifier.weight(1f)) {
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.qbank_initialize_logic_matrix))
+                        }
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    options.forEachIndexed { idx, (letter, text) ->
+                        val isSelected = effectiveSelectedLetter == letter
+                        val isCorrect = vignette.correctOption == letter
+
+                        val borderColor = when {
+                            showRationale && isCorrect -> MaterialTheme.colorScheme.tertiary
+                            showRationale && isSelected && !isCorrect -> MaterialTheme.colorScheme.error
+                            else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
+                        }
+                        val containerColor = when {
+                            showRationale && isCorrect -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
+                            showRationale && isSelected && !isCorrect -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
+                            else -> MaterialTheme.colorScheme.surface
+                        }
+
+                        Surface(
+                            onClick = {
+                                if (!isOptionLocked) {
+                                    uiState = uiState.selectOption(idx, StudyMode.PRACTICE)
+                                    onSelectOption(letter)
+                                }
+                            },
+                            enabled = !isOptionLocked,
+                            shape = MaterialTheme.shapes.small,
+                            color = containerColor,
+                            border = BorderStroke(if (showRationale && (isCorrect || isSelected)) 1.5.dp else 1.dp, borderColor),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("vignette_${vignette.id}_opt_$letter")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
                                 Text(
-                                    text = text,
-                                    style = MaterialTheme.typography.bodyMedium
+                                    text = "$letter.",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
                                 )
-                            }
-                            if (answered && isCorrect) {
-                                Icon(
-                                    imageVector = Icons.Default.CheckCircle,
-                                    contentDescription = "Correct option",
-                                    tint = MaterialTheme.colorScheme.tertiary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            } else if (answered && isSelected && !isCorrect) {
-                                Icon(
-                                    imageVector = Icons.Default.ErrorOutline,
-                                    contentDescription = "Incorrect selection",
-                                    tint = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                SelectionContainer(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = text,
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                }
+                                if (showRationale && isCorrect) {
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = "Correct option",
+                                        tint = MaterialTheme.colorScheme.tertiary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                } else if (showRationale && isSelected && !isCorrect) {
+                                    Icon(
+                                        imageVector = Icons.Default.ErrorOutline,
+                                        contentDescription = "Incorrect selection",
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -810,7 +875,7 @@ private fun OnCourseVignetteCard(
             }
 
             // PHASES 2-5 (Revealed after attempting an option) + Wrong-Answer Error Tagger
-            AnimatedVisibility(visible = attempt != null) {
+            AnimatedVisibility(visible = showRationale) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (attempt != null && !attempt.isCorrect && !hideSkippedTagger) {
                         ErrorTypeTaggerCard(

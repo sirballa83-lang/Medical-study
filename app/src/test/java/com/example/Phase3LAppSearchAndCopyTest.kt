@@ -745,6 +745,9 @@ class Phase3LAppSearchAndCopyTest {
         }
 
         composeRule.onNodeWithTag("qbank_top_search_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("qbank_list").performScrollToNode(hasTestTag("init_logic_matrix_${v.id}"))
+        composeRule.onAllNodesWithTag("vignette_${v.id}_opt_A").assertCountEquals(0)
+        composeRule.onNodeWithTag("init_logic_matrix_${v.id}").performClick()
         composeRule.onNodeWithTag("qbank_list").performScrollToNode(hasTestTag("vignette_${v.id}_opt_A"))
         composeRule.onNodeWithTag("vignette_${v.id}_opt_A").performClick()
         assertEquals("A", chosenOpt)

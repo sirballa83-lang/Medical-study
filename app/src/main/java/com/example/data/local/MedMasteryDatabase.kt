@@ -20,14 +20,16 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DocumentPageEntity::class,
         DocumentBookmarkEntity::class,
         DocumentSummaryEntity::class,
-        SearchIndexEntity::class
+        SearchIndexEntity::class,
+        VignetteCaseDetailEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class MedMasteryDatabase : RoomDatabase() {
     abstract fun notebookNoteDao(): NotebookNoteDao
     abstract fun vignetteDao(): VignetteDao
+    abstract fun vignetteCaseDetailDao(): VignetteCaseDetailDao
     abstract fun vignetteAttemptDao(): VignetteAttemptDao
     abstract fun testBlockDao(): TestBlockDao
     abstract fun wrongAnswerLogDao(): WrongAnswerLogDao
@@ -241,6 +243,32 @@ abstract class MedMasteryDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `vignette_case_detail` (
+                        `vignette_id` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `source_file` TEXT NOT NULL,
+                        `source_item_no` INTEGER NOT NULL,
+                        `probe` TEXT NOT NULL,
+                        `deductive_chain` TEXT NOT NULL,
+                        `option_analysis` TEXT NOT NULL,
+                        `three_way` TEXT NOT NULL,
+                        `guideline_matrix` TEXT NOT NULL,
+                        `dose_monitoring` TEXT NOT NULL,
+                        `transfer_question` TEXT NOT NULL,
+                        `pearl` TEXT NOT NULL,
+                        `verified_by` TEXT NOT NULL,
+                        `verified_on` INTEGER NOT NULL,
+                        PRIMARY KEY(`vignette_id`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: MedMasteryDatabase? = null
 
@@ -256,7 +284,8 @@ abstract class MedMasteryDatabase : RoomDatabase() {
                         MIGRATION_2_3,
                         MIGRATION_3_4,
                         MIGRATION_4_5,
-                        MIGRATION_5_6
+                        MIGRATION_5_6,
+                        MIGRATION_6_7
                     )
                     .build()
                     .also { INSTANCE = it }
