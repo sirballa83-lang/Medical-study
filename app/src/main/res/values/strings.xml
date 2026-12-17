@@ -82,4 +82,12 @@
     <string name="resources_search_placeholder">Search guidelines, references, tools…</string>
     <string name="resources_no_matches">No matching links</string>
     <string name="resources_footer_notice">Links open in your browser. Content belongs to its owner. Check guideline dates against the source.</string>
+    <string name="qbank_initialize_logic_matrix">Initialize Logic Matrix</string>
+    <string name="qbank_anti_spoiler_hint">Formulate your diagnosis and next best step before revealing choices.</string>
+    <string name="nav_calculators">Calculators</string>
+    <string name="calculators_title">Clinical Calculators</string>
+    <string name="calculators_subtitle">Offline bedside formulas &amp; scores · Confidence-tagged cut-offs</string>
+    <string name="calculators_card_subtitle">10 offline bedside tools: Corrected Na, AG/Delta, Winter\'s, Wells DVT, CURB-65, CHA2DS2-VASc, Parkland, Alvarado, Pritchard &amp; 2×2 Biostats</string>
+    <string name="calculators_compute">Calculate</string>
+    <string name="calculators_reset">Reset</string>
 </resources>

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -83,6 +84,7 @@ import com.example.data.model.TimerOption
 import com.example.ui.components.AiContentVerificationBar
 import com.example.ui.components.ErrorTypeTaggerCard
 import com.example.ui.components.OnCourseExplanationPanel
+import com.example.ui.state.VignetteUiState
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -216,7 +218,12 @@ fun TestModeSetupCard(
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Mode", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         BlockMode.entries.forEach { m ->
                             FilterChip(
                                 selected = blockMode == m,
@@ -297,8 +304,7 @@ fun ActiveTestBlockView(
     modifier: Modifier = Modifier
 ) {
     var showReviewSheet by remember { mutableStateOf(false) }
-    var showProbeHint by remember(blockState.currentQuestionId()) { mutableStateOf(false) }
-    var hideSkippedErrorTagger by remember(blockState.currentQuestionId()) { mutableStateOf(false) }
+    var hideSkippedErrorTagger by remember(blockState.currentIndex, blockState.currentQuestionId()) { mutableStateOf(false) }
 
     BackHandler {
         onPersistBlockNow()
@@ -336,12 +342,48 @@ fun ActiveTestBlockView(
     }
     val selectedOriginalOpt = blockState.selectedOptions[currentVignette.id]
     val hasSelection = !selectedOriginalOpt.isNullOrBlank() && selectedOriginalOpt != TestSessionEngine.UNANSWERED_OPTION
+    val initialSelectedIdx = remember(currentVignette.id, selectedOriginalOpt, shuffledOptions) {
+        selectedOriginalOpt
+            ?.takeIf { it.isNotBlank() && it != TestSessionEngine.UNANSWERED_OPTION }
+            ?.let { sel -> shuffledOptions.indexOfFirst { it.originalLetter == sel }.takeIf { it >= 0 } }
+    }
+    var uiState by remember(blockState.id, blockState.currentIndex, currentVignette.id) {
+        mutableStateOf(
+            VignetteUiState.initialForQuestion(
+                mode = blockState.mode,
+                selectedOptionIndex = initialSelectedIdx,
+                isSubmitted = blockState.isSubmitted
+            )
+        )
+    }
+    LaunchedEffect(initialSelectedIdx, blockState.isSubmitted) {
+        uiState = when {
+            blockState.isSubmitted -> {
+                val base = if (initialSelectedIdx != null && uiState.selectedOptionIndex != initialSelectedIdx) {
+                    uiState.copy(selectedOptionIndex = initialSelectedIdx)
+                } else {
+                    uiState
+                }
+                base.withBlockSubmitted(blockState.mode)
+            }
+            initialSelectedIdx != null -> {
+                uiState.selectOption(initialSelectedIdx, blockState.mode, isSubmitted = false)
+            }
+            else -> uiState
+        }
+    }
+    val effectiveSelectedOriginal = selectedOriginalOpt
+        ?.takeIf { it.isNotBlank() && it != TestSessionEngine.UNANSWERED_OPTION }
+        ?: uiState.selectedOptionIndex?.let { shuffledOptions.getOrNull(it)?.originalLetter }
+    val isOptionsRevealed = uiState.optionsRevealed || hasSelection || blockState.isSubmitted
+    val isOptionLocked = uiState.isOptionLocked || blockState.isSubmitted
     val isFlagged = currentVignette.id in blockState.flaggedIds
-    val revealAnswerAndExplanation = TestSessionEngine.shouldShowExplanationAndAnswer(
+    val revealAnswerAndExplanation = uiState.showRationale || TestSessionEngine.shouldShowExplanationAndAnswer(
         mode = blockState.mode,
         isSubmitted = blockState.isSubmitted,
         hasSelectionForQuestion = hasSelection
     )
+    val showProbeCard = blockState.mode != BlockMode.TEST || blockState.isSubmitted
     val existingWrongLog = remember(wrongAnswerLogs, currentVignette.id) {
         wrongAnswerLogs.firstOrNull { it.vignetteId == currentVignette.id }
     }
@@ -461,11 +503,15 @@ fun ActiveTestBlockView(
             }
         }
 
-        // Scrollable Question Body
+        // Scrollable Question Body (reset to top on Next/Prev question)
+        val questionBodyScrollState = rememberScrollState()
+        LaunchedEffect(blockState.currentIndex, currentVignette.id) {
+            questionBodyScrollState.scrollTo(0)
+        }
         Column(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(questionBodyScrollState),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             val subjectName = SubjectTrack.entries.find { it.id == currentVignette.subjectTrackId }?.displayName
@@ -523,12 +569,14 @@ fun ActiveTestBlockView(
                         }
                     }
 
-                    // Only show Socratic Probe hint in Practice mode (hidden in Test mode until submit)
-                    if (blockState.mode == BlockMode.PRACTICE) {
+                    // Socratic Probe hint: visible on demand in Practice, visible before options in Probe, hidden in Test until submit
+                    if (showProbeCard) {
                         Surface(
                             color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
                             shape = MaterialTheme.shapes.small,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("block_probe_card")
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
                                 Row(
@@ -548,16 +596,23 @@ fun ActiveTestBlockView(
                                         )
                                         Text("Phase 1 · Probe", style = MaterialTheme.typography.titleSmall)
                                     }
-                                    TextButton(onClick = { showProbeHint = !showProbeHint }) {
-                                        Text(if (showProbeHint) "Hide Hint" else "Show Hint")
+                                    TextButton(
+                                        onClick = {
+                                            uiState = uiState.toggleSocraticProbe(blockState.mode, blockState.isSubmitted)
+                                        },
+                                        modifier = Modifier.testTag("block_probe_toggle")
+                                    ) {
+                                        Text(if (uiState.socraticProbeVisible) "Hide Hint" else "Show Hint")
                                     }
                                 }
-                                AnimatedVisibility(visible = showProbeHint) {
+                                AnimatedVisibility(visible = uiState.socraticProbeVisible) {
                                     SelectionContainer {
                                         Text(
                                             text = currentVignette.phase1ProbeHint,
                                             style = MaterialTheme.typography.bodyMedium,
-                                            modifier = Modifier.padding(top = 4.dp)
+                                            modifier = Modifier
+                                                .padding(top = 4.dp)
+                                                .testTag("block_probe_hint_text")
                                         )
                                     }
                                 }
@@ -565,77 +620,118 @@ fun ActiveTestBlockView(
                         }
                     }
 
-                    // Shuffled options
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        shuffledOptions.forEach { opt ->
-                            val isSelected = selectedOriginalOpt == opt.originalLetter
-                            val isCorrect = currentVignette.correctOption.equals(opt.originalLetter, ignoreCase = true)
-
-                            val borderColor = when {
-                                revealAnswerAndExplanation && isCorrect -> MaterialTheme.colorScheme.tertiary
-                                revealAnswerAndExplanation && isSelected && !isCorrect -> MaterialTheme.colorScheme.error
-                                !revealAnswerAndExplanation && isSelected -> MaterialTheme.colorScheme.primary
-                                else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
-                            }
-                            val containerColor = when {
-                                revealAnswerAndExplanation && isCorrect ->
-                                    MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
-                                revealAnswerAndExplanation && isSelected && !isCorrect ->
-                                    MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
-                                !revealAnswerAndExplanation && isSelected ->
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                                else -> MaterialTheme.colorScheme.surface
-                            }
-
-                            Surface(
-                                onClick = { onSelectOption(currentVignette, opt.originalLetter) },
-                                shape = MaterialTheme.shapes.small,
-                                color = containerColor,
-                                border = BorderStroke(if (isSelected || (revealAnswerAndExplanation && isCorrect)) 1.5.dp else 1.dp, borderColor),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("block_option_${opt.displayLetter}")
+                    // Shuffled options (hidden behind Initialize Logic Matrix until tapped; locked in Practice/Probe once chosen)
+                    if (!isOptionsRevealed) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.Top,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                Text(
+                                    text = stringResource(R.string.qbank_anti_spoiler_hint),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Button(
+                                    onClick = { uiState = uiState.revealOptions() },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("block_init_logic_matrix")
                                 ) {
-                                    Text(
-                                        text = "${opt.displayLetter}.",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold
+                                    Icon(
+                                        imageVector = Icons.Default.Visibility,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
                                     )
-                                    SelectionContainer(modifier = Modifier.weight(1f)) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(stringResource(R.string.qbank_initialize_logic_matrix))
+                                }
+                            }
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            shuffledOptions.forEachIndexed { idx, opt ->
+                                val isSelected = effectiveSelectedOriginal == opt.originalLetter
+                                val isCorrect = currentVignette.correctOption.equals(opt.originalLetter, ignoreCase = true)
+
+                                val borderColor = when {
+                                    revealAnswerAndExplanation && isCorrect -> MaterialTheme.colorScheme.tertiary
+                                    revealAnswerAndExplanation && isSelected && !isCorrect -> MaterialTheme.colorScheme.error
+                                    !revealAnswerAndExplanation && isSelected -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
+                                }
+                                val containerColor = when {
+                                    revealAnswerAndExplanation && isCorrect ->
+                                        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
+                                    revealAnswerAndExplanation && isSelected && !isCorrect ->
+                                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
+                                    !revealAnswerAndExplanation && isSelected ->
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                    else -> MaterialTheme.colorScheme.surface
+                                }
+
+                                Surface(
+                                    onClick = {
+                                        if (!isOptionLocked) {
+                                            uiState = uiState.selectOption(idx, blockState.mode, blockState.isSubmitted)
+                                            onSelectOption(currentVignette, opt.originalLetter)
+                                        }
+                                    },
+                                    enabled = !isOptionLocked,
+                                    shape = MaterialTheme.shapes.small,
+                                    color = containerColor,
+                                    border = BorderStroke(if (isSelected || (revealAnswerAndExplanation && isCorrect)) 1.5.dp else 1.dp, borderColor),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("block_option_${opt.displayLetter}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
                                         Text(
-                                            text = opt.text,
-                                            style = MaterialTheme.typography.bodyMedium
+                                            text = "${opt.displayLetter}.",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
                                         )
-                                    }
-                                    if (revealAnswerAndExplanation && isCorrect) {
-                                        Icon(
-                                            imageVector = Icons.Default.CheckCircle,
-                                            contentDescription = "Correct option",
-                                            tint = MaterialTheme.colorScheme.tertiary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    } else if (revealAnswerAndExplanation && isSelected && !isCorrect) {
-                                        Icon(
-                                            imageVector = Icons.Default.ErrorOutline,
-                                            contentDescription = "Incorrect selection",
-                                            tint = MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                        SelectionContainer(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = opt.text,
+                                                style = MaterialTheme.typography.bodyMedium
+                                            )
+                                        }
+                                        if (revealAnswerAndExplanation && isCorrect) {
+                                            Icon(
+                                                imageVector = Icons.Default.CheckCircle,
+                                                contentDescription = "Correct option",
+                                                tint = MaterialTheme.colorScheme.tertiary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        } else if (revealAnswerAndExplanation && isSelected && !isCorrect) {
+                                            Icon(
+                                                imageVector = Icons.Default.ErrorOutline,
+                                                contentDescription = "Incorrect selection",
+                                                tint = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
 
-                    // Immediate 5-phase explanation + error-tagger ONLY in Practice mode (never Test mode before submit)
+                    // Immediate 5-phase explanation + error-tagger in Practice/Probe modes (never Test mode before submit)
                     if (revealAnswerAndExplanation) {
-                        val isWrongSelection = hasSelection && !selectedOriginalOpt.equals(currentVignette.correctOption, ignoreCase = true)
+                        val isWrongSelection = effectiveSelectedOriginal != null &&
+                            !effectiveSelectedOriginal.equals(currentVignette.correctOption, ignoreCase = true)
                         if (isWrongSelection && !hideSkippedErrorTagger) {
                             ErrorTypeTaggerCard(
                                 vignetteId = currentVignette.id,

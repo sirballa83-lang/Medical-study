@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Bookmarks
+import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.FolderOpen
@@ -89,6 +90,7 @@ import com.example.ui.components.LibraryAskBottomSheet
 import com.example.ui.components.SendToAiBottomSheet
 import com.example.ui.screens.AnkiStudioScreen
 import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.ClinicalCalculatorsScreen
 import com.example.ui.screens.CommandHubScreen
 import com.example.ui.screens.KnowledgeHubScreen
 import com.example.ui.screens.LibraryNotesScreen
@@ -126,6 +128,7 @@ sealed class AppDestination(
     data object Progress : AppDestination("progress", R.string.nav_progress, Icons.Default.BarChart, "nav_progress")
     data object Library : AppDestination("library", R.string.nav_library, Icons.Default.FolderOpen, "nav_library")
     data object Search : AppDestination("search", R.string.search_title, Icons.Default.Search, "nav_search")
+    data object Calculators : AppDestination("calculators", R.string.nav_calculators, Icons.Default.Calculate, "nav_calculators")
     data object Settings : AppDestination("settings", R.string.nav_settings, Icons.Default.Settings, "nav_settings")
 }
 
@@ -153,6 +156,7 @@ private val railNavItems = listOf(
     AppDestination.Progress,
     AppDestination.Planner,
     AppDestination.Resources,
+    AppDestination.Calculators,
     AppDestination.Tutor,
     AppDestination.Anki,
     AppDestination.Settings
@@ -461,7 +465,13 @@ private fun MedMasteryAppShell(
                                 navController.navigate("${AppDestination.Resources.route}?category=${category.name}") {
                                     launchSingleTop = true
                                 }
-                            }
+                            },
+                            onNavigateCalculators = { navigateTo(AppDestination.Calculators.route) }
+                        )
+                    }
+                    composable(AppDestination.Calculators.route) {
+                        ClinicalCalculatorsScreen(
+                            onBack = { navController.popBackStack() }
                         )
                     }
                     composable(AppDestination.Search.route) {

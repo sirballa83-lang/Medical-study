@@ -9,6 +9,7 @@ import com.example.data.model.APP_SEARCH_GROUP_PAGE_SIZE
 import com.example.data.model.AnkiCardTrack
 import com.example.data.model.AppSearchGroup
 import com.example.data.model.AppSearchGroupState
+import com.example.data.model.CaseDetailJsonCodec
 import com.example.data.model.ExamTrack
 import com.example.data.model.IncompleteLibraryImportCheckpoint
 import com.example.data.model.LIBRARY_NOTES_NOTEBOOK_ID
@@ -17,8 +18,11 @@ import com.example.data.model.MAX_LIBRARY_NOTE_CHARS
 import com.example.data.model.PdfConversionQuality
 import com.example.data.model.PdfImportStorageMode
 import com.example.data.model.QBankSourceFilter
+import com.example.data.model.QuestionBatchImportReport
+import com.example.data.model.RejectedQuestionItem
 import com.example.data.model.SUBJECT_OTHER_ID
 import com.example.data.model.TestSessionEngine
+import com.example.data.model.effectiveVerificationStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -80,6 +84,7 @@ class MedRepository(
     val allDocuments: Flow<List<DocumentEntity>> = db.documentDao().observeAllDocuments()
     val allDocumentBookmarks: Flow<List<DocumentBookmarkEntity>> = db.documentBookmarkDao().observeAllBookmarks()
     val allDocumentSummaries: Flow<List<DocumentSummaryEntity>> = db.documentSummaryDao().observeAllSummaries()
+    val allCaseDetails: Flow<List<VignetteCaseDetailEntity>> = db.vignetteCaseDetailDao().observeAll()
 
     fun observeDocumentPages(documentId: String): Flow<List<DocumentPageEntity>> =
         db.documentDao().observePagesForDocument(documentId)
@@ -1511,6 +1516,133 @@ class MedRepository(
         } catch (e: Exception) {
             Log.e(TAG, "Failed app-wide search for group $group", e)
             AppSearchGroupState(group = group)
+        }
+    }
+
+    // --- Phase 4: Local Question Bank JSON Import & Clinician Verification ---
+
+    suspend fun importQuestionJsonBatch(
+        fileName: String,
+        rawJson: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): QuestionBatchImportReport = withContext(Dispatchers.IO) {
+        val parseResult = QuestionJsonImporter.parseAndValidateBatch(
+            fileName = fileName,
+            rawJson = rawJson,
+            nowMillis = nowMillis
+        )
+        if (parseResult.fatalError != null) {
+            return@withContext QuestionBatchImportReport(
+                fileName = fileName,
+                totalItemsInFile = parseResult.totalItemsInFile,
+                importedCount = 0,
+                replacedCount = 0,
+                skippedCount = parseResult.rejected.size,
+                rejected = parseResult.rejected,
+                fatalError = parseResult.fatalError
+            )
+        }
+
+        db.withTransaction {
+            val toInsertVignettes = mutableListOf<VignetteEntity>()
+            val toInsertDetails = mutableListOf<VignetteCaseDetailEntity>()
+            val allRejected = parseResult.rejected.toMutableList()
+            var importedCount = 0
+            var replacedCount = 0
+
+            for (item in parseResult.accepted) {
+                val id = item.vignette.id
+                val existingDetail = db.vignetteCaseDetailDao().getById(id)
+                if (existingDetail != null &&
+                    effectiveVerificationStatus(existingDetail) == VignetteCaseDetailStatus.CLINICIAN_VERIFIED
+                ) {
+                    allRejected.add(
+                        RejectedQuestionItem(
+                            itemIndex = item.detail.sourceItemNo,
+                            questionId = id,
+                            title = item.vignette.title,
+                            reasons = listOf(
+                                "Existing question '$id' is CLINICIAN_VERIFIED and cannot be overwritten."
+                            )
+                        )
+                    )
+                    continue
+                }
+                val existingVignette = db.vignetteDao().getById(id)
+                if (existingVignette != null) {
+                    replacedCount++
+                } else {
+                    importedCount++
+                }
+                toInsertVignettes.add(item.vignette)
+                toInsertDetails.add(item.detail)
+            }
+
+            if (toInsertVignettes.isNotEmpty()) {
+                db.vignetteDao().insertAll(toInsertVignettes)
+                db.vignetteCaseDetailDao().upsertAll(toInsertDetails)
+                upsertVignettesInIndex(toInsertVignettes)
+            }
+
+            QuestionBatchImportReport(
+                fileName = fileName,
+                totalItemsInFile = parseResult.totalItemsInFile,
+                importedCount = importedCount,
+                replacedCount = replacedCount,
+                skippedCount = allRejected.size,
+                rejected = allRejected.sortedBy { it.itemIndex },
+                fatalError = null
+            )
+        }
+    }
+
+    suspend fun markVignetteClinicianVerified(
+        vignetteId: String,
+        verifiedBy: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean = withContext(Dispatchers.IO) {
+        val cleanName = verifiedBy.trim()
+        if (cleanName.isEmpty()) return@withContext false
+
+        db.withTransaction {
+            val vignette = db.vignetteDao().getById(vignetteId) ?: return@withTransaction false
+            val existingDetail = db.vignetteCaseDetailDao().getById(vignetteId)
+            val updated = existingDetail?.copy(
+                status = VignetteCaseDetailStatus.CLINICIAN_VERIFIED,
+                verifiedBy = cleanName,
+                verifiedOn = nowMillis
+            ) ?: CaseDetailJsonCodec.buildFromLegacyVignette(
+                vignette = vignette,
+                status = VignetteCaseDetailStatus.CLINICIAN_VERIFIED,
+                verifiedBy = cleanName,
+                verifiedOn = nowMillis
+            )
+            db.vignetteCaseDetailDao().upsert(updated)
+            true
+        }
+    }
+
+    suspend fun retireVignette(
+        vignetteId: String,
+        updatedBy: String = "",
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean = withContext(Dispatchers.IO) {
+        val cleanBy = updatedBy.trim()
+        db.withTransaction {
+            val vignette = db.vignetteDao().getById(vignetteId) ?: return@withTransaction false
+            val existingDetail = db.vignetteCaseDetailDao().getById(vignetteId)
+            val updated = existingDetail?.copy(
+                status = VignetteCaseDetailStatus.RETIRED,
+                verifiedBy = cleanBy.ifBlank { existingDetail.verifiedBy },
+                verifiedOn = nowMillis
+            ) ?: CaseDetailJsonCodec.buildFromLegacyVignette(
+                vignette = vignette,
+                status = VignetteCaseDetailStatus.RETIRED,
+                verifiedBy = cleanBy,
+                verifiedOn = nowMillis
+            )
+            db.vignetteCaseDetailDao().upsert(updated)
+            true
         }
     }
 }

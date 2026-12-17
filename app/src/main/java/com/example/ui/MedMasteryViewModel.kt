@@ -51,8 +51,10 @@ import com.example.data.local.SendToAiDispatchResult
 import com.example.data.local.SendToAiUiState
 import com.example.data.local.StudyPreferencesStore
 import com.example.data.local.SummaryQuotaStore
+import android.provider.OpenableColumns
 import com.example.data.local.TutorMessageEntity
 import com.example.data.local.VignetteAttemptEntity
+import com.example.data.local.VignetteCaseDetailEntity
 import com.example.data.local.VignetteEntity
 import com.example.data.local.WrongAnswerLogEntity
 import com.example.data.model.ActiveTestBlockState
@@ -72,6 +74,7 @@ import com.example.data.model.PendingLargeLibraryImport
 import com.example.data.model.PendingPdfImportOptions
 import com.example.data.model.PlannerExamTarget
 import com.example.data.model.QBankSourceFilter
+import com.example.data.model.QuestionBatchImportReport
 import com.example.data.model.SUBJECT_OTHER_ID
 import com.example.data.model.SearchIndexRebuildState
 import com.example.data.model.SendToAiSourceRequest
@@ -183,6 +186,15 @@ class MedMasteryViewModel(
     val documentSummaries: StateFlow<List<DocumentSummaryEntity>> = repository.allDocumentSummaries
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val caseDetails: StateFlow<List<VignetteCaseDetailEntity>> = repository.allCaseDetails
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val caseDetailsById: StateFlow<Map<String, VignetteCaseDetailEntity>> = caseDetails
+        .map { list -> list.associateBy { it.vignetteId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    val includeDraftsInTestMode: StateFlow<Boolean> = studyPrefsStore.includeDraftsInTestMode
+
     private val summaryQuotaStore by lazy { SummaryQuotaStore(appContext) }
 
     private val summaryCoordinator by lazy {
@@ -293,6 +305,12 @@ class MedMasteryViewModel(
 
     private val _blockLaunchMessage = MutableStateFlow<String?>(null)
     val blockLaunchMessage: StateFlow<String?> = _blockLaunchMessage.asStateFlow()
+
+    private val _questionImportReport = MutableStateFlow<QuestionBatchImportReport?>(null)
+    val questionImportReport: StateFlow<QuestionBatchImportReport?> = _questionImportReport.asStateFlow()
+
+    private val _questionImportBusy = MutableStateFlow(false)
+    val questionImportBusy: StateFlow<Boolean> = _questionImportBusy.asStateFlow()
 
     private var timerTickCounter = 0
 
@@ -715,10 +733,17 @@ class MedMasteryViewModel(
             questionCount = questionCount,
             mode = mode,
             timerOption = timerOption,
-            specificQuestionIds = specificQuestionIds
+            specificQuestionIds = specificQuestionIds,
+            caseDetailsById = caseDetailsById.value,
+            filterByVerificationStatus = true,
+            includeDraftsInTestMode = includeDraftsInTestMode.value
         )
         if (created == null) {
-            _blockLaunchMessage.value = "No matching questions found for this block configuration."
+            _blockLaunchMessage.value = if (mode == BlockMode.TEST && !includeDraftsInTestMode.value) {
+                "No clinician-verified questions match this block. Switch to Practice mode, verify questions, or enable \"Include drafts in Test mode\" in Settings."
+            } else {
+                "No matching questions found for this block configuration."
+            }
             return false
         }
         _blockLaunchMessage.value = null
@@ -763,7 +788,7 @@ class MedMasteryViewModel(
         _activeBlockState.value = updated
         viewModelScope.launch {
             repository.saveActiveTestBlock(updated)
-            if (updated.mode == BlockMode.PRACTICE) {
+            if (updated.mode == BlockMode.PRACTICE || updated.mode == BlockMode.PROBE) {
                 val timeSpent = updated.timeSpentSeconds[vignette.id] ?: 0
                 val isCorrect = originalOptionLetter.equals(vignette.correctOption, ignoreCase = true)
                 repository.recordAttempt(
@@ -2166,6 +2191,141 @@ class MedMasteryViewModel(
                 _searchIndexRebuildState.value = SearchIndexRebuildState.Error(
                     e.localizedMessage ?: "Failed to rebuild search index."
                 )
+            }
+        }
+    }
+
+    // --- Phase 4: Local JSON Question Bank Import & Clinician Verification ---
+
+    fun clearQuestionImportReport() {
+        _questionImportReport.value = null
+    }
+
+    fun setIncludeDraftsInTestMode(enabled: Boolean) {
+        studyPrefsStore.setIncludeDraftsInTestMode(enabled)
+    }
+
+    fun markVignetteClinicianVerified(vignetteId: String, verifiedBy: String) {
+        val cleanName = verifiedBy.trim()
+        if (cleanName.isEmpty()) return
+        viewModelScope.launch {
+            repository.markVignetteClinicianVerified(vignetteId = vignetteId, verifiedBy = cleanName)
+        }
+    }
+
+    fun importQuestionJsonRaw(fileName: String, rawJson: String) {
+        if (_questionImportBusy.value) return
+        viewModelScope.launch {
+            _questionImportBusy.value = true
+            try {
+                sessionPrepared.await()
+                val report = repository.importQuestionJsonBatch(fileName = fileName, rawJson = rawJson)
+                _questionImportReport.value = report
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed importing question JSON batch", e)
+                _questionImportReport.value = QuestionBatchImportReport(
+                    fileName = fileName,
+                    totalItemsInFile = 0,
+                    importedCount = 0,
+                    replacedCount = 0,
+                    skippedCount = 0,
+                    rejected = emptyList(),
+                    fatalError = e.localizedMessage ?: "Failed to import JSON question file."
+                )
+            } finally {
+                _questionImportBusy.value = false
+            }
+        }
+    }
+
+    fun importQuestionJsonFromUri(uri: Uri) {
+        if (_questionImportBusy.value) return
+        viewModelScope.launch {
+            _questionImportBusy.value = true
+            var resolvedName = "questions.json"
+            try {
+                sessionPrepared.await()
+                val (fileName, rawJson, readError) = withContext(Dispatchers.IO) {
+                    var displayName = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { null } ?: "questions.json"
+                    var declaredSize = -1L
+                    appContext.contentResolver.query(
+                        uri,
+                        arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                        null,
+                        null,
+                        null
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if (nameIdx >= 0) {
+                                cursor.getString(nameIdx)?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                                    displayName = it
+                                }
+                            }
+                            val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                            if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                                declaredSize = cursor.getLong(sizeIdx)
+                            }
+                        }
+                    }
+
+                    val maxBytes = 20L * 1024L * 1024L
+                    if (declaredSize > maxBytes) {
+                        return@withContext Triple(
+                            displayName,
+                            "",
+                            "JSON file is too large (${declaredSize / (1024 * 1024)} MB). Split into batches of 100 items or fewer."
+                        )
+                    }
+
+                    val inputStream = appContext.contentResolver.openInputStream(uri)
+                        ?: return@withContext Triple(displayName, "", "Could not open the selected file.")
+                    val text = inputStream.use { stream ->
+                        val bytes = stream.readNBytes(maxBytes.toInt() + 1)
+                        if (bytes.size > maxBytes.toInt()) {
+                            return@withContext Triple(
+                                displayName,
+                                "",
+                                "JSON file exceeds the 20 MB safety limit. Split into batches of 100 items or fewer."
+                            )
+                        }
+                        bytes.toString(Charsets.UTF_8)
+                    }
+                    Triple(displayName, text, null)
+                }
+                resolvedName = fileName
+
+                if (readError != null) {
+                    _questionImportReport.value = QuestionBatchImportReport(
+                        fileName = resolvedName,
+                        totalItemsInFile = 0,
+                        importedCount = 0,
+                        replacedCount = 0,
+                        skippedCount = 0,
+                        rejected = emptyList(),
+                        fatalError = readError
+                    )
+                } else {
+                    val report = repository.importQuestionJsonBatch(fileName = resolvedName, rawJson = rawJson)
+                    _questionImportReport.value = report
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed importing question JSON from URI", e)
+                _questionImportReport.value = QuestionBatchImportReport(
+                    fileName = resolvedName,
+                    totalItemsInFile = 0,
+                    importedCount = 0,
+                    replacedCount = 0,
+                    skippedCount = 0,
+                    rejected = emptyList(),
+                    fatalError = e.localizedMessage ?: "Failed to read selected JSON file."
+                )
+            } finally {
+                _questionImportBusy.value = false
             }
         }
     }

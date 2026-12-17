@@ -2,6 +2,8 @@ package com.example.data.model
 
 import com.example.data.local.TestBlockEntity
 import com.example.data.local.VignetteAttemptEntity
+import com.example.data.local.VignetteCaseDetailEntity
+import com.example.data.local.VignetteCaseDetailStatus
 import com.example.data.local.VignetteEntity
 import com.example.data.local.WrongAnswerLogEntity
 import org.json.JSONArray
@@ -45,13 +47,16 @@ enum class QBankSourceFilter(val label: String, val tagKey: String) {
 
 enum class BlockMode(val label: String) {
     PRACTICE("Practice"),
-    TEST("Test");
+    TEST("Test"),
+    PROBE("Probe");
 
     companion object {
         fun fromNameOrTest(raw: String): BlockMode =
             entries.firstOrNull { it.name == raw } ?: TEST
     }
 }
+
+typealias StudyMode = BlockMode
 
 enum class TimerOption(val secondsPerQuestion: Int, val label: String) {
     SEC_45(45, "45s"),
@@ -282,7 +287,43 @@ object TestSessionEngine {
     ): Boolean {
         return when (mode) {
             BlockMode.TEST -> isSubmitted
-            BlockMode.PRACTICE -> isSubmitted || hasSelectionForQuestion
+            BlockMode.PRACTICE,
+            BlockMode.PROBE -> isSubmitted || hasSelectionForQuestion
+        }
+    }
+
+    fun isVignetteEligibleForMode(
+        vignetteId: String,
+        mode: BlockMode,
+        caseDetailsById: Map<String, VignetteCaseDetailEntity>,
+        includeDraftsInTestMode: Boolean
+    ): Boolean {
+        val status = effectiveVerificationStatus(caseDetailsById[vignetteId])
+        if (status == VignetteCaseDetailStatus.RETIRED) return false
+        return when (mode) {
+            BlockMode.PRACTICE,
+            BlockMode.PROBE -> true
+            BlockMode.TEST -> status == VignetteCaseDetailStatus.CLINICIAN_VERIFIED || includeDraftsInTestMode
+        }
+    }
+
+    fun countEligibleVignettes(
+        allVignettes: List<VignetteEntity>,
+        subjectFilter: SubjectTrack?,
+        sourceFilter: QBankSourceFilter,
+        mode: BlockMode,
+        caseDetailsById: Map<String, VignetteCaseDetailEntity>,
+        includeDraftsInTestMode: Boolean
+    ): Int {
+        return allVignettes.count { v ->
+            val matchesSubject = subjectFilter == null || v.subjectTrackId == subjectFilter.id
+            val matchesSource = sourceFilter.matches(v.id)
+            matchesSubject && matchesSource && isVignetteEligibleForMode(
+                vignetteId = v.id,
+                mode = mode,
+                caseDetailsById = caseDetailsById,
+                includeDraftsInTestMode = includeDraftsInTestMode
+            )
         }
     }
 
@@ -294,17 +335,32 @@ object TestSessionEngine {
         mode: BlockMode,
         timerOption: TimerOption,
         specificQuestionIds: List<String>? = null,
+        caseDetailsById: Map<String, VignetteCaseDetailEntity> = emptyMap(),
+        filterByVerificationStatus: Boolean = false,
+        includeDraftsInTestMode: Boolean = false,
         random: Random = Random.Default,
         nowMillis: Long = System.currentTimeMillis()
     ): ActiveTestBlockState? {
         val pool = if (!specificQuestionIds.isNullOrEmpty()) {
             val byId = allVignettes.associateBy { it.id }
-            specificQuestionIds.distinct().mapNotNull { byId[it] }
+            specificQuestionIds.distinct().mapNotNull { byId[it] }.filter { v ->
+                effectiveVerificationStatus(caseDetailsById[v.id]) != VignetteCaseDetailStatus.RETIRED
+            }
         } else {
             allVignettes.filter { v ->
                 val matchesSubject = subjectFilter == null || v.subjectTrackId == subjectFilter.id
                 val matchesSource = sourceFilter.matches(v.id)
-                matchesSubject && matchesSource
+                val matchesVerification = if (filterByVerificationStatus) {
+                    isVignetteEligibleForMode(
+                        vignetteId = v.id,
+                        mode = mode,
+                        caseDetailsById = caseDetailsById,
+                        includeDraftsInTestMode = includeDraftsInTestMode
+                    )
+                } else {
+                    effectiveVerificationStatus(caseDetailsById[v.id]) != VignetteCaseDetailStatus.RETIRED
+                }
+                matchesSubject && matchesSource && matchesVerification
             }
         }
         if (pool.isEmpty()) return null
@@ -347,8 +403,10 @@ object TestSessionEngine {
         nowMillis: Long = System.currentTimeMillis()
     ): ActiveTestBlockState {
         if (state.isSubmitted) return state
-        // In Practice mode, lock answer once chosen so user doesn't silently flip after seeing answer
-        if (state.mode == BlockMode.PRACTICE && state.selectedOptions.containsKey(questionId)) {
+        // In Practice and Probe modes, lock answer once chosen so user doesn't silently flip after seeing answer
+        if ((state.mode == BlockMode.PRACTICE || state.mode == BlockMode.PROBE) &&
+            state.selectedOptions.containsKey(questionId)
+        ) {
             return state
         }
         val updatedSelections = state.selectedOptions.toMutableMap().apply {

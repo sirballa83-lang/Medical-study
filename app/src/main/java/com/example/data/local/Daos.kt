@@ -125,6 +125,9 @@ interface VignetteDao {
     @Query("SELECT * FROM vignettes")
     suspend fun getAllOnce(): List<VignetteEntity>
 
+    @Query("SELECT * FROM vignettes WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): VignetteEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(vignettes: List<VignetteEntity>)
 
@@ -741,3 +744,22 @@ interface SearchIndexDao {
     )
     suspend fun rebuildTutorFromExisting()
 }
+
+@Dao
+interface VignetteCaseDetailDao {
+    @Query("SELECT * FROM vignette_case_detail")
+    fun observeAll(): Flow<List<VignetteCaseDetailEntity>>
+
+    @Query("SELECT * FROM vignette_case_detail")
+    suspend fun getAllOnce(): List<VignetteCaseDetailEntity>
+
+    @Query("SELECT * FROM vignette_case_detail WHERE vignette_id = :vignetteId LIMIT 1")
+    suspend fun getById(vignetteId: String): VignetteCaseDetailEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(detail: VignetteCaseDetailEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(details: List<VignetteCaseDetailEntity>)
+}
+
