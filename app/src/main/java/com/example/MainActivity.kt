@@ -354,8 +354,10 @@ private fun MedMasteryAppShell(
     val libraryImportState by viewModel.libraryImportState.collectAsStateWithLifecycle()
     val pendingPdfImportOptions by viewModel.pendingPdfImportOptions.collectAsStateWithLifecycle()
     val libraryDiskRevision by viewModel.libraryDiskRevision.collectAsStateWithLifecycle()
+    val pdfSplitState by viewModel.pdfSplitState.collectAsStateWithLifecycle()
     val knowledgeImportState by viewModel.knowledgeImportState.collectAsStateWithLifecycle()
     val ankiDeckImportState by viewModel.ankiDeckImportState.collectAsStateWithLifecycle()
+    val importedDeckRecords by viewModel.importedDeckRecords.collectAsStateWithLifecycle()
     val removeImportedKnowledgeState by viewModel.removeImportedKnowledgeState.collectAsStateWithLifecycle()
     val lastImportedRemoval by viewModel.lastImportedKnowledgeRemoval.collectAsStateWithLifecycle()
     val importedNotesCount = remember(notes) { notes.count { it.id.startsWith("import_") } }
@@ -370,6 +372,14 @@ private fun MedMasteryAppShell(
     val pendingAnkiTarget by viewModel.pendingAnkiTarget.collectAsStateWithLifecycle()
     val pendingTutorTargetMessageId by viewModel.pendingTutorTargetMessageId.collectAsStateWithLifecycle()
     val searchNavigationNotice by viewModel.searchNavigationNotice.collectAsStateWithLifecycle()
+    val caseDetailsById by viewModel.caseDetailsById.collectAsStateWithLifecycle()
+    val citationAuditsById by viewModel.citationAuditsById.collectAsStateWithLifecycle()
+    val questionImportBusy by viewModel.questionImportBusy.collectAsStateWithLifecycle()
+    val questionImportReport by viewModel.questionImportReport.collectAsStateWithLifecycle()
+    val reviewSchedulerMode by viewModel.reviewSchedulerMode.collectAsStateWithLifecycle()
+    val activeReviewScheduler by viewModel.activeReviewScheduler.collectAsStateWithLifecycle()
+    val ankiSrsStatesByCardId by viewModel.ankiSrsStatesByCardId.collectAsStateWithLifecycle()
+    val wrongAnswerSrsStatesByVignetteId by viewModel.wrongAnswerSrsStatesByVignetteId.collectAsStateWithLifecycle()
 
     val navigateTo: (String) -> Unit = { route ->
         navController.navigate(route) {
@@ -554,7 +564,10 @@ private fun MedMasteryAppShell(
                             onSelectLargeImportStorageMode = viewModel::selectLargeImportStorageMode,
                             onSelectLargeImportQuality = viewModel::selectLargeImportQuality,
                             libraryDiskRevision = libraryDiskRevision,
-                            onDeleteOriginalPdf = viewModel::deleteOriginalPdfToSaveSpace
+                            onDeleteOriginalPdf = viewModel::deleteOriginalPdfToSaveSpace,
+                            pdfSplitState = pdfSplitState,
+                            onSplitPdf = viewModel::splitLibraryPdf,
+                            onDismissPdfSplit = viewModel::dismissPdfSplitState
                         )
                     }
                     composable("library_notes") {
@@ -680,7 +693,14 @@ private fun MedMasteryAppShell(
                             onSendToAi = viewModel::openSendToAi,
                             onNavigateSearch = { navigateTo(AppDestination.Search.route) },
                             targetVignetteId = pendingQBankTargetId,
-                            onTargetVignetteHandled = viewModel::clearPendingQBankTarget
+                            onTargetVignetteHandled = viewModel::clearPendingQBankTarget,
+                            caseDetailsById = caseDetailsById,
+                            citationAuditsById = citationAuditsById,
+                            questionImportBusy = questionImportBusy,
+                            questionImportReport = questionImportReport,
+                            onImportQuestionJsonUri = viewModel::importQuestionJsonFromUri,
+                            onDismissQuestionImportReport = viewModel::clearQuestionImportReport,
+                            onMarkVignetteClinicianVerified = viewModel::markVignetteClinicianVerified
                         )
                     }
                     composable(AppDestination.WrongAnswers.route) {
@@ -702,7 +722,10 @@ private fun MedMasteryAppShell(
                             },
                             onTagWrongAnswer = viewModel::tagWrongAnswer,
                             onDeleteLog = viewModel::deleteWrongAnswerLog,
-                            onSendToAi = viewModel::openSendToAi
+                            onSendToAi = viewModel::openSendToAi,
+                            reviewScheduler = activeReviewScheduler,
+                            srsStatesByVignetteId = wrongAnswerSrsStatesByVignetteId,
+                            onReviewWrongAnswerWithScheduler = viewModel::reviewWrongAnswerWithScheduler
                         )
                     }
                     composable(AppDestination.Progress.route) {
@@ -784,13 +807,22 @@ private fun MedMasteryAppShell(
                             onConfirmDeleteImportedItems = viewModel::confirmRemoveImportedKnowledge,
                             onDismissDeleteImportedItems = viewModel::dismissRemoveImportedKnowledgeDialog,
                             deckImportState = ankiDeckImportState,
-                            onImportDeckUri = viewModel::importAnkiDeckUri,
+                            importedDeckRecords = importedDeckRecords,
+                            onImportDeckUri = viewModel::prepareAnkiDeckImport,
+                            onConfirmDeckImportOptions = viewModel::confirmAnkiDeckImportOptions,
+                            onReportDeckImportError = { stage, exact ->
+                                viewModel.reportAnkiDeckImportError(stage, exact)
+                            },
                             onConfirmSaveDeckImport = viewModel::confirmSaveAnkiDeckImport,
                             onCancelDeckImport = viewModel::cancelAnkiDeckImport,
                             onDismissDeckImport = viewModel::dismissAnkiDeckImport,
+                            onDeleteDeck = viewModel::deleteImportedAnkiDeck,
                             onNavigateSearch = { navigateTo(AppDestination.Search.route) },
                             targetCard = pendingAnkiTarget,
-                            onTargetCardHandled = viewModel::clearPendingAnkiTarget
+                            onTargetCardHandled = viewModel::clearPendingAnkiTarget,
+                            reviewScheduler = activeReviewScheduler,
+                            srsStatesByCardId = ankiSrsStatesByCardId,
+                            onReviewCardWithScheduler = viewModel::reviewAnkiCardWithScheduler
                         )
                     }
                     composable(AppDestination.Settings.route) {
@@ -812,7 +844,9 @@ private fun MedMasteryAppShell(
                             onConfirmDeleteImportedItems = viewModel::confirmRemoveImportedKnowledge,
                             onDismissDeleteImportedItems = viewModel::dismissRemoveImportedKnowledgeDialog,
                             searchIndexRebuildState = searchIndexRebuildState,
-                            onRebuildSearchIndex = viewModel::rebuildSearchIndex
+                            onRebuildSearchIndex = viewModel::rebuildSearchIndex,
+                            reviewSchedulerMode = reviewSchedulerMode,
+                            onSelectReviewSchedulerMode = viewModel::setReviewSchedulerMode
                         )
                     }
                 }

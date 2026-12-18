@@ -254,3 +254,59 @@ data class VignetteCaseDetailEntity(
     val verifiedOn: Long = 0L
 )
 
+object VignetteCitationAuditStatus {
+    const val UNVERIFIED_CITATION = "UNVERIFIED_CITATION"
+    const val VERIFIED = "VERIFIED"
+}
+
+@Entity(tableName = "vignette_citation_audit")
+data class VignetteCitationAuditEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "vignette_id")
+    val vignetteId: String,
+    @ColumnInfo(name = "citation_status")
+    val citationStatus: String = VignetteCitationAuditStatus.VERIFIED,
+    @ColumnInfo(name = "flagged_citations")
+    val flaggedCitationsJson: String = "[]",
+    @ColumnInfo(name = "summary")
+    val summary: String = "",
+    @ColumnInfo(name = "audited_at")
+    val auditedAt: Long = 0L
+)
+
+object SrsItemType {
+    const val ANKI_CARD = "ANKI_CARD"
+    const val WRONG_ANSWER = "WRONG_ANSWER"
+}
+
+@Entity(
+    tableName = "srs_state_v6",
+    primaryKeys = ["item_type", "item_id"]
+)
+data class SrsStateV6Entity(
+    @ColumnInfo(name = "item_type")
+    val itemType: String,
+    @ColumnInfo(name = "item_id")
+    val itemId: String,
+    @ColumnInfo(name = "stability")
+    val stability: Double,
+    @ColumnInfo(name = "difficulty")
+    val difficulty: Double,
+    @ColumnInfo(name = "retrievability")
+    val retrievability: Double,
+    @ColumnInfo(name = "last_review_at")
+    val lastReviewAtMillis: Long,
+    @ColumnInfo(name = "next_due_at")
+    val nextDueAtMillis: Long,
+    @ColumnInfo(name = "interval_days")
+    val intervalDays: Int,
+    @ColumnInfo(name = "reps")
+    val reps: Int = 0,
+    @ColumnInfo(name = "lapses")
+    val lapses: Int = 0,
+    @ColumnInfo(name = "last_grade")
+    val lastGrade: Int = 3
+)
+
+
+

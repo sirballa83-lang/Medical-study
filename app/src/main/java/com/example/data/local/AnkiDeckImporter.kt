@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.os.StatFs
 import android.provider.OpenableColumns
+import android.util.Log
 import com.example.data.model.AnkiCardTrack
 import com.example.data.model.AnkiDeckSourceFormat
 import com.github.luben.zstd.ZstdInputStream
@@ -13,6 +14,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.json.JSONObject
+import java.io.BufferedInputStream
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileInputStream
@@ -26,8 +28,12 @@ import java.util.Locale
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
+
+private const val ANKI_IMPORTER_LOG_TAG = "AnkiDeckImporter"
 
 const val MAX_ANKI_DECK_BYTES: Long = 1_073_741_824L // 1 GB
+const val ANKI_SKIP_MEDIA_DEFAULT_THRESHOLD_BYTES: Long = 200L * 1024L * 1024L // 200 MB
 const val ANKI_COPY_CHUNK_BYTES: Int = 1024 * 1024 // 1 MB
 const val ANKI_NOTE_PAGE_SIZE: Int = 500
 const val ANKI_DB_BATCH_SIZE: Int = 500
@@ -97,6 +103,10 @@ data class AnkiDeckImportDraft(
     val stagedSqliteFile: File? = null,
     val stagedSourceFile: File? = null,
     val deleteStagedSourceOnCleanup: Boolean = false,
+    val mediaSkippedByOption: Boolean = false,
+    val skippedMediaDetails: List<SkippedMediaDetail> = emptyList(),
+    val hasClozeCards: Boolean = previewCards.any { it.isCloze },
+    val hasBasicCards: Boolean = previewCards.any { !it.isCloze },
     internal val apkgClozeModelIds: Set<Long> = emptySet(),
     internal val delimitedDelimiter: Char = '\t',
     internal val delimitedRawText: String? = null
@@ -105,7 +115,12 @@ data class AnkiDeckImportDraft(
         get() = skippedTooLargeCount +
             skippedAudioVideoCount +
             skippedOverLimitMediaCount +
-            skippedOtherMediaCount
+            skippedOtherMediaCount +
+            if (mediaSkippedByOption && skippedTooLargeCount + skippedAudioVideoCount + skippedOverLimitMediaCount + skippedOtherMediaCount == 0 && totalMediaCount > 0) {
+                totalMediaCount
+            } else {
+                0
+            }
 
     val mediaNotices: List<String>
         get() = buildAnkiDeckMediaNotices(
@@ -113,11 +128,13 @@ data class AnkiDeckImportDraft(
             skippedAudioVideoCount = skippedAudioVideoCount,
             totalMediaCount = totalMediaCount,
             mediaLimitExceeded = mediaLimitExceeded,
-            skippedOverLimitCount = skippedOverLimitMediaCount
+            skippedOverLimitCount = skippedOverLimitMediaCount,
+            skippedByUserOption = mediaSkippedByOption,
+            skippedOtherCount = skippedOtherMediaCount
         )
 
     val hasMediaWarning: Boolean
-        get() = mediaNotices.isNotEmpty() || skippedMediaCount > 0
+        get() = mediaNotices.isNotEmpty() || skippedMediaCount > 0 || skippedMediaDetails.isNotEmpty()
 }
 
 data class AnkiDeckImportSummary(
@@ -130,13 +147,21 @@ data class AnkiDeckImportSummary(
     val skippedOverLimitMediaCount: Int = 0,
     val skippedOtherMediaCount: Int = 0,
     val totalMediaCount: Int = 0,
-    val mediaLimitExceeded: Boolean = false
+    val mediaLimitExceeded: Boolean = false,
+    val mediaSkippedByOption: Boolean = false,
+    val skippedMediaDetails: List<SkippedMediaDetail> = emptyList(),
+    val sourceFormat: AnkiDeckSourceFormat = AnkiDeckSourceFormat.APKG
 ) {
     val skippedMediaCount: Int
         get() = skippedTooLargeCount +
             skippedAudioVideoCount +
             skippedOverLimitMediaCount +
-            skippedOtherMediaCount
+            skippedOtherMediaCount +
+            if (mediaSkippedByOption && skippedTooLargeCount + skippedAudioVideoCount + skippedOverLimitMediaCount + skippedOtherMediaCount == 0 && totalMediaCount > 0) {
+                totalMediaCount
+            } else {
+                0
+            }
 
     val mediaNotices: List<String>
         get() = buildAnkiDeckMediaNotices(
@@ -144,30 +169,63 @@ data class AnkiDeckImportSummary(
             skippedAudioVideoCount = skippedAudioVideoCount,
             totalMediaCount = totalMediaCount,
             mediaLimitExceeded = mediaLimitExceeded,
-            skippedOverLimitCount = skippedOverLimitMediaCount
+            skippedOverLimitCount = skippedOverLimitMediaCount,
+            skippedByUserOption = mediaSkippedByOption,
+            skippedOtherCount = skippedOtherMediaCount
         )
 
     val hasMediaWarning: Boolean
-        get() = mediaNotices.isNotEmpty() || skippedMediaCount > 0
+        get() = mediaNotices.isNotEmpty() || skippedMediaCount > 0 || skippedMediaDetails.isNotEmpty()
 }
 
-enum class AnkiDeckImportStage {
-    COPYING,
-    READING,
-    SAVING
+enum class AnkiDeckImportStage(val stageName: String) {
+    PICKING_FILE("Picking the file"),
+    COPYING("Copying"),
+    READING_COLLECTION("Reading the collection"),
+    READING_NOTES("Reading notes"),
+    READING_MEDIA("Reading media"),
+    SAVING_CARDS("Saving cards"),
+    READING("Reading the collection"),
+    SAVING("Saving cards")
 }
+
+data class AnkiUriInspection(
+    val uri: Uri,
+    val fileName: String,
+    val sizeBytes: Long?,
+    val isLikelyApkg: Boolean,
+    val skipMediaDefault: Boolean
+)
 
 sealed interface AnkiDeckParseOutcome {
     data class Success(val draft: AnkiDeckImportDraft) : AnkiDeckParseOutcome
-    data class Error(val message: String) : AnkiDeckParseOutcome
+    data class Error(val message: String) : AnkiDeckParseOutcome {
+        var stage: AnkiDeckImportStage = AnkiDeckImportStage.READING_COLLECTION
+            private set
+        var exactError: String = message
+            private set
+
+        constructor(
+            message: String,
+            stage: AnkiDeckImportStage,
+            exactError: String = message
+        ) : this(message) {
+            this.stage = stage
+            this.exactError = exactError
+        }
+    }
 }
 
 sealed interface AnkiDeckImportUiState {
     data object Idle : AnkiDeckImportUiState
+    data class ReadyToConfigure(
+        val inspection: AnkiUriInspection,
+        val skipMedia: Boolean = inspection.skipMediaDefault
+    ) : AnkiDeckImportUiState
     data class Loading(
         val label: String,
         val fileName: String = "",
-        val stage: AnkiDeckImportStage = AnkiDeckImportStage.READING,
+        val stage: AnkiDeckImportStage = AnkiDeckImportStage.READING_COLLECTION,
         val progressPercent: Int? = null,
         val processedCount: Int = 0,
         val totalCount: Int = 0
@@ -175,7 +233,11 @@ sealed interface AnkiDeckImportUiState {
     data class Preview(val draft: AnkiDeckImportDraft) : AnkiDeckImportUiState
     data class Saved(val summary: AnkiDeckImportSummary) : AnkiDeckImportUiState
     data class Cancelled(val message: String = ANKI_IMPORT_CANCELLED_MESSAGE) : AnkiDeckImportUiState
-    data class Error(val message: String) : AnkiDeckImportUiState
+    data class Error(
+        val message: String,
+        val stage: AnkiDeckImportStage? = null,
+        val exactError: String? = null
+    ) : AnkiDeckImportUiState
 }
 
 fun interface ZstdStreamDecompressor {
@@ -218,7 +280,7 @@ private fun copyBounded(
 
 object AnkiDeckImporter {
 
-    private val clozePattern = Regex("\\{\\{c\\d+::")
+    private val clozePattern = Regex("\\{\\{[cC]\\d+::")
     private val mediaExtPattern = Regex(
         ".*\\.(png|jpg|jpeg|gif|webp|svg|bmp|ico|tif|tiff|mp3|wav|ogg|oga|m4a|aac|flac|opus|wma|mid|midi|aiff|mp4|m4v|mov|avi|mkv|webm|3gp|wmv|flv|ogv)$",
         RegexOption.IGNORE_CASE
@@ -247,6 +309,53 @@ object AnkiDeckImporter {
             formatNotEnoughAnkiStorageMessage(neededBytes = neededBytes, availableBytes = availableBytes)
         } else {
             null
+        }
+    }
+
+    fun checkCacheFreeSpaceForCollection(collectionSizeBytes: Long, availableBytes: Long): String? {
+        if (collectionSizeBytes <= 0L) return null
+        return if (availableBytes < collectionSizeBytes) {
+            formatNotEnoughAnkiStorageMessage(neededBytes = collectionSizeBytes, availableBytes = availableBytes)
+        } else {
+            null
+        }
+    }
+
+    fun inspectUriForImport(context: Context, uri: Uri): Result<AnkiUriInspection> {
+        return try {
+            val resolver = context.contentResolver
+            val metadata = queryUriMetadata(resolver, uri)
+            val knownSize = metadata.sizeBytes
+            val fileName = metadata.displayName?.takeIf { it.isNotBlank() } ?: "imported_deck"
+            val ext = fileName.substringAfterLast('.', "").lowercase(Locale.US)
+            if (knownSize != null && knownSize > MAX_ANKI_DECK_BYTES) {
+                return Result.failure(TooLargeDeckException())
+            }
+            if (ext in unsupportedExtensions) {
+                return Result.failure(IllegalArgumentException("Unsupported file extension: .$ext"))
+            }
+            val isLikelyApkg = ext == "apkg" || (ext != "tsv" && ext != "csv" && runCatching {
+                resolver.openInputStream(uri)?.use { stream ->
+                    val header = ByteArray(4)
+                    val read = stream.read(header)
+                    read == 4 &&
+                        header[0] == 0x50.toByte() &&
+                        header[1] == 0x4B.toByte() &&
+                        (header[2] == 0x03.toByte() || header[2] == 0x05.toByte() || header[2] == 0x07.toByte())
+                } == true
+            }.getOrDefault(false))
+            val skipMediaDefault = isLikelyApkg && (knownSize ?: 0L) > ANKI_SKIP_MEDIA_DEFAULT_THRESHOLD_BYTES
+            Result.success(
+                AnkiUriInspection(
+                    uri = uri,
+                    fileName = fileName,
+                    sizeBytes = knownSize,
+                    isLikelyApkg = isLikelyApkg,
+                    skipMediaDefault = skipMediaDefault
+                )
+            )
+        } catch (t: Throwable) {
+            Result.failure(t)
         }
     }
 
@@ -393,42 +502,155 @@ object AnkiDeckImporter {
         return frontResult to backResult
     }
 
+    private fun logAndBuildError(
+        stage: AnkiDeckImportStage,
+        userMessage: String,
+        exactError: String,
+        throwable: Throwable? = null
+    ): AnkiDeckParseOutcome.Error {
+        if (throwable != null) {
+            Log.e(ANKI_IMPORTER_LOG_TAG, "[${stage.name}] (${stage.stageName}) $exactError", throwable)
+        } else {
+            Log.e(ANKI_IMPORTER_LOG_TAG, "[${stage.name}] (${stage.stageName}) $exactError")
+        }
+        return AnkiDeckParseOutcome.Error(
+            message = userMessage,
+            stage = stage,
+            exactError = exactError
+        )
+    }
+
     suspend fun parseFromUri(
         context: Context,
         uri: Uri,
+        skipMedia: Boolean? = null,
         zstdDecompressor: ZstdStreamDecompressor = DefaultZstdStreamDecompressor,
         availableCacheBytesProvider: (File) -> Long = ::getAvailableCacheBytes,
+        onStageChanged: (stage: AnkiDeckImportStage, label: String, fileName: String, progressPercent: Int?) -> Unit = { _, _, _, _ -> },
         onCopyStarting: (fileName: String) -> Unit = {},
         onCopyProgress: (fileName: String, copiedBytes: Long, totalBytes: Long, percent: Int?) -> Unit = { _, _, _, _ -> },
         onReadingStage: (fileName: String) -> Unit = {}
     ): AnkiDeckParseOutcome {
+        var currentStage = AnkiDeckImportStage.PICKING_FILE
+        Log.i(ANKI_IMPORTER_LOG_TAG, "[${currentStage.name}] (${currentStage.stageName}) Inspecting URI $uri")
+
         val resolver = context.contentResolver
-        val metadata = queryUriMetadata(resolver, uri)
-        val knownSize = metadata.sizeBytes
-        if (knownSize != null && knownSize > MAX_ANKI_DECK_BYTES) {
-            return AnkiDeckParseOutcome.Error(ANKI_DECK_TOO_LARGE_MESSAGE)
+        val metadata = try {
+            queryUriMetadata(resolver, uri)
+        } catch (e: Exception) {
+            return logAndBuildError(
+                stage = AnkiDeckImportStage.PICKING_FILE,
+                userMessage = ANKI_DECK_READ_ERROR_MESSAGE,
+                exactError = "${e::class.java.simpleName}: ${e.message ?: "Unable to query selected file"}",
+                throwable = e
+            )
         }
+        val knownSize = metadata.sizeBytes
         val fileName = metadata.displayName?.takeIf { it.isNotBlank() } ?: "imported_deck"
+        if (knownSize != null && knownSize > MAX_ANKI_DECK_BYTES) {
+            return logAndBuildError(
+                stage = AnkiDeckImportStage.PICKING_FILE,
+                userMessage = ANKI_DECK_TOO_LARGE_MESSAGE,
+                exactError = "File '$fileName' size (${formatAnkiMediaSize(knownSize)}) exceeds 1 GB limit."
+            )
+        }
         val ext = fileName.substringAfterLast('.', "").lowercase(Locale.US)
         if (ext in unsupportedExtensions) {
-            return AnkiDeckParseOutcome.Error(ANKI_DECK_READ_ERROR_MESSAGE)
+            return logAndBuildError(
+                stage = AnkiDeckImportStage.PICKING_FILE,
+                userMessage = ANKI_DECK_READ_ERROR_MESSAGE,
+                exactError = "Unsupported file type '.$ext' for '$fileName'."
+            )
         }
 
+        val resolvedSkipMedia = skipMedia ?: ((knownSize ?: 0L) > ANKI_SKIP_MEDIA_DEFAULT_THRESHOLD_BYTES)
+        val coroutineCtx = currentCoroutineContext()
+
+        val initialBufferedStream = try {
+            resolver.openInputStream(uri)?.let { BufferedInputStream(it, 64 * 1024) }
+                ?: return logAndBuildError(
+                    stage = AnkiDeckImportStage.PICKING_FILE,
+                    userMessage = ANKI_DECK_READ_ERROR_MESSAGE,
+                    exactError = "ContentResolver returned null input stream for '$fileName'."
+                )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            return logAndBuildError(
+                stage = AnkiDeckImportStage.PICKING_FILE,
+                userMessage = ANKI_DECK_READ_ERROR_MESSAGE,
+                exactError = "${e::class.java.simpleName}: ${e.message ?: "Unable to open selected file"}",
+                throwable = e
+            )
+        }
+
+        val isZipStream = try {
+            if (ext == "apkg") {
+                true
+            } else if (ext == "tsv" || ext == "csv") {
+                false
+            } else {
+                initialBufferedStream.mark(8)
+                val header = ByteArray(4)
+                val read = initialBufferedStream.read(header)
+                initialBufferedStream.reset()
+                read == 4 &&
+                    header[0] == 0x50.toByte() &&
+                    header[1] == 0x4B.toByte() &&
+                    (header[2] == 0x03.toByte() || header[2] == 0x05.toByte() || header[2] == 0x07.toByte())
+            }
+        } catch (ce: CancellationException) {
+            runCatching { initialBufferedStream.close() }
+            throw ce
+        } catch (e: Exception) {
+            runCatching { initialBufferedStream.close() }
+            return logAndBuildError(
+                stage = AnkiDeckImportStage.PICKING_FILE,
+                userMessage = ANKI_DECK_READ_ERROR_MESSAGE,
+                exactError = "${e::class.java.simpleName}: ${e.message ?: "Failed while sniffing file header"}",
+                throwable = e
+            )
+        }
+
+        if (isZipStream) {
+            return parseApkgFromUriStream(
+                resolver = resolver,
+                uri = uri,
+                initialBufferedStream = initialBufferedStream,
+                fileName = fileName,
+                cacheDir = context.cacheDir,
+                skipMedia = resolvedSkipMedia,
+                zstdDecompressor = zstdDecompressor,
+                availableCacheBytesProvider = availableCacheBytesProvider,
+                cancellationCheck = { coroutineCtx.ensureActive() },
+                onStageChanged = onStageChanged,
+                onReadingStage = onReadingStage
+            )
+        }
+
+        // Plain-text delimited deck (.tsv / .csv / .txt)
         if (knownSize != null) {
             val availableBytes = availableCacheBytesProvider(context.cacheDir)
             val spaceError = checkCacheFreeSpaceForImport(knownSize, availableBytes)
             if (spaceError != null) {
-                return AnkiDeckParseOutcome.Error(spaceError)
+                runCatching { initialBufferedStream.close() }
+                return logAndBuildError(
+                    stage = AnkiDeckImportStage.COPYING,
+                    userMessage = spaceError,
+                    exactError = spaceError
+                )
             }
         }
 
+        currentStage = AnkiDeckImportStage.COPYING
+        Log.i(ANKI_IMPORTER_LOG_TAG, "[${currentStage.name}] (${currentStage.stageName}) Copying delimited text '$fileName'")
         onCopyStarting(fileName)
-        val coroutineCtx = currentCoroutineContext()
+        onStageChanged(AnkiDeckImportStage.COPYING, "Copying $fileName...", fileName, 0)
         val tempSourceFile = File.createTempFile("anki_src_", ".tmp", context.cacheDir)
         var keepTempSourceForDraft = false
 
         return try {
-            val copiedBytes = resolver.openInputStream(uri)?.use { input ->
+            val copiedBytes = initialBufferedStream.use { input ->
                 FileOutputStream(tempSourceFile).use { out ->
                     copyBounded(
                         input = input,
@@ -446,51 +668,70 @@ object AnkiDeckImporter {
                         onExceed = { TooLargeDeckException() }
                     )
                 }
-            } ?: return AnkiDeckParseOutcome.Error(ANKI_DECK_READ_ERROR_MESSAGE)
+            }
 
             if (copiedBytes == 0L) {
-                return AnkiDeckParseOutcome.Error(ANKI_DECK_READ_ERROR_MESSAGE)
+                return logAndBuildError(
+                    stage = AnkiDeckImportStage.COPYING,
+                    userMessage = ANKI_DECK_READ_ERROR_MESSAGE,
+                    exactError = "Selected file '$fileName' is empty (0 bytes)."
+                )
             }
 
             if (knownSize == null) {
                 val availableAfterCopy = availableCacheBytesProvider(context.cacheDir)
                 if (availableAfterCopy < copiedBytes) {
                     val neededTotal = if (copiedBytes > Long.MAX_VALUE / 2L) Long.MAX_VALUE else copiedBytes * 2L
-                    return AnkiDeckParseOutcome.Error(
-                        formatNotEnoughAnkiStorageMessage(neededTotal, availableAfterCopy + copiedBytes)
+                    val msg = formatNotEnoughAnkiStorageMessage(neededTotal, availableAfterCopy + copiedBytes)
+                    return logAndBuildError(
+                        stage = AnkiDeckImportStage.COPYING,
+                        userMessage = msg,
+                        exactError = msg
                     )
                 }
             }
 
             coroutineCtx.ensureActive()
+            currentStage = AnkiDeckImportStage.READING_NOTES
+            Log.i(ANKI_IMPORTER_LOG_TAG, "[${currentStage.name}] (${currentStage.stageName}) Reading notes from '$fileName'")
             onReadingStage(fileName)
+            onStageChanged(AnkiDeckImportStage.READING_NOTES, "Reading notes from $fileName...", fileName, null)
 
-            val outcome = parseFileInternal(
+            val outcome = parseDelimitedFile(
                 sourceFile = tempSourceFile,
                 fileName = fileName,
-                cacheDir = context.cacheDir,
-                zstdDecompressor = zstdDecompressor,
                 deleteSourceOnCleanup = true,
                 cancellationCheck = { coroutineCtx.ensureActive() }
             )
 
             if (outcome is AnkiDeckParseOutcome.Success) {
-                // For APKG, tempSqliteFile + stagedMediaDir are already unpacked, so tempSourceFile
-                // is no longer needed and can be deleted immediately to free cache storage.
-                if (outcome.draft.sourceFormat != AnkiDeckSourceFormat.APKG) {
-                    keepTempSourceForDraft = true
-                }
+                keepTempSourceForDraft = true
             }
             outcome
         } catch (ce: CancellationException) {
             tempSourceFile.delete()
             throw ce
-        } catch (_: TooLargeDeckException) {
-            AnkiDeckParseOutcome.Error(ANKI_DECK_TOO_LARGE_MESSAGE)
-        } catch (_: OutOfMemoryError) {
-            AnkiDeckParseOutcome.Error(ANKI_DECK_TOO_LARGE_MESSAGE)
-        } catch (_: Exception) {
-            AnkiDeckParseOutcome.Error(ANKI_DECK_READ_ERROR_MESSAGE)
+        } catch (e: TooLargeDeckException) {
+            logAndBuildError(
+                stage = currentStage,
+                userMessage = ANKI_DECK_TOO_LARGE_MESSAGE,
+                exactError = e.message ?: ANKI_DECK_TOO_LARGE_MESSAGE,
+                throwable = e
+            )
+        } catch (oom: OutOfMemoryError) {
+            logAndBuildError(
+                stage = currentStage,
+                userMessage = ANKI_DECK_TOO_LARGE_MESSAGE,
+                exactError = "OutOfMemoryError: ${oom.message ?: "Insufficient memory"}",
+                throwable = oom
+            )
+        } catch (e: Exception) {
+            logAndBuildError(
+                stage = currentStage,
+                userMessage = ANKI_DECK_READ_ERROR_MESSAGE,
+                exactError = "${e::class.java.simpleName}: ${e.message ?: "Failed to read deck"}",
+                throwable = e
+            )
         } finally {
             if (!keepTempSourceForDraft) {
                 tempSourceFile.delete()
@@ -498,11 +739,356 @@ object AnkiDeckImporter {
         }
     }
 
+    private fun parseApkgFromUriStream(
+        resolver: ContentResolver,
+        uri: Uri,
+        initialBufferedStream: BufferedInputStream,
+        fileName: String,
+        cacheDir: File,
+        skipMedia: Boolean,
+        zstdDecompressor: ZstdStreamDecompressor,
+        availableCacheBytesProvider: (File) -> Long,
+        cancellationCheck: () -> Unit,
+        onStageChanged: (stage: AnkiDeckImportStage, label: String, fileName: String, progressPercent: Int?) -> Unit,
+        onReadingStage: (fileName: String) -> Unit
+    ): AnkiDeckParseOutcome {
+        var currentStage = AnkiDeckImportStage.READING_COLLECTION
+        var tempSqliteFile: File? = null
+        var sqliteDb: SQLiteDatabase? = null
+        var stagedMediaDir: File? = null
+        var succeeded = false
+
+        Log.i(ANKI_IMPORTER_LOG_TAG, "[${currentStage.name}] (${currentStage.stageName}) Streaming APKG collection from '$fileName'")
+        onReadingStage(fileName)
+        onStageChanged(AnkiDeckImportStage.READING_COLLECTION, "Reading collection from $fileName...", fileName, null)
+
+        return try {
+            var selectedPriority = 0
+            var cachedManifestMappings: List<MediaEntryMapping>? = null
+            var sawMediaManifest = false
+            var sawMediaEntriesBeforeManifest = false
+
+            ZipInputStream(initialBufferedStream).use { zis ->
+                while (true) {
+                    cancellationCheck()
+                    val entry = zis.nextEntry ?: break
+                    try {
+                        if (entry.isDirectory) continue
+                        val entryName = entry.name
+                        val baseName = entryName.substringAfterLast('/')
+                        val priority = when (baseName) {
+                            "collection.anki21b" -> 3
+                            "collection.anki21" -> 2
+                            "collection.anki2" -> 1
+                            else -> 0
+                        }
+                        if (priority > selectedPriority) {
+                            val entrySize = entry.size
+                            val availableBytes = availableCacheBytesProvider(cacheDir)
+                            if (entrySize > 0L) {
+                                val spaceErr = checkCacheFreeSpaceForCollection(entrySize, availableBytes)
+                                if (spaceErr != null) {
+                                    return logAndBuildError(
+                                        stage = AnkiDeckImportStage.READING_COLLECTION,
+                                        userMessage = spaceErr,
+                                        exactError = "Collection '$baseName' size ${formatAnkiMediaSize(entrySize)} exceeds free cache ${formatAnkiMediaSize(availableBytes)}"
+                                    )
+                                }
+                            }
+                            val candidateSqlite = File.createTempFile("anki_col_", ".sqlite", cacheDir)
+                            try {
+                                val isZstd = priority == 3
+                                val nonClosingEntry = NonClosingInputStream(zis)
+                                val maxAllowedBytes = if (availableBytes > 0L) {
+                                    minOf(MAX_DECOMPRESSED_SQLITE_BYTES, availableBytes)
+                                } else {
+                                    MAX_DECOMPRESSED_SQLITE_BYTES
+                                }
+                                FileOutputStream(candidateSqlite).use { out ->
+                                    if (isZstd) {
+                                        if (zstdDecompressor === DefaultZstdStreamDecompressor) {
+                                            ZstdInputStream(nonClosingEntry).use { zstdIn ->
+                                                copyBounded(
+                                                    input = zstdIn,
+                                                    output = out,
+                                                    maxBytes = maxAllowedBytes,
+                                                    cancellationCheck = cancellationCheck,
+                                                    onExceed = { InsufficientCollectionSpaceException(maxAllowedBytes) }
+                                                )
+                                            }
+                                        } else {
+                                            zstdDecompressor.decompress(nonClosingEntry, out, maxAllowedBytes)
+                                        }
+                                    } else {
+                                        copyBounded(
+                                            input = nonClosingEntry,
+                                            output = out,
+                                            maxBytes = maxAllowedBytes,
+                                            cancellationCheck = cancellationCheck,
+                                            onExceed = { InsufficientCollectionSpaceException(maxAllowedBytes) }
+                                        )
+                                    }
+                                }
+                            } catch (ise: InsufficientCollectionSpaceException) {
+                                deleteSqliteWithSidecars(candidateSqlite)
+                                val msg = formatNotEnoughAnkiStorageMessage(ise.requiredOrLimitBytes, availableBytes)
+                                return logAndBuildError(
+                                    stage = AnkiDeckImportStage.READING_COLLECTION,
+                                    userMessage = msg,
+                                    exactError = msg,
+                                    throwable = ise
+                                )
+                            } catch (t: Throwable) {
+                                deleteSqliteWithSidecars(candidateSqlite)
+                                throw t
+                            }
+
+                            deleteSqliteWithSidecars(tempSqliteFile)
+                            tempSqliteFile = candidateSqlite
+                            selectedPriority = priority
+                            if (selectedPriority == 3 && (skipMedia || sawMediaManifest)) {
+                                break
+                            }
+                        } else if (baseName == "media" && !sawMediaManifest) {
+                            sawMediaManifest = true
+                            cachedManifestMappings = readMediaManifestMappingsFromStream(
+                                input = NonClosingInputStream(zis),
+                                entrySize = entry.size,
+                                zstdDecompressor = zstdDecompressor
+                            )
+                            if (selectedPriority == 3 && skipMedia) {
+                                break
+                            }
+                        } else if (baseName != "media" && !baseName.startsWith("collection.") && !sawMediaManifest) {
+                            sawMediaEntriesBeforeManifest = true
+                        }
+                    } finally {
+                        runCatching { zis.closeEntry() }
+                    }
+                }
+            }
+
+            val sqliteFile = tempSqliteFile
+                ?: return logAndBuildError(
+                    stage = AnkiDeckImportStage.READING_COLLECTION,
+                    userMessage = ANKI_DECK_READ_ERROR_MESSAGE,
+                    exactError = "No collection.anki21b, collection.anki21, or collection.anki2 entry found in '$fileName'."
+                )
+
+            cancellationCheck()
+            currentStage = AnkiDeckImportStage.READING_NOTES
+            Log.i(ANKI_IMPORTER_LOG_TAG, "[${currentStage.name}] (${currentStage.stageName}) Reading notes from '$fileName'")
+            onStageChanged(AnkiDeckImportStage.READING_NOTES, "Reading notes from $fileName...", fileName, null)
+
+            sqliteDb = SQLiteDatabase.openDatabase(
+                sqliteFile.absolutePath,
+                null,
+                SQLiteDatabase.OPEN_READONLY or SQLiteDatabase.NO_LOCALIZED_COLLATORS
+            )
+            val parsedNotes = readApkgNotesFromSqlite(
+                db = sqliteDb!!,
+                fileName = fileName,
+                cancellationCheck = cancellationCheck
+            ) ?: return logAndBuildError(
+                stage = AnkiDeckImportStage.READING_NOTES,
+                userMessage = ANKI_DECK_READ_ERROR_MESSAGE,
+                exactError = "Collection SQLite database has no valid 'notes' table or 0 readable cards."
+            )
+            runCatching { sqliteDb?.close() }
+            sqliteDb = null
+
+            currentStage = AnkiDeckImportStage.READING_MEDIA
+            Log.i(ANKI_IMPORTER_LOG_TAG, "[${currentStage.name}] (${currentStage.stageName}) Processing media for '$fileName' (skipMedia=$skipMedia)")
+            onStageChanged(AnkiDeckImportStage.READING_MEDIA, "Reading media from $fileName...", fileName, null)
+
+            val mediaStats = if (skipMedia) {
+                buildSkippedByOptionMediaResult(cachedManifestMappings)
+            } else {
+                extractApkgMediaFromUriStream(
+                    resolver = resolver,
+                    uri = uri,
+                    cacheDir = cacheDir,
+                    deckSlug = parsedNotes.deckSlug,
+                    cachedManifestMappings = cachedManifestMappings,
+                    needsSecondPassForManifest = sawMediaEntriesBeforeManifest && !sawMediaManifest,
+                    zstdDecompressor = zstdDecompressor,
+                    cancellationCheck = cancellationCheck
+                )
+            }
+            stagedMediaDir = mediaStats.stagedDir
+            succeeded = true
+
+            AnkiDeckParseOutcome.Success(
+                AnkiDeckImportDraft(
+                    fileName = fileName,
+                    deckName = parsedNotes.deckName,
+                    deckSlug = parsedNotes.deckSlug,
+                    sourceFormat = AnkiDeckSourceFormat.APKG,
+                    previewCards = parsedNotes.previewCards,
+                    totalCardCount = parsedNotes.totalCardCount,
+                    skippedCount = parsedNotes.skippedCount,
+                    stagedMediaDir = mediaStats.stagedDir,
+                    savedMediaCount = mediaStats.savedMediaCount,
+                    skippedTooLargeCount = mediaStats.skippedTooLargeCount,
+                    skippedAudioVideoCount = mediaStats.skippedAudioVideoCount,
+                    skippedOverLimitMediaCount = mediaStats.skippedOverLimitMediaCount,
+                    skippedOtherMediaCount = mediaStats.skippedOtherMediaCount,
+                    totalMediaCount = mediaStats.totalMediaCount,
+                    mediaLimitExceeded = mediaStats.mediaLimitExceeded,
+                    stagedSqliteFile = sqliteFile,
+                    stagedSourceFile = null,
+                    deleteStagedSourceOnCleanup = false,
+                    mediaSkippedByOption = skipMedia,
+                    skippedMediaDetails = mediaStats.skippedMediaDetails,
+                    hasClozeCards = parsedNotes.hasClozeCards,
+                    hasBasicCards = parsedNotes.hasBasicCards,
+                    apkgClozeModelIds = parsedNotes.clozeModelIds
+                )
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: TooLargeDeckException) {
+            logAndBuildError(
+                stage = currentStage,
+                userMessage = ANKI_DECK_TOO_LARGE_MESSAGE,
+                exactError = e.message ?: ANKI_DECK_TOO_LARGE_MESSAGE,
+                throwable = e
+            )
+        } catch (oom: OutOfMemoryError) {
+            logAndBuildError(
+                stage = currentStage,
+                userMessage = ANKI_DECK_TOO_LARGE_MESSAGE,
+                exactError = "OutOfMemoryError: ${oom.message ?: "Insufficient memory"}",
+                throwable = oom
+            )
+        } catch (e: Exception) {
+            logAndBuildError(
+                stage = currentStage,
+                userMessage = ANKI_DECK_READ_ERROR_MESSAGE,
+                exactError = "${e::class.java.simpleName}: ${e.message ?: "Failed to read APKG archive"}",
+                throwable = e
+            )
+        } finally {
+            runCatching { sqliteDb?.close() }
+            if (!succeeded) {
+                AnkiDeckMediaStore.deleteStagedDir(stagedMediaDir)
+                deleteSqliteWithSidecars(tempSqliteFile)
+            }
+        }
+    }
+
+    private data class ParsedApkgNotesSummary(
+        val deckName: String,
+        val deckSlug: String,
+        val clozeModelIds: Set<Long>,
+        val previewCards: List<ParsedDeckCard>,
+        val totalCardCount: Int,
+        val skippedCount: Int,
+        val hasClozeCards: Boolean,
+        val hasBasicCards: Boolean
+    )
+
+    private fun readApkgNotesFromSqlite(
+        db: SQLiteDatabase,
+        fileName: String,
+        cancellationCheck: () -> Unit
+    ): ParsedApkgNotesSummary? {
+        val tables = queryTableNames(db)
+        if ("notes" !in tables) return null
+
+        val decksById = readDecksMap(db, tables)
+        val clozeModelIds = readClozeModelIds(db, tables)
+        val deckNoteCounts = readDeckNoteCounts(db, tables)
+
+        val primaryDeckName = resolvePrimaryDeckName(
+            decksById = decksById,
+            countsByDeckId = deckNoteCounts,
+            fallbackFileName = fileName
+        )
+        val deckSlug = toDeckSlug(primaryDeckName)
+
+        var totalCardCount = 0
+        var skippedCount = 0
+        var hasClozeCards = false
+        var hasBasicCards = false
+        val previewCards = mutableListOf<ParsedDeckCard>()
+        var lastNoteId: Long? = null
+
+        while (true) {
+            cancellationCheck()
+            val sql = if (lastNoteId == null) {
+                "SELECT id, mid, tags, flds FROM notes ORDER BY id ASC LIMIT $ANKI_NOTE_PAGE_SIZE"
+            } else {
+                "SELECT id, mid, tags, flds FROM notes WHERE id > ? ORDER BY id ASC LIMIT $ANKI_NOTE_PAGE_SIZE"
+            }
+            val args = if (lastNoteId == null) null else arrayOf(lastNoteId.toString())
+            var rowsInPage = 0
+
+            db.rawQuery(sql, args).use { cursor ->
+                while (cursor.moveToNext()) {
+                    rowsInPage++
+                    val noteId = cursor.getLong(0)
+                    lastNoteId = noteId
+                    val mid = cursor.getLong(1)
+                    val tags = cursor.getString(2).orEmpty()
+                    val flds = cursor.getString(3).orEmpty()
+
+                    val fields = flds.split('\u001F')
+                    val rawFront = fields.getOrNull(0).orEmpty()
+                    val rawSecond = fields.getOrNull(1).orEmpty()
+                    val isCloze = (mid in clozeModelIds) || clozePattern.containsMatchIn(rawFront)
+
+                    if (rawFront.isBlank() || (!isCloze && (fields.size < 2 || rawSecond.isBlank()))) {
+                        skippedCount++
+                        continue
+                    }
+
+                    totalCardCount++
+                    if (isCloze) hasClozeCards = true else hasBasicCards = true
+                    if (previewCards.size < ANKI_PREVIEW_CARD_LIMIT) {
+                        val cleanTags = tags.trim().replace(Regex("\\s+"), " ")
+                        val (front, back) = if (isCloze) {
+                            formatClozeFrontAndBack(rawFront)
+                        } else {
+                            rawFront to rawSecond
+                        }
+                        previewCards.add(
+                            ParsedDeckCard(
+                                id = "import_deck_${deckSlug}_$totalCardCount",
+                                front = front,
+                                back = back,
+                                tags = cleanTags,
+                                isCloze = isCloze,
+                                sourceFormat = AnkiDeckSourceFormat.APKG
+                            )
+                        )
+                    }
+                }
+            }
+
+            if (rowsInPage < ANKI_NOTE_PAGE_SIZE) break
+        }
+
+        if (totalCardCount == 0) return null
+
+        return ParsedApkgNotesSummary(
+            deckName = primaryDeckName,
+            deckSlug = deckSlug,
+            clozeModelIds = clozeModelIds,
+            previewCards = previewCards,
+            totalCardCount = totalCardCount,
+            skippedCount = skippedCount,
+            hasClozeCards = hasClozeCards,
+            hasBasicCards = hasBasicCards
+        )
+    }
+
     fun parseFile(
         sourceFile: File,
         fileName: String,
         cacheDir: File,
-        zstdDecompressor: ZstdStreamDecompressor = DefaultZstdStreamDecompressor
+        zstdDecompressor: ZstdStreamDecompressor = DefaultZstdStreamDecompressor,
+        skipMedia: Boolean = false
     ): AnkiDeckParseOutcome {
         return parseFileInternal(
             sourceFile = sourceFile,
@@ -510,6 +1096,7 @@ object AnkiDeckImporter {
             cacheDir = cacheDir,
             zstdDecompressor = zstdDecompressor,
             deleteSourceOnCleanup = false,
+            skipMedia = skipMedia,
             cancellationCheck = {}
         )
     }
@@ -520,21 +1107,38 @@ object AnkiDeckImporter {
         cacheDir: File,
         zstdDecompressor: ZstdStreamDecompressor,
         deleteSourceOnCleanup: Boolean,
+        skipMedia: Boolean = false,
         cancellationCheck: () -> Unit
     ): AnkiDeckParseOutcome {
         if (!sourceFile.exists() || !sourceFile.canRead()) {
-            return AnkiDeckParseOutcome.Error(ANKI_DECK_READ_ERROR_MESSAGE)
+            return logAndBuildError(
+                stage = AnkiDeckImportStage.PICKING_FILE,
+                userMessage = ANKI_DECK_READ_ERROR_MESSAGE,
+                exactError = "Source file '${sourceFile.name}' does not exist or cannot be read."
+            )
         }
         if (sourceFile.length() > MAX_ANKI_DECK_BYTES) {
-            return AnkiDeckParseOutcome.Error(ANKI_DECK_TOO_LARGE_MESSAGE)
+            return logAndBuildError(
+                stage = AnkiDeckImportStage.PICKING_FILE,
+                userMessage = ANKI_DECK_TOO_LARGE_MESSAGE,
+                exactError = "File '${sourceFile.name}' size (${sourceFile.length()} bytes) exceeds 1 GB limit."
+            )
         }
         if (sourceFile.length() == 0L) {
-            return AnkiDeckParseOutcome.Error(ANKI_DECK_READ_ERROR_MESSAGE)
+            return logAndBuildError(
+                stage = AnkiDeckImportStage.PICKING_FILE,
+                userMessage = ANKI_DECK_READ_ERROR_MESSAGE,
+                exactError = "File '$fileName' is empty (0 bytes)."
+            )
         }
 
         val ext = fileName.substringAfterLast('.', "").lowercase(Locale.US)
         if (ext in unsupportedExtensions) {
-            return AnkiDeckParseOutcome.Error(ANKI_DECK_READ_ERROR_MESSAGE)
+            return logAndBuildError(
+                stage = AnkiDeckImportStage.PICKING_FILE,
+                userMessage = ANKI_DECK_READ_ERROR_MESSAGE,
+                exactError = "Unsupported file extension '.$ext'."
+            )
         }
 
         val isZipMagic = startsWithZipMagic(sourceFile)
@@ -544,6 +1148,7 @@ object AnkiDeckImporter {
                 fileName = fileName,
                 cacheDir = cacheDir,
                 zstdDecompressor = zstdDecompressor,
+                skipMedia = skipMedia,
                 cancellationCheck = cancellationCheck
             )
             ext == "tsv" || ext == "csv" || ext == "txt" || !fileName.contains('.') || ext.isNotEmpty() -> {
@@ -554,7 +1159,11 @@ object AnkiDeckImporter {
                     cancellationCheck = cancellationCheck
                 )
             }
-            else -> AnkiDeckParseOutcome.Error(ANKI_DECK_READ_ERROR_MESSAGE)
+            else -> logAndBuildError(
+                stage = AnkiDeckImportStage.PICKING_FILE,
+                userMessage = ANKI_DECK_READ_ERROR_MESSAGE,
+                exactError = "Unrecognized deck file format for '$fileName'."
+            )
         }
     }
 
@@ -563,10 +1172,18 @@ object AnkiDeckImporter {
         fileName: String
     ): AnkiDeckParseOutcome {
         if (rawText.isBlank()) {
-            return AnkiDeckParseOutcome.Error(ANKI_DECK_READ_ERROR_MESSAGE)
+            return logAndBuildError(
+                stage = AnkiDeckImportStage.READING_NOTES,
+                userMessage = ANKI_DECK_READ_ERROR_MESSAGE,
+                exactError = "Delimited deck text for '$fileName' is blank."
+            )
         }
         if (rawText.toByteArray(Charsets.UTF_8).size > MAX_ANKI_DECK_BYTES) {
-            return AnkiDeckParseOutcome.Error(ANKI_DECK_TOO_LARGE_MESSAGE)
+            return logAndBuildError(
+                stage = AnkiDeckImportStage.PICKING_FILE,
+                userMessage = ANKI_DECK_TOO_LARGE_MESSAGE,
+                exactError = "Text payload for '$fileName' exceeds 1 GB limit."
+            )
         }
 
         val delimiter = detectDelimiterFromFirstLine(
@@ -609,10 +1226,20 @@ object AnkiDeckImporter {
             )
         } catch (ce: CancellationException) {
             throw ce
-        } catch (_: OutOfMemoryError) {
-            AnkiDeckParseOutcome.Error(ANKI_DECK_TOO_LARGE_MESSAGE)
-        } catch (_: Exception) {
-            AnkiDeckParseOutcome.Error(ANKI_DECK_READ_ERROR_MESSAGE)
+        } catch (oom: OutOfMemoryError) {
+            logAndBuildError(
+                stage = AnkiDeckImportStage.READING_NOTES,
+                userMessage = ANKI_DECK_TOO_LARGE_MESSAGE,
+                exactError = "OutOfMemoryError: ${oom.message ?: "Insufficient memory"}",
+                throwable = oom
+            )
+        } catch (e: Exception) {
+            logAndBuildError(
+                stage = AnkiDeckImportStage.READING_NOTES,
+                userMessage = ANKI_DECK_READ_ERROR_MESSAGE,
+                exactError = "${e::class.java.simpleName}: ${e.message ?: "Failed reading delimited file"}",
+                throwable = e
+            )
         }
     }
 
@@ -631,6 +1258,8 @@ object AnkiDeckImporter {
 
         var totalCardCount = 0
         var skippedCount = 0
+        var hasClozeCards = false
+        var hasBasicCards = false
         val previewCards = mutableListOf<ParsedDeckCard>()
 
         val completedCleanly = openReader().use { reader ->
@@ -654,6 +1283,7 @@ object AnkiDeckImporter {
                 }
 
                 totalCardCount++
+                if (isCloze) hasClozeCards = true else hasBasicCards = true
                 if (previewCards.size < ANKI_PREVIEW_CARD_LIMIT) {
                     val (front, back) = if (isCloze) {
                         formatClozeFrontAndBack(rawFront)
@@ -675,7 +1305,16 @@ object AnkiDeckImporter {
         }
 
         if (!completedCleanly || totalCardCount == 0) {
-            return AnkiDeckParseOutcome.Error(ANKI_DECK_READ_ERROR_MESSAGE)
+            val detail = if (!completedCleanly) {
+                "Malformed delimited text (unterminated quote or invalid control character) in '$fileName'."
+            } else {
+                "No valid cards found in '$fileName' ($skippedCount rows skipped)."
+            }
+            return logAndBuildError(
+                stage = AnkiDeckImportStage.READING_NOTES,
+                userMessage = ANKI_DECK_READ_ERROR_MESSAGE,
+                exactError = detail
+            )
         }
 
         return AnkiDeckParseOutcome.Success(
@@ -689,6 +1328,8 @@ object AnkiDeckImporter {
                 skippedCount = skippedCount,
                 stagedSourceFile = stagedSourceFile,
                 deleteStagedSourceOnCleanup = deleteSourceOnCleanup,
+                hasClozeCards = hasClozeCards,
+                hasBasicCards = hasBasicCards,
                 delimitedDelimiter = delimiter,
                 delimitedRawText = delimitedRawText
             )
@@ -700,8 +1341,10 @@ object AnkiDeckImporter {
         fileName: String,
         cacheDir: File,
         zstdDecompressor: ZstdStreamDecompressor = DefaultZstdStreamDecompressor,
+        skipMedia: Boolean = false,
         cancellationCheck: () -> Unit = {}
     ): AnkiDeckParseOutcome {
+        var currentStage = AnkiDeckImportStage.READING_COLLECTION
         var tempSqliteFile: File? = null
         var sqliteDb: SQLiteDatabase? = null
         var stagedMediaDir: File? = null
@@ -721,7 +1364,11 @@ object AnkiDeckImporter {
                 }
 
                 val selectedEntry = anki21bEntry ?: anki21Entry ?: anki2Entry
-                    ?: return AnkiDeckParseOutcome.Error(ANKI_DECK_READ_ERROR_MESSAGE)
+                    ?: return logAndBuildError(
+                        stage = AnkiDeckImportStage.READING_COLLECTION,
+                        userMessage = ANKI_DECK_READ_ERROR_MESSAGE,
+                        exactError = "Archive '$fileName' does not contain a collection file."
+                    )
                 val isZstdCompressed = selectedEntry == anki21bEntry
 
                 tempSqliteFile = File.createTempFile("anki_col_", ".sqlite", cacheDir)
@@ -752,116 +1399,59 @@ object AnkiDeckImporter {
                 }
 
                 cancellationCheck()
+                currentStage = AnkiDeckImportStage.READING_NOTES
                 sqliteDb = SQLiteDatabase.openDatabase(
                     tempSqliteFile!!.absolutePath,
                     null,
                     SQLiteDatabase.OPEN_READONLY or SQLiteDatabase.NO_LOCALIZED_COLLATORS
                 )
 
-                val db = sqliteDb!!
-                val tables = queryTableNames(db)
-                if ("notes" !in tables) {
-                    return AnkiDeckParseOutcome.Error(ANKI_DECK_READ_ERROR_MESSAGE)
-                }
-
-                val decksById = readDecksMap(db, tables)
-                val clozeModelIds = readClozeModelIds(db, tables)
-                val deckNoteCounts = readDeckNoteCounts(db, tables)
-
-                val primaryDeckName = resolvePrimaryDeckName(
-                    decksById = decksById,
-                    countsByDeckId = deckNoteCounts,
-                    fallbackFileName = fileName
+                val parsedNotes = readApkgNotesFromSqlite(
+                    db = sqliteDb!!,
+                    fileName = fileName,
+                    cancellationCheck = cancellationCheck
+                ) ?: return logAndBuildError(
+                    stage = AnkiDeckImportStage.READING_NOTES,
+                    userMessage = ANKI_DECK_READ_ERROR_MESSAGE,
+                    exactError = "Collection SQLite database has no valid 'notes' table or 0 readable cards."
                 )
-                val deckSlug = toDeckSlug(primaryDeckName)
 
-                var totalCardCount = 0
-                var skippedCount = 0
-                val previewCards = mutableListOf<ParsedDeckCard>()
-                var lastNoteId: Long? = null
-
-                while (true) {
-                    cancellationCheck()
-                    val sql = if (lastNoteId == null) {
-                        "SELECT id, mid, tags, flds FROM notes ORDER BY id ASC LIMIT $ANKI_NOTE_PAGE_SIZE"
-                    } else {
-                        "SELECT id, mid, tags, flds FROM notes WHERE id > ? ORDER BY id ASC LIMIT $ANKI_NOTE_PAGE_SIZE"
-                    }
-                    val args = if (lastNoteId == null) null else arrayOf(lastNoteId.toString())
-                    var rowsInPage = 0
-
-                    db.rawQuery(sql, args).use { cursor ->
-                        while (cursor.moveToNext()) {
-                            rowsInPage++
-                            val noteId = cursor.getLong(0)
-                            lastNoteId = noteId
-                            val mid = cursor.getLong(1)
-                            val tags = cursor.getString(2).orEmpty()
-                            val flds = cursor.getString(3).orEmpty()
-
-                            val fields = flds.split('\u001F')
-                            val rawFront = fields.getOrNull(0).orEmpty()
-                            val rawSecond = fields.getOrNull(1).orEmpty()
-                            val isCloze = (mid in clozeModelIds) || clozePattern.containsMatchIn(rawFront)
-
-                            if (rawFront.isBlank() || (!isCloze && (fields.size < 2 || rawSecond.isBlank()))) {
-                                skippedCount++
-                                continue
-                            }
-
-                            totalCardCount++
-                            if (previewCards.size < ANKI_PREVIEW_CARD_LIMIT) {
-                                val cleanTags = tags.trim().replace(Regex("\\s+"), " ")
-                                val (front, back) = if (isCloze) {
-                                    formatClozeFrontAndBack(rawFront)
-                                } else {
-                                    rawFront to rawSecond
-                                }
-                                previewCards.add(
-                                    ParsedDeckCard(
-                                        id = "import_deck_${deckSlug}_$totalCardCount",
-                                        front = front,
-                                        back = back,
-                                        tags = cleanTags,
-                                        isCloze = isCloze,
-                                        sourceFormat = AnkiDeckSourceFormat.APKG
-                                    )
-                                )
-                            }
-                        }
-                    }
-
-                    if (rowsInPage < ANKI_NOTE_PAGE_SIZE) break
-                }
-
-                if (totalCardCount == 0) {
-                    return AnkiDeckParseOutcome.Error(ANKI_DECK_READ_ERROR_MESSAGE)
-                }
-
-                // Close SQLite DB cleanly after reading preview pages; keep file on disk until Save or Cancel.
                 runCatching { sqliteDb?.close() }
                 sqliteDb = null
 
-                val mediaStats = extractApkgMediaToStagingDir(
-                    zip = zip,
-                    entriesList = entriesList,
-                    cacheDir = cacheDir,
-                    deckSlug = deckSlug,
-                    zstdDecompressor = zstdDecompressor,
-                    cancellationCheck = cancellationCheck
-                )
+                currentStage = AnkiDeckImportStage.READING_MEDIA
+                val mediaStats = if (skipMedia) {
+                    val manifestEntry = entriesList.firstOrNull {
+                        it.name == "media" || it.name.endsWith("/media")
+                    }
+                    val mappings = if (manifestEntry != null) {
+                        readMediaManifestMappings(zip, manifestEntry, zstdDecompressor)
+                    } else {
+                        null
+                    }
+                    buildSkippedByOptionMediaResult(mappings)
+                } else {
+                    extractApkgMediaToStagingDir(
+                        zip = zip,
+                        entriesList = entriesList,
+                        cacheDir = cacheDir,
+                        deckSlug = parsedNotes.deckSlug,
+                        zstdDecompressor = zstdDecompressor,
+                        cancellationCheck = cancellationCheck
+                    )
+                }
                 stagedMediaDir = mediaStats.stagedDir
                 succeeded = true
 
                 AnkiDeckParseOutcome.Success(
                     AnkiDeckImportDraft(
                         fileName = fileName,
-                        deckName = primaryDeckName,
-                        deckSlug = deckSlug,
+                        deckName = parsedNotes.deckName,
+                        deckSlug = parsedNotes.deckSlug,
                         sourceFormat = AnkiDeckSourceFormat.APKG,
-                        previewCards = previewCards,
-                        totalCardCount = totalCardCount,
-                        skippedCount = skippedCount,
+                        previewCards = parsedNotes.previewCards,
+                        totalCardCount = parsedNotes.totalCardCount,
+                        skippedCount = parsedNotes.skippedCount,
                         stagedMediaDir = mediaStats.stagedDir,
                         savedMediaCount = mediaStats.savedMediaCount,
                         skippedTooLargeCount = mediaStats.skippedTooLargeCount,
@@ -873,14 +1463,23 @@ object AnkiDeckImporter {
                         stagedSqliteFile = tempSqliteFile,
                         stagedSourceFile = null,
                         deleteStagedSourceOnCleanup = false,
-                        apkgClozeModelIds = clozeModelIds
+                        mediaSkippedByOption = skipMedia,
+                        skippedMediaDetails = mediaStats.skippedMediaDetails,
+                        hasClozeCards = parsedNotes.hasClozeCards,
+                        hasBasicCards = parsedNotes.hasBasicCards,
+                        apkgClozeModelIds = parsedNotes.clozeModelIds
                     )
                 )
             }
         } catch (ce: CancellationException) {
             throw ce
-        } catch (_: Exception) {
-            AnkiDeckParseOutcome.Error(ANKI_DECK_READ_ERROR_MESSAGE)
+        } catch (e: Exception) {
+            logAndBuildError(
+                stage = currentStage,
+                userMessage = ANKI_DECK_READ_ERROR_MESSAGE,
+                exactError = "${e::class.java.simpleName}: ${e.message ?: "Failed reading APKG file"}",
+                throwable = e
+            )
         } finally {
             runCatching { sqliteDb?.close() }
             if (!succeeded) {
@@ -1237,13 +1836,330 @@ object AnkiDeckImporter {
         val skippedOverLimitMediaCount: Int,
         val skippedOtherMediaCount: Int,
         val totalMediaCount: Int,
-        val mediaLimitExceeded: Boolean
+        val mediaLimitExceeded: Boolean,
+        val skippedMediaDetails: List<SkippedMediaDetail> = emptyList()
     )
 
     private data class MediaEntryMapping(
         val zipKey: String,
         val realFileName: String
     )
+
+    private fun buildSkippedByOptionMediaResult(
+        mappings: List<MediaEntryMapping>?
+    ): StagedMediaExtractionResult {
+        val list = mappings.orEmpty()
+        val details = list.map { mapping ->
+            val displayName = AnkiDeckMediaStore.sanitizeMediaFileName(mapping.realFileName) ?: mapping.realFileName
+            SkippedMediaDetail(
+                fileName = displayName,
+                sizeBytes = -1L,
+                reason = "Skipped because \"Skip media\" is enabled"
+            )
+        }
+        return StagedMediaExtractionResult(
+            stagedDir = null,
+            savedMediaCount = 0,
+            skippedTooLargeCount = 0,
+            skippedAudioVideoCount = 0,
+            skippedOverLimitMediaCount = 0,
+            skippedOtherMediaCount = 0,
+            totalMediaCount = list.size,
+            mediaLimitExceeded = list.size > MAX_ANKI_MEDIA_FILES_PER_DECK,
+            skippedMediaDetails = details
+        )
+    }
+
+    private fun extractApkgMediaFromUriStream(
+        resolver: ContentResolver,
+        uri: Uri,
+        cacheDir: File,
+        deckSlug: String,
+        cachedManifestMappings: List<MediaEntryMapping>?,
+        needsSecondPassForManifest: Boolean,
+        zstdDecompressor: ZstdStreamDecompressor,
+        cancellationCheck: () -> Unit
+    ): StagedMediaExtractionResult {
+        val manifestMappings = if (cachedManifestMappings != null) {
+            cachedManifestMappings
+        } else if (needsSecondPassForManifest) {
+            var foundManifest: List<MediaEntryMapping> = emptyList()
+            resolver.openInputStream(uri)?.let { raw ->
+                ZipInputStream(BufferedInputStream(raw, 64 * 1024)).use { zis ->
+                    while (true) {
+                        cancellationCheck()
+                        val entry = zis.nextEntry ?: break
+                        try {
+                            if (!entry.isDirectory && (entry.name == "media" || entry.name.endsWith("/media"))) {
+                                foundManifest = readMediaManifestMappingsFromStream(
+                                    input = NonClosingInputStream(zis),
+                                    entrySize = entry.size,
+                                    zstdDecompressor = zstdDecompressor
+                                )
+                                break
+                            }
+                        } finally {
+                            runCatching { zis.closeEntry() }
+                        }
+                    }
+                }
+            }
+            foundManifest
+        } else {
+            emptyList()
+        }
+
+        val mappingsByFullKey = manifestMappings.groupBy { it.zipKey }
+        val mappingsByBaseKey = manifestMappings.groupBy { it.zipKey.substringAfterLast('/') }
+        val mappedFullKeys = manifestMappings.map { it.zipKey }.toHashSet()
+        val mappedBaseKeys = manifestMappings.map { it.zipKey.substringAfterLast('/') }.toHashSet()
+        val seenKeys = HashSet<String>()
+
+        val stageDir = File(cacheDir, "anki_media_stage_${deckSlug}_${UUID.randomUUID().toString().take(8)}")
+        stageDir.mkdirs()
+
+        var savedMediaCount = 0
+        var skippedTooLargeCount = 0
+        var skippedAudioVideoCount = 0
+        var skippedOverLimitMediaCount = 0
+        var skippedOtherMediaCount = 0
+        var totalMediaCount = 0
+        val skippedDetails = mutableListOf<SkippedMediaDetail>()
+
+        try {
+            resolver.openInputStream(uri)?.let { raw ->
+                ZipInputStream(BufferedInputStream(raw, 64 * 1024)).use { zis ->
+                    while (true) {
+                        cancellationCheck()
+                        val entry = zis.nextEntry ?: break
+                        try {
+                            if (entry.isDirectory) continue
+                            val entryName = entry.name
+                            val baseName = entryName.substringAfterLast('/')
+                            if (baseName == "media" || baseName.startsWith("collection.")) continue
+
+                            val matchedMappings = when {
+                                entryName in mappedFullKeys -> mappingsByFullKey[entryName].orEmpty()
+                                baseName in mappedBaseKeys -> mappingsByBaseKey[baseName].orEmpty()
+                                mediaExtPattern.matches(baseName) -> listOf(
+                                    MediaEntryMapping(zipKey = entryName, realFileName = baseName)
+                                )
+                                else -> emptyList()
+                            }
+                            if (matchedMappings.isEmpty()) continue
+
+                            seenKeys.add(entryName)
+                            seenKeys.add(baseName)
+                            val reportedSize = entry.size
+
+                            var extractedPrimaryFile: File? = null
+                            var extractedPrimaryFailed = false
+                            for ((idx, mapping) in matchedMappings.withIndex()) {
+                                cancellationCheck()
+                                totalMediaCount++
+                                val safeFileName = AnkiDeckMediaStore.sanitizeMediaFileName(mapping.realFileName)
+                                if (safeFileName == null) {
+                                    skippedOtherMediaCount++
+                                    skippedDetails.add(
+                                        SkippedMediaDetail(
+                                            fileName = mapping.realFileName,
+                                            sizeBytes = reportedSize,
+                                            reason = "Invalid media file name"
+                                        )
+                                    )
+                                    continue
+                                }
+                                if (AnkiDeckMediaStore.isAudioOrVideoFileName(safeFileName)) {
+                                    skippedAudioVideoCount++
+                                    skippedDetails.add(
+                                        SkippedMediaDetail(
+                                            fileName = safeFileName,
+                                            sizeBytes = reportedSize,
+                                            reason = "Audio/video media is not supported",
+                                            isImage = false
+                                        )
+                                    )
+                                    continue
+                                }
+                                if (savedMediaCount >= MAX_ANKI_MEDIA_FILES_PER_DECK) {
+                                    skippedOverLimitMediaCount++
+                                    skippedDetails.add(
+                                        SkippedMediaDetail(
+                                            fileName = safeFileName,
+                                            sizeBytes = reportedSize,
+                                            reason = "Exceeded limit of $MAX_ANKI_MEDIA_FILES_PER_DECK media files"
+                                        )
+                                    )
+                                    continue
+                                }
+                                if (reportedSize > MAX_ANKI_MEDIA_FILE_BYTES) {
+                                    skippedTooLargeCount++
+                                    skippedDetails.add(
+                                        SkippedMediaDetail(
+                                            fileName = safeFileName,
+                                            sizeBytes = reportedSize,
+                                            reason = "Exceeds 10 MB per-file limit"
+                                        )
+                                    )
+                                    continue
+                                }
+
+                                val destFile = try {
+                                    val stageCanonical = stageDir.canonicalFile
+                                    val candidate = File(stageCanonical, safeFileName).canonicalFile
+                                    if (!candidate.path.startsWith(stageCanonical.path + File.separator)) {
+                                        skippedOtherMediaCount++
+                                        skippedDetails.add(
+                                            SkippedMediaDetail(
+                                                fileName = safeFileName,
+                                                sizeBytes = reportedSize,
+                                                reason = "Unsafe media path"
+                                            )
+                                        )
+                                        continue
+                                    }
+                                    candidate
+                                } catch (e: Exception) {
+                                    skippedOtherMediaCount++
+                                    skippedDetails.add(
+                                        SkippedMediaDetail(
+                                            fileName = safeFileName,
+                                            sizeBytes = reportedSize,
+                                            reason = "${e::class.java.simpleName}: ${e.message ?: "Invalid destination path"}"
+                                        )
+                                    )
+                                    continue
+                                }
+
+                                val copied = if (idx > 0 && extractedPrimaryFile != null) {
+                                    runCatching {
+                                        extractedPrimaryFile!!.copyTo(destFile, overwrite = true)
+                                        true
+                                    }.getOrElse { e ->
+                                        destFile.delete()
+                                        skippedOtherMediaCount++
+                                        skippedDetails.add(
+                                            SkippedMediaDetail(
+                                                fileName = safeFileName,
+                                                sizeBytes = reportedSize,
+                                                reason = "${e::class.java.simpleName}: ${e.message ?: "Copy failed"}"
+                                            )
+                                        )
+                                        false
+                                    }
+                                } else if (extractedPrimaryFailed) {
+                                    skippedOtherMediaCount++
+                                    skippedDetails.add(
+                                        SkippedMediaDetail(
+                                            fileName = safeFileName,
+                                            sizeBytes = reportedSize,
+                                            reason = "Archive entry could not be read"
+                                        )
+                                    )
+                                    false
+                                } else {
+                                    try {
+                                        AnkiDeckMediaStore.copyMediaStreamBoundedWithOptionalZstd(
+                                            input = NonClosingInputStream(zis),
+                                            destFile = destFile,
+                                            maxOutputBytes = MAX_ANKI_MEDIA_FILE_BYTES,
+                                            zstdDecompressor = zstdDecompressor
+                                        )
+                                        extractedPrimaryFile = destFile
+                                        true
+                                    } catch (_: TooLargeMediaFileException) {
+                                        extractedPrimaryFailed = true
+                                        skippedTooLargeCount++
+                                        val sizeForDetail = if (reportedSize >= 0L) {
+                                            reportedSize
+                                        } else {
+                                            MAX_ANKI_MEDIA_FILE_BYTES + 1L
+                                        }
+                                        skippedDetails.add(
+                                            SkippedMediaDetail(
+                                                fileName = safeFileName,
+                                                sizeBytes = sizeForDetail,
+                                                reason = "Exceeds 10 MB per-file limit"
+                                            )
+                                        )
+                                        false
+                                    } catch (e: Exception) {
+                                        extractedPrimaryFailed = true
+                                        destFile.delete()
+                                        skippedOtherMediaCount++
+                                        skippedDetails.add(
+                                            SkippedMediaDetail(
+                                                fileName = safeFileName,
+                                                sizeBytes = reportedSize,
+                                                reason = "${e::class.java.simpleName}: ${e.message ?: "Could not extract media"}"
+                                            )
+                                        )
+                                        false
+                                    }
+                                }
+
+                                if (copied) {
+                                    savedMediaCount++
+                                }
+                            }
+                        } finally {
+                            runCatching { zis.closeEntry() }
+                        }
+                    }
+                }
+            }
+        } catch (ce: CancellationException) {
+            AnkiDeckMediaStore.deleteStagedDir(stageDir)
+            throw ce
+        } catch (t: Throwable) {
+            AnkiDeckMediaStore.deleteStagedDir(stageDir)
+            throw t
+        }
+
+        for (mapping in manifestMappings) {
+            val base = mapping.zipKey.substringAfterLast('/')
+            if (mapping.zipKey !in seenKeys && base !in seenKeys) {
+                totalMediaCount++
+                skippedOtherMediaCount++
+                val displayName = AnkiDeckMediaStore.sanitizeMediaFileName(mapping.realFileName) ?: mapping.realFileName
+                skippedDetails.add(
+                    SkippedMediaDetail(
+                        fileName = displayName,
+                        sizeBytes = -1L,
+                        reason = "Missing entry '${mapping.zipKey}' in archive"
+                    )
+                )
+            }
+        }
+
+        val mediaLimitExceeded = totalMediaCount > MAX_ANKI_MEDIA_FILES_PER_DECK
+        if (savedMediaCount == 0) {
+            AnkiDeckMediaStore.deleteStagedDir(stageDir)
+            return StagedMediaExtractionResult(
+                stagedDir = null,
+                savedMediaCount = 0,
+                skippedTooLargeCount = skippedTooLargeCount,
+                skippedAudioVideoCount = skippedAudioVideoCount,
+                skippedOverLimitMediaCount = skippedOverLimitMediaCount,
+                skippedOtherMediaCount = skippedOtherMediaCount,
+                totalMediaCount = totalMediaCount,
+                mediaLimitExceeded = mediaLimitExceeded,
+                skippedMediaDetails = skippedDetails
+            )
+        }
+
+        return StagedMediaExtractionResult(
+            stagedDir = stageDir,
+            savedMediaCount = savedMediaCount,
+            skippedTooLargeCount = skippedTooLargeCount,
+            skippedAudioVideoCount = skippedAudioVideoCount,
+            skippedOverLimitMediaCount = skippedOverLimitMediaCount,
+            skippedOtherMediaCount = skippedOtherMediaCount,
+            totalMediaCount = totalMediaCount,
+            mediaLimitExceeded = mediaLimitExceeded,
+            skippedMediaDetails = skippedDetails
+        )
+    }
 
     private fun extractApkgMediaToStagingDir(
         zip: ZipFile,
@@ -1286,7 +2202,8 @@ object AnkiDeckImporter {
                 skippedOverLimitMediaCount = 0,
                 skippedOtherMediaCount = 0,
                 totalMediaCount = 0,
-                mediaLimitExceeded = false
+                mediaLimitExceeded = false,
+                skippedMediaDetails = emptyList()
             )
         }
 
@@ -1301,34 +2218,73 @@ object AnkiDeckImporter {
         var skippedAudioVideoCount = 0
         var skippedOverLimitMediaCount = 0
         var skippedOtherMediaCount = 0
+        val skippedDetails = mutableListOf<SkippedMediaDetail>()
         val mediaLimitExceeded = totalMediaCount > MAX_ANKI_MEDIA_FILES_PER_DECK
 
         for (mapping in allMappings) {
             cancellationCheck()
             val safeFileName = AnkiDeckMediaStore.sanitizeMediaFileName(mapping.realFileName)
+            val zipEntry = entriesByFullName[mapping.zipKey]
+                ?: entriesByBaseName[mapping.zipKey.substringAfterLast('/')]
+                ?: safeFileName?.let { entriesByBaseName[it] }
+            val entrySize = zipEntry?.size ?: -1L
+
             if (safeFileName == null) {
                 skippedOtherMediaCount++
+                skippedDetails.add(
+                    SkippedMediaDetail(
+                        fileName = mapping.realFileName,
+                        sizeBytes = entrySize,
+                        reason = "Invalid media file name"
+                    )
+                )
                 continue
             }
             if (AnkiDeckMediaStore.isAudioOrVideoFileName(safeFileName)) {
                 skippedAudioVideoCount++
+                skippedDetails.add(
+                    SkippedMediaDetail(
+                        fileName = safeFileName,
+                        sizeBytes = entrySize,
+                        reason = "Audio/video media is not supported",
+                        isImage = false
+                    )
+                )
                 continue
             }
             if (savedMediaCount >= MAX_ANKI_MEDIA_FILES_PER_DECK) {
                 skippedOverLimitMediaCount++
+                skippedDetails.add(
+                    SkippedMediaDetail(
+                        fileName = safeFileName,
+                        sizeBytes = entrySize,
+                        reason = "Exceeded limit of $MAX_ANKI_MEDIA_FILES_PER_DECK media files"
+                    )
+                )
                 continue
             }
 
-            val zipEntry = entriesByFullName[mapping.zipKey]
-                ?: entriesByBaseName[mapping.zipKey.substringAfterLast('/')]
-                ?: entriesByBaseName[safeFileName]
             if (zipEntry == null) {
                 skippedOtherMediaCount++
+                skippedDetails.add(
+                    SkippedMediaDetail(
+                        fileName = safeFileName,
+                        sizeBytes = -1L,
+                        reason = "Missing entry '${mapping.zipKey}' in archive"
+                    )
+                )
                 continue
             }
 
             if (zipEntry.size > MAX_ANKI_MEDIA_FILE_BYTES) {
                 skippedTooLargeCount++
+                skippedDetails.add(
+                    SkippedMediaDetail(
+                        fileName = safeFileName,
+                        sizeBytes = zipEntry.size,
+                        reason = "Exceeds 10 MB per-file limit"
+                    )
+                )
                 continue
             }
 
@@ -1337,11 +2293,25 @@ object AnkiDeckImporter {
                 val candidate = File(stageCanonical, safeFileName).canonicalFile
                 if (!candidate.path.startsWith(stageCanonical.path + File.separator)) {
                     skippedOtherMediaCount++
+                    skippedDetails.add(
+                        SkippedMediaDetail(
+                            fileName = safeFileName,
+                            sizeBytes = zipEntry.size,
+                            reason = "Unsafe media path"
+                        )
+                    )
                     continue
                 }
                 candidate
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 skippedOtherMediaCount++
+                skippedDetails.add(
+                    SkippedMediaDetail(
+                        fileName = safeFileName,
+                        sizeBytes = zipEntry.size,
+                        reason = "${e::class.java.simpleName}: ${e.message ?: "Invalid destination path"}"
+                    )
+                )
                 continue
             }
 
@@ -1357,10 +2327,25 @@ object AnkiDeckImporter {
                 true
             } catch (_: TooLargeMediaFileException) {
                 skippedTooLargeCount++
+                val detailSize = if (zipEntry.size >= 0L) zipEntry.size else MAX_ANKI_MEDIA_FILE_BYTES + 1L
+                skippedDetails.add(
+                    SkippedMediaDetail(
+                        fileName = safeFileName,
+                        sizeBytes = detailSize,
+                        reason = "Exceeds 10 MB per-file limit"
+                    )
+                )
                 false
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 destFile.delete()
                 skippedOtherMediaCount++
+                skippedDetails.add(
+                    SkippedMediaDetail(
+                        fileName = safeFileName,
+                        sizeBytes = zipEntry.size,
+                        reason = "${e::class.java.simpleName}: ${e.message ?: "Could not extract media"}"
+                    )
+                )
                 false
             }
 
@@ -1379,7 +2364,8 @@ object AnkiDeckImporter {
                 skippedOverLimitMediaCount = skippedOverLimitMediaCount,
                 skippedOtherMediaCount = skippedOtherMediaCount,
                 totalMediaCount = totalMediaCount,
-                mediaLimitExceeded = mediaLimitExceeded
+                mediaLimitExceeded = mediaLimitExceeded,
+                skippedMediaDetails = skippedDetails
             )
         }
 
@@ -1391,7 +2377,8 @@ object AnkiDeckImporter {
             skippedOverLimitMediaCount = skippedOverLimitMediaCount,
             skippedOtherMediaCount = skippedOtherMediaCount,
             totalMediaCount = totalMediaCount,
-            mediaLimitExceeded = mediaLimitExceeded
+            mediaLimitExceeded = mediaLimitExceeded,
+            skippedMediaDetails = skippedDetails
         )
     }
 
@@ -1414,6 +2401,30 @@ object AnkiDeckImporter {
         } catch (_: Exception) {
             return emptyList()
         }
+        return parseMediaManifestBytes(bytes)
+    }
+
+    private fun readMediaManifestMappingsFromStream(
+        input: InputStream,
+        entrySize: Long,
+        zstdDecompressor: ZstdStreamDecompressor
+    ): List<MediaEntryMapping> {
+        if (entrySize == 0L || entrySize > MAX_DECOMPRESSED_MEDIA_MANIFEST_BYTES) {
+            return emptyList()
+        }
+        val bytes = try {
+            AnkiDeckMediaStore.readBytesWithOptionalZstd(
+                input = input,
+                maxBytes = MAX_DECOMPRESSED_MEDIA_MANIFEST_BYTES,
+                zstdDecompressor = zstdDecompressor
+            )
+        } catch (_: Exception) {
+            return emptyList()
+        }
+        return parseMediaManifestBytes(bytes)
+    }
+
+    private fun parseMediaManifestBytes(bytes: ByteArray): List<MediaEntryMapping> {
         if (bytes.isEmpty()) return emptyList()
 
         val textTrimmed = bytes.toString(Charsets.UTF_8).trim()
@@ -1928,6 +2939,7 @@ object AnkiDeckImporter {
     }
 
     private class TooLargeDeckException : RuntimeException()
+    private class InsufficientCollectionSpaceException(val requiredOrLimitBytes: Long) : RuntimeException()
 
     private data class UriMetadata(
         val displayName: String?,

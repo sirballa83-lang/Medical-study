@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
@@ -26,6 +29,7 @@ import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Psychology
@@ -64,12 +68,15 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.AiVerificationKeys
 import com.example.data.local.VignetteAttemptEntity
+import com.example.data.local.VignetteCaseDetailEntity
+import com.example.data.local.VignetteCitationAuditEntity
 import com.example.data.local.VignetteEntity
 import com.example.data.local.WrongAnswerLogEntity
 import com.example.data.model.ActiveTestBlockState
 import com.example.data.model.BlockMode
 import com.example.data.model.ExamTrack
 import com.example.data.model.QBankSourceFilter
+import com.example.data.model.QuestionBatchImportReport
 import com.example.data.model.SendToAiSourceRequest
 import com.example.data.model.StudyMode
 import com.example.data.model.SubjectTrack
@@ -78,7 +85,10 @@ import com.example.data.model.TimerOption
 import com.example.ui.AiTaskState
 import com.example.ui.components.AiContentVerificationBar
 import com.example.ui.components.ErrorTypeTaggerCard
+import com.example.ui.components.MarkVignetteVerifiedDialog
 import com.example.ui.components.OnCourseExplanationPanel
+import com.example.ui.components.QuestionBatchImportReportDialog
+import com.example.ui.components.VignetteGovernanceBanner
 import com.example.ui.state.VignetteUiState
 
 @Composable
@@ -117,6 +127,13 @@ fun VignetteEngineScreen(
     onNavigateSearch: () -> Unit = {},
     targetVignetteId: String? = null,
     onTargetVignetteHandled: () -> Unit = {},
+    caseDetailsById: Map<String, VignetteCaseDetailEntity> = emptyMap(),
+    citationAuditsById: Map<String, VignetteCitationAuditEntity> = emptyMap(),
+    questionImportBusy: Boolean = false,
+    questionImportReport: QuestionBatchImportReport? = null,
+    onImportQuestionJsonUri: ((Uri) -> Unit)? = null,
+    onDismissQuestionImportReport: () -> Unit = {},
+    onMarkVignetteClinicianVerified: ((String, String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val vignettesById = remember(vignettes) { vignettes.associateBy { it.id } }
@@ -162,6 +179,14 @@ fun VignetteEngineScreen(
     var searchQuery by remember { mutableStateOf("") }
     var sourceFilter by remember { mutableStateOf(QBankSourceFilter.ALL) }
     var visibleLimit by remember { mutableIntStateOf(30) }
+    var verifyTargetVignette by remember { mutableStateOf<VignetteEntity?>(null) }
+    val jsonPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            onImportQuestionJsonUri?.invoke(uri)
+        }
+    }
 
     LaunchedEffect(selectedSubject, searchQuery, sourceFilter) {
         visibleLimit = 30
@@ -302,6 +327,30 @@ fun VignetteEngineScreen(
                             Icon(Icons.Default.BarChart, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Progress")
+                        }
+                    }
+
+                    if (onImportQuestionJsonUri != null) {
+                        OutlinedButton(
+                            onClick = { jsonPickerLauncher.launch(arrayOf("application/json", "*/*")) },
+                            enabled = !questionImportBusy,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("qbank_import_json_button")
+                        ) {
+                            if (questionImportBusy) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.qbank_importing_json_button))
+                            } else {
+                                Icon(Icons.Default.FileOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.qbank_import_json_button))
+                            }
                         }
                     }
                 }
@@ -597,8 +646,15 @@ fun VignetteEngineScreen(
                         vignette = vignette,
                         attempt = attemptsMap[vignette.id],
                         wrongLog = wrongLogsMap[vignette.id],
+                        detail = caseDetailsById[vignette.id],
+                        citationAudit = citationAuditsById[vignette.id],
                         isVerified = verifyKey in verifiedKeys,
                         onToggleVerified = { checked -> onToggleVerified(verifyKey, checked) },
+                        onMarkClinicianVerifiedClick = if (onMarkVignetteClinicianVerified != null) {
+                            { verifyTargetVignette = vignette }
+                        } else {
+                            null
+                        },
                         onSelectOption = { opt -> onSelectOption(vignette, opt) },
                         onTagWrongAnswer = onTagWrongAnswer
                     )
@@ -621,6 +677,25 @@ fun VignetteEngineScreen(
             }
         }
     }
+
+    if (questionImportReport != null) {
+        QuestionBatchImportReportDialog(
+            report = questionImportReport,
+            onDismiss = onDismissQuestionImportReport
+        )
+    }
+
+    val pendingVerify = verifyTargetVignette
+    if (pendingVerify != null && onMarkVignetteClinicianVerified != null) {
+        MarkVignetteVerifiedDialog(
+            vignetteTitle = pendingVerify.title,
+            onDismiss = { verifyTargetVignette = null },
+            onConfirm = { verifiedBy ->
+                onMarkVignetteClinicianVerified(pendingVerify.id, verifiedBy)
+                verifyTargetVignette = null
+            }
+        )
+    }
 }
 
 @Composable
@@ -628,8 +703,11 @@ private fun OnCourseVignetteCard(
     vignette: VignetteEntity,
     attempt: VignetteAttemptEntity?,
     wrongLog: WrongAnswerLogEntity?,
+    detail: VignetteCaseDetailEntity?,
+    citationAudit: VignetteCitationAuditEntity?,
     isVerified: Boolean,
     onToggleVerified: (Boolean) -> Unit,
+    onMarkClinicianVerifiedClick: (() -> Unit)?,
     onSelectOption: (String) -> Unit,
     onTagWrongAnswer: (vignetteId: String, errorType: String, note: String) -> Unit
 ) {
@@ -700,6 +778,15 @@ private fun OnCourseVignetteCard(
                     text = vignette.examTracksCsv,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (detail != null || citationAudit != null) {
+                VignetteGovernanceBanner(
+                    vignetteId = vignette.id,
+                    detail = detail,
+                    citationAudit = citationAudit,
+                    onMarkVerifiedClick = { onMarkClinicianVerifiedClick?.invoke() }
                 )
             }
 

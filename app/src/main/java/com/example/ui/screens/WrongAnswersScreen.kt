@@ -48,17 +48,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.local.AnkiTsvExporter
 import com.example.data.local.ExportedTsvFile
+import com.example.data.local.SrsStateV6Entity
 import com.example.data.local.VignetteEntity
 import com.example.data.local.WrongAnswerLogEntity
+import com.example.data.local.toSrsMemoryState
 import com.example.data.model.ErrorType
 import com.example.data.model.QBankSourceFilter
 import com.example.data.model.SendToAiSourceRequest
 import com.example.data.model.SubjectTrack
 import com.example.data.model.TestSessionEngine
+import com.example.srs.CurrentReviewScheduler
+import com.example.srs.ReviewGrade
+import com.example.srs.ReviewScheduler
+import com.example.srs.ReviewSchedulerMode
 import com.example.ui.components.ErrorTypeTaggerCard
 import com.example.ui.components.OnCourseExplanationPanel
 import java.text.SimpleDateFormat
@@ -75,6 +83,9 @@ fun WrongAnswersScreen(
     onTagWrongAnswer: (vignetteId: String, errorType: String, note: String) -> Unit,
     onDeleteLog: (String) -> Unit,
     onSendToAi: (SendToAiSourceRequest) -> Unit = {},
+    reviewScheduler: ReviewScheduler = CurrentReviewScheduler(),
+    srsStatesByVignetteId: Map<String, SrsStateV6Entity> = emptyMap(),
+    onReviewWrongAnswerWithScheduler: (vignetteId: String, grade: ReviewGrade) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -88,6 +99,7 @@ fun WrongAnswersScreen(
 
     val vignettesById = remember(vignettes) { vignettes.associateBy { it.id } }
     val dateFormatter = remember { SimpleDateFormat("MMM d, HH:mm", Locale.US) }
+    val srsDueDateFormatter = remember { SimpleDateFormat("MMM d, yyyy", Locale.US) }
 
     val filteredLogs = remember(wrongAnswerLogs, subjectFilter, sourceFilter, errorFilter) {
         wrongAnswerLogs.filter { log ->
@@ -106,7 +118,8 @@ fun WrongAnswersScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 840.dp),
+                .widthIn(max = 840.dp)
+                .testTag("wrong_answers_list"),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -502,6 +515,62 @@ fun WrongAnswersScreen(
                                     onSaveTagAndNote = onTagWrongAnswer,
                                     onSkip = { editingTagId = null }
                                 )
+                            }
+
+                            if (reviewScheduler.mode == ReviewSchedulerMode.FSRS_V6) {
+                                val srsState = srsStatesByVignetteId[log.vignetteId]
+                                val previewIntervals = remember(srsState, reviewScheduler) {
+                                    reviewScheduler.previewIntervalsDays(
+                                        currentState = srsState?.toSrsMemoryState(),
+                                        nowMillis = System.currentTimeMillis()
+                                    )
+                                }
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                    shape = MaterialTheme.shapes.small,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("wrong_fsrs_section_${log.vignetteId}")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = if (srsState == null) {
+                                                stringResource(id = R.string.srs_fsrs_v6_not_reviewed)
+                                            } else {
+                                                stringResource(
+                                                    id = R.string.srs_fsrs_v6_next_due,
+                                                    srsDueDateFormatter.format(Date(srsState.nextDueAtMillis)),
+                                                    srsState.intervalDays
+                                                )
+                                            },
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.testTag("wrong_fsrs_due_${log.vignetteId}")
+                                        )
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            ReviewGrade.entries.forEach { grade ->
+                                                val interval = previewIntervals[grade] ?: 1
+                                                OutlinedButton(
+                                                    onClick = { onReviewWrongAnswerWithScheduler(log.vignetteId, grade) },
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                    modifier = Modifier
+                                                        .minimumInteractiveComponentSize()
+                                                        .testTag("wrong_fsrs_grade_${log.vignetteId}_${grade.name.lowercase()}")
+                                                ) {
+                                                    Text("${grade.label} (${interval}d)")
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
