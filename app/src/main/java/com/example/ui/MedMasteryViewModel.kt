@@ -60,6 +60,7 @@ import com.example.data.local.StudyPreferencesStore
 import com.example.data.local.SummaryQuotaStore
 import android.provider.OpenableColumns
 import com.example.data.local.TutorMessageEntity
+import com.example.data.local.TutorStudioCoordinator
 import com.example.data.local.VignetteAttemptEntity
 import com.example.data.local.VignetteCaseDetailEntity
 import com.example.data.local.VignetteCitationAuditEntity
@@ -93,7 +94,12 @@ import com.example.data.model.SubjectTrack
 import com.example.data.model.SummaryLength
 import com.example.data.model.TestBlockResults
 import com.example.data.model.TestSessionEngine
+import com.example.data.model.CaseAnalysisUiState
+import com.example.data.model.ErrorType
+import com.example.data.model.SocraticDrillUiState
+import com.example.data.model.TEST_BLOCK_SPOILER_BLOCK_MESSAGE
 import com.example.data.model.TimerOption
+import com.example.data.model.TutorAntiSpoilerGuard
 import com.example.data.local.SrsItemType
 import com.example.data.local.SrsStateV6Entity
 import com.example.data.local.toSrsMemoryState
@@ -288,6 +294,38 @@ class MedMasteryViewModel(
 
     val libraryAskState: StateFlow<LibraryAskUiState>
         get() = askCoordinator.uiState
+
+    private val tutorStudioCoordinator by lazy {
+        TutorStudioCoordinator(
+            quotaStore = askQuotaStore,
+            generateDrillCaseCall = { topic, subject, exam ->
+                aiService.generateSocraticDrillCase(topic, subject, exam)
+            },
+            analyzeCaseCall = { caseText, subject, exam ->
+                aiService.analyzeClinicalCase(caseText, subject, exam)
+            },
+            onLogWrongAnswer = { log ->
+                repository.upsertWrongAnswerLog(log)
+                if (firestoreRepository != null) {
+                    syncPhase2PayloadIfSignedIn()
+                }
+            },
+            activeBlockProvider = { _activeBlockState.value },
+            vignettesByIdProvider = { vignettes.value.associateBy { it.id } }
+        )
+    }
+
+    val tutorDrillState: StateFlow<SocraticDrillUiState>
+        get() = tutorStudioCoordinator.drillState
+
+    val tutorCaseAnalysisState: StateFlow<CaseAnalysisUiState>
+        get() = tutorStudioCoordinator.caseAnalysisState
+
+    val tutorDrillRemainingToday: StateFlow<Int>
+        get() = tutorStudioCoordinator.drillRemainingToday
+
+    val tutorCaseRemainingToday: StateFlow<Int>
+        get() = tutorStudioCoordinator.caseRemainingToday
 
     private val sendToAiCoordinator = SendToAiCoordinator()
     val sendToAiState: StateFlow<SendToAiUiState>
@@ -1146,6 +1184,11 @@ class MedMasteryViewModel(
         val trimmed = prompt.trim()
         if (trimmed.isEmpty()) return
 
+        if (TutorAntiSpoilerGuard.isTestBlockActive(_activeBlockState.value)) {
+            _tutorState.value = AiTaskState.Error(TEST_BLOCK_SPOILER_BLOCK_MESSAGE)
+            return
+        }
+
         viewModelScope.launch {
             val modeLabel = when {
                 useHighThinking -> "High Thinking (Gemini 4 Carbon)"
@@ -1196,6 +1239,32 @@ class MedMasteryViewModel(
                 Log.e(TAG, "Tutor generation failed", e)
                 _tutorState.value = AiTaskState.Error(e.localizedMessage ?: "Failed to reach Gemini AI Tutor.")
             }
+        }
+    }
+
+    fun startOrNextSocraticDrill(topic: String, subjectTrack: SubjectTrack) {
+        viewModelScope.launch {
+            tutorStudioCoordinator.startOrNextDrill(
+                topic = topic,
+                subjectTrack = subjectTrack,
+                examTrack = _selectedExamTrack.value
+            )
+        }
+    }
+
+    fun selectSocraticDrillOption(letter: String, errorType: ErrorType = ErrorType.KNOWLEDGE_GAP) {
+        viewModelScope.launch {
+            tutorStudioCoordinator.selectDrillOption(letter = letter, errorType = errorType)
+        }
+    }
+
+    fun analyzeTutorCase(caseText: String, subjectTrack: SubjectTrack) {
+        viewModelScope.launch {
+            tutorStudioCoordinator.analyzeCase(
+                caseText = caseText,
+                subjectTrack = subjectTrack,
+                examTrack = _selectedExamTrack.value
+            )
         }
     }
 

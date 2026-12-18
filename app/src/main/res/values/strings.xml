@@ -136,4 +136,12 @@
     <string name="anki_import_skip_media_hint">On by default for files over 200 MB to save space and import faster.</string>
     <string name="anki_import_start_button">Start import</string>
     <string name="anki_import_failed_title">Import failed</string>
+    <string name="tutor_drill_title">Socratic Drill Mode</string>
+    <string name="tutor_drill_topic_label">Clinical topic</string>
+    <string name="tutor_drill_topic_placeholder">e.g., Acute hyperkalemia, DKA, PPH</string>
+    <string name="tutor_drill_start_button">Start</string>
+    <string name="tutor_drill_next_button">Next?</string>
+    <string name="tutor_case_title">Case-Analysis Mode</string>
+    <string name="tutor_case_analyze_button">Analyze case</string>
+    <string name="tutor_case_copy_doc">Copy documentation summary</string>
 </resources>

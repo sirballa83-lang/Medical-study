@@ -6,8 +6,13 @@ import com.example.data.local.NotebookNoteEntity
 import com.example.data.local.TutorMessageEntity
 import com.example.data.local.VignetteEntity
 import com.example.data.model.AnkiCardTrack
+import com.example.data.model.CaseAnalysisReport
 import com.example.data.model.ExamTrack
+import com.example.data.model.SocraticDistractorNote
+import com.example.data.model.SocraticDrillCase
+import com.example.data.model.SocraticDrillOption
 import com.example.data.model.SubjectTrack
+import com.example.data.model.sanitizeUpToDateReferences
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -659,5 +664,242 @@ class MedAiService {
             }
             result
         }
+    }
+
+    // --- Additive Socratic Drill & Case-Analysis Modes (existing socraticSystemInstruction preserved above) ---
+
+    private val socraticDrillAndCaseSystemInstruction: Content by lazy {
+        content {
+            text(
+                """
+                You are the OnCourse AI Senior Medical Educator & Cognitive Scientist for Med Mastery Pro.
+                You mentor residents preparing for ERMP 2027, USMLE Step 2 CK, USMLE Step 3, and NEET-PG.
+
+                MANDATORY CITATION & TAGGING RULES:
+                1. Mark EVERY drug dose, lab cut-off, scoring threshold, and time window inline as [HIGH], [CHECK], or [CONTESTED].
+                2. Name the guideline and its publication year where known (e.g., Ethiopian STG 2021, ATLS 11th Ed., Harrison's 21st Ed.). Where the year is uncertain, write "year not verified".
+                3. NEVER cite UpToDate by name anywhere in your response. Instead write: "consistent with standard tertiary-reference teaching".
+                4. Do not invent page numbers, chapter numbers, exact years, or statistics. Write "year not verified" or "not verified" when unsure.
+                """.trimIndent()
+            )
+        }
+    }
+
+    private val socraticDrillSchema by lazy {
+        Schema.obj(
+            properties = mapOf(
+                "stem" to Schema.string("Third-order clinical vignette stem with age, vitals, and key labs/findings. MUST contain NO hint, NO answer clue, and NO diagnosis label."),
+                "optionA" to Schema.string("Option A text without letter prefix"),
+                "optionB" to Schema.string("Option B text without letter prefix"),
+                "optionC" to Schema.string("Option C text without letter prefix"),
+                "optionD" to Schema.string("Option D text without letter prefix"),
+                "optionE" to Schema.string("Option E text without letter prefix"),
+                "correctOption" to Schema.enumeration(listOf("A", "B", "C", "D", "E"), "Single best option letter"),
+                "diagnosisAndMechanism" to Schema.string("Definitive diagnosis and the pathophysiology/mechanism that makes the correct action right."),
+                "distractorA" to Schema.string("Specific clinical scenario in which Option A would have been correct (or note why it is the right choice if A is correct)."),
+                "distractorB" to Schema.string("Specific clinical scenario in which Option B would have been correct (or note why it is the right choice if B is correct)."),
+                "distractorC" to Schema.string("Specific clinical scenario in which Option C would have been correct (or note why it is the right choice if C is correct)."),
+                "distractorD" to Schema.string("Specific clinical scenario in which Option D would have been correct (or note why it is the right choice if D is correct)."),
+                "distractorE" to Schema.string("Specific clinical scenario in which Option E would have been correct (or note why it is the right choice if E is correct)."),
+                "threeWayDiscrimination" to Schema.string("Explicitly distinguish: (1) Most appropriate initial step, (2) Next best step in management, (3) Most accurate confirmatory test, plus why this question asked for the chosen one."),
+                "doseAndMonitoring" to Schema.string("Agent, dose, route, duration, what to monitor, and contraindication that would change the choice. Tag every dose, lab cut-off, threshold, and time window as [HIGH], [CHECK], or [CONTESTED]."),
+                "pearl" to Schema.string("One single concise board-exam takeaway sentence."),
+                "guidelineSource" to Schema.string("Guideline name and year (or 'year not verified'). Never cite UpToDate; use 'consistent with standard tertiary-reference teaching'.")
+            )
+        )
+    }
+
+    private val primaryDrillModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = socraticDrillSchema
+                maxOutputTokens = 8192
+                thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.LOW }
+            },
+            systemInstruction = socraticDrillAndCaseSystemInstruction
+        )
+    }
+
+    private val fallbackDrillModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = socraticDrillSchema
+                maxOutputTokens = 8192
+                thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.MINIMAL }
+            },
+            systemInstruction = socraticDrillAndCaseSystemInstruction
+        )
+    }
+
+    private val caseAnalysisSchema by lazy {
+        Schema.obj(
+            properties = mapOf(
+                "triageAndRedFlags" to Schema.string("Immediate triage level, ABCDE stabilization priorities, and red flags with tagged time windows [HIGH]/[CHECK]/[CONTESTED]."),
+                "history" to Schema.string("Targeted history questions to confirm/exclude differentials and elicit risk factors/exposures."),
+                "examinationWithVitals" to Schema.string("Focused physical exam and vital sign thresholds with [HIGH]/[CHECK]/[CONTESTED] tags."),
+                "differential" to Schema.string("Ranked differential diagnosis listing supporting and refuting features for each candidate."),
+                "investigationsInTiers" to Schema.string("Investigations organized into Tier 1 (bedside/immediate), Tier 2 (confirmatory/targeted), Tier 3 (specialized/follow-up) with cut-offs tagged."),
+                "severityClassification" to Schema.string("Severity score/classification with explicit cut-offs tagged [HIGH]/[CHECK]/[CONTESTED] and guideline source with year or 'year not verified'."),
+                "managementPhasesWithTimeTargets" to Schema.string("Phased management (Immediate, Acute, Definitive/Disposition) with agent, dose, route, monitoring, and time targets tagged [HIGH]/[CHECK]/[CONTESTED]."),
+                "documentationSummary" to Schema.string("Concise copyable clinical note summary (de-identified) covering assessment, severity, and plan."),
+                "guidelineNotes" to Schema.string("Guidelines referenced with year or 'year not verified'. Never cite UpToDate; use 'consistent with standard tertiary-reference teaching'.")
+            )
+        )
+    }
+
+    private val primaryCaseAnalysisModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = caseAnalysisSchema
+                maxOutputTokens = 8192
+                thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.LOW }
+            },
+            systemInstruction = socraticDrillAndCaseSystemInstruction
+        )
+    }
+
+    private val fallbackCaseAnalysisModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = caseAnalysisSchema
+                maxOutputTokens = 8192
+                thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.MINIMAL }
+            },
+            systemInstruction = socraticDrillAndCaseSystemInstruction
+        )
+    }
+
+    suspend fun generateSocraticDrillCase(
+        topic: String,
+        subjectTrack: SubjectTrack,
+        examTrack: ExamTrack
+    ): SocraticDrillCase {
+        val prompt = """
+            Generate ONE third-order board-style clinical drill case calibrated to ${examTrack.label} (${subjectTrack.displayName}).
+            Topic: $topic
+
+            Strict requirements:
+            - stem: Present the patient vignette with no hint, no diagnosis reveal, and no leading cue.
+            - Provide 5 mutually exclusive options (A to E) without letter prefixes.
+            - correctOption: Exactly one letter from A, B, C, D, or E.
+            - diagnosisAndMechanism: State the definitive diagnosis and why the right action works.
+            - distractorA..distractorE: For every wrong option, give the specific scenario in which that option would have been correct.
+            - threeWayDiscrimination: Clearly separate (1) most appropriate initial step, (2) next best step in management, (3) most accurate confirmatory test, and note why this question asked for the one it did.
+            - doseAndMonitoring: Agent, dose, route, duration, monitoring, and contraindication that changes the choice.
+            - pearl: Exactly one sentence.
+            - Mark EVERY drug dose, lab cut-off, scoring threshold, and time window as [HIGH], [CHECK], or [CONTESTED].
+            - Name guidelines with their year where known, or write "year not verified".
+            - Never cite UpToDate; use "consistent with standard tertiary-reference teaching".
+        """.trimIndent()
+
+        val jsonStr = runWithFallback(
+            primary = primaryDrillModel,
+            fallback = fallbackDrillModel,
+            primaryTimeoutMs = PRIMARY_TIMEOUT_MS
+        ) { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                buffer.append(chunk.text.orEmpty())
+            }
+            buffer.toString()
+        }
+
+        val json = JSONObject(jsonStr)
+        val correct = json.optString("correctOption", "A").trim().uppercase().take(1)
+            .takeIf { it in setOf("A", "B", "C", "D", "E") } ?: "A"
+
+        val options = listOf(
+            SocraticDrillOption("A", sanitizeUpToDateReferences(json.getString("optionA").trim())),
+            SocraticDrillOption("B", sanitizeUpToDateReferences(json.getString("optionB").trim())),
+            SocraticDrillOption("C", sanitizeUpToDateReferences(json.getString("optionC").trim())),
+            SocraticDrillOption("D", sanitizeUpToDateReferences(json.getString("optionD").trim())),
+            SocraticDrillOption("E", sanitizeUpToDateReferences(json.getString("optionE").trim()))
+        )
+
+        val distractors = listOf("A", "B", "C", "D", "E").map { letter ->
+            val key = "distractor$letter"
+            SocraticDistractorNote(
+                letter = letter,
+                whenCorrect = sanitizeUpToDateReferences(
+                    json.optString(key, "Review when option $letter is indicated.").trim()
+                )
+            )
+        }
+
+        return SocraticDrillCase(
+            id = UUID.randomUUID().toString().replace("-", "").take(10),
+            topic = topic.trim(),
+            subjectTrack = subjectTrack,
+            examTrack = examTrack,
+            stem = sanitizeUpToDateReferences(json.getString("stem").trim()),
+            options = options,
+            correctOption = correct,
+            diagnosisAndMechanism = sanitizeUpToDateReferences(json.getString("diagnosisAndMechanism").trim()),
+            distractorEliminations = distractors,
+            threeWayDiscrimination = sanitizeUpToDateReferences(json.getString("threeWayDiscrimination").trim()),
+            doseAndMonitoring = sanitizeUpToDateReferences(json.getString("doseAndMonitoring").trim()),
+            pearl = sanitizeUpToDateReferences(json.getString("pearl").trim()),
+            guidelineSource = sanitizeUpToDateReferences(json.optString("guidelineSource", "").trim())
+        )
+    }
+
+    suspend fun analyzeClinicalCase(
+        caseText: String,
+        subjectTrack: SubjectTrack,
+        examTrack: ExamTrack
+    ): CaseAnalysisReport {
+        val prompt = """
+            Analyze the following de-identified clinical case for a medical resident (${examTrack.label} · ${subjectTrack.displayName}).
+            Return all 8 required sections with complete clinical rigor:
+            1. triageAndRedFlags: Triage priority and red flags.
+            2. history: Focused history items to obtain next.
+            3. examinationWithVitals: Exam maneuvers and vital signs to assess.
+            4. differential: Ranked differential with supporting and refuting features.
+            5. investigationsInTiers: Tier 1 (immediate/bedside), Tier 2 (confirmatory), Tier 3 (specialized/follow-up).
+            6. severityClassification: Severity scoring/classification with exact cut-offs and guideline source.
+            7. managementPhasesWithTimeTargets: Management in timed phases with drugs, doses, routes, duration, monitoring, and contraindications.
+            8. documentationSummary: Clean, copyable de-identified clinical note summary.
+
+            Mandatory rules:
+            - Mark EVERY dose, lab cut-off, scoring threshold, and time window as [HIGH], [CHECK], or [CONTESTED].
+            - Name guidelines and year where known, or write "year not verified".
+            - Never cite UpToDate; use "consistent with standard tertiary-reference teaching".
+
+            DE-IDENTIFIED CASE:
+            $caseText
+        """.trimIndent()
+
+        val jsonStr = runWithFallback(
+            primary = primaryCaseAnalysisModel,
+            fallback = fallbackCaseAnalysisModel,
+            primaryTimeoutMs = PRIMARY_TIMEOUT_MS
+        ) { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                buffer.append(chunk.text.orEmpty())
+            }
+            buffer.toString()
+        }
+
+        val json = JSONObject(jsonStr)
+        return CaseAnalysisReport(
+            triageAndRedFlags = json.getString("triageAndRedFlags").trim(),
+            history = json.getString("history").trim(),
+            examinationWithVitals = json.getString("examinationWithVitals").trim(),
+            differential = json.getString("differential").trim(),
+            investigationsInTiers = json.getString("investigationsInTiers").trim(),
+            severityClassification = json.getString("severityClassification").trim(),
+            managementPhasesWithTimeTargets = json.getString("managementPhasesWithTimeTargets").trim(),
+            documentationSummary = json.getString("documentationSummary").trim(),
+            guidelineNotes = json.optString("guidelineNotes", "").trim()
+        ).sanitized()
     }
 }

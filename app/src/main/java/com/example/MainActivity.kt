@@ -341,6 +341,10 @@ private fun MedMasteryAppShell(
     val selectedExamTrack by viewModel.selectedExamTrack.collectAsStateWithLifecycle()
     val selectedSubjectFilter by viewModel.selectedSubjectFilter.collectAsStateWithLifecycle()
     val tutorState by viewModel.tutorState.collectAsStateWithLifecycle()
+    val tutorDrillState by viewModel.tutorDrillState.collectAsStateWithLifecycle()
+    val tutorCaseAnalysisState by viewModel.tutorCaseAnalysisState.collectAsStateWithLifecycle()
+    val tutorDrillRemainingToday by viewModel.tutorDrillRemainingToday.collectAsStateWithLifecycle()
+    val tutorCaseRemainingToday by viewModel.tutorCaseRemainingToday.collectAsStateWithLifecycle()
     val generatorState by viewModel.generatorState.collectAsStateWithLifecycle()
     val transcriptState by viewModel.transcriptState.collectAsStateWithLifecycle()
     val ankiGenState by viewModel.ankiGenState.collectAsStateWithLifecycle()
@@ -786,7 +790,15 @@ private fun MedMasteryAppShell(
                             onClearChat = viewModel::clearTutorChat,
                             onNavigateSearch = { navigateTo(AppDestination.Search.route) },
                             targetMessageId = pendingTutorTargetMessageId,
-                            onTargetMessageHandled = viewModel::clearPendingTutorTarget
+                            onTargetMessageHandled = viewModel::clearPendingTutorTarget,
+                            drillState = tutorDrillState,
+                            caseAnalysisState = tutorCaseAnalysisState,
+                            drillRemainingToday = tutorDrillRemainingToday,
+                            caseRemainingToday = tutorCaseRemainingToday,
+                            isTestBlockActive = com.example.data.model.TutorAntiSpoilerGuard.isTestBlockActive(activeBlockState),
+                            onStartOrNextDrill = viewModel::startOrNextSocraticDrill,
+                            onSelectDrillOption = { letter -> viewModel.selectSocraticDrillOption(letter) },
+                            onAnalyzeCase = viewModel::analyzeTutorCase
                         )
                     }
                     composable(AppDestination.Anki.route) {

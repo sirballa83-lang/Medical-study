@@ -1,0 +1,652 @@
+package com.example.ui.components
+
+import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.model.AI_GENERATED_NOTICE
+import com.example.data.model.CASE_ANALYSIS_PRIVACY_WARNING
+import com.example.data.model.CaseAnalysisUiState
+import com.example.data.model.DAILY_CASE_ANALYSIS_LIMIT
+import com.example.data.model.DAILY_SOCRATIC_DRILL_LIMIT
+import com.example.data.model.SocraticDrillUiState
+import com.example.data.model.SubjectTrack
+import com.example.data.model.TEST_BLOCK_SPOILER_BLOCK_MESSAGE
+import com.example.data.model.sanitizeUpToDateReferences
+
+@Composable
+fun SocraticDrillPanel(
+    drillState: SocraticDrillUiState,
+    remainingToday: Int,
+    activeSubject: SubjectTrack,
+    isTestBlockActive: Boolean,
+    onStartOrNext: (topic: String) -> Unit,
+    onSelectOption: (letter: String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var topicInput by remember { mutableStateOf("") }
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("tutor_drill_list"),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (isTestBlockActive) {
+            item {
+                TestBlockAntiSpoilerBanner()
+            }
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(id = R.string.tutor_drill_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Surface(
+                            color = if (remainingToday > 0) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.errorContainer
+                            },
+                            shape = MaterialTheme.shapes.extraSmall
+                        ) {
+                            Text(
+                                text = "$remainingToday/$DAILY_SOCRATIC_DRILL_LIMIT left today",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (remainingToday > 0) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                },
+                                modifier = Modifier
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    .testTag("tutor_drill_quota_badge")
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Subject: ${activeSubject.displayName}. One Gemini call per case; stem and options A–E appear with no hint until you choose.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    OutlinedTextField(
+                        value = topicInput,
+                        onValueChange = { topicInput = it },
+                        label = { Text(stringResource(id = R.string.tutor_drill_topic_label)) },
+                        placeholder = { Text(stringResource(id = R.string.tutor_drill_topic_placeholder)) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("tutor_drill_topic_input")
+                    )
+
+                    Button(
+                        onClick = { onStartOrNext(topicInput) },
+                        enabled = drillState !is SocraticDrillUiState.Loading,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("tutor_drill_start_button")
+                    ) {
+                        Text(stringResource(id = R.string.tutor_drill_start_button))
+                    }
+                }
+            }
+        }
+
+        when (drillState) {
+            is SocraticDrillUiState.Idle -> Unit
+
+            is SocraticDrillUiState.Loading -> {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            Text(
+                                text = "Generating third-order case for \"${drillState.topic}\"...",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    }
+                }
+            }
+
+            is SocraticDrillUiState.Error -> {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("tutor_drill_error_card")
+                    ) {
+                        Text(
+                            text = drillState.message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
+                }
+            }
+
+            is SocraticDrillUiState.Presenting -> {
+                val c = drillState.drillCase
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("tutor_drill_case_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = AI_GENERATED_NOTICE,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "${c.subjectTrack.shortName} · ${c.topic}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            SelectionContainer {
+                                Text(
+                                    text = sanitizeUpToDateReferences(c.stem),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.testTag("tutor_drill_stem")
+                                )
+                            }
+
+                            Spacer(Modifier.height(2.dp))
+
+                            c.options.forEach { option ->
+                                val isSelected = drillState.selectedOption.equals(option.letter, ignoreCase = true)
+                                val isCorrectOpt = option.letter.equals(c.correctOption, ignoreCase = true)
+                                val showOutcome = drillState.hasAnswered && !isTestBlockActive
+
+                                val containerColor = when {
+                                    showOutcome && isCorrectOpt -> MaterialTheme.colorScheme.primaryContainer
+                                    showOutcome && isSelected && !isCorrectOpt -> MaterialTheme.colorScheme.errorContainer
+                                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                }
+                                val contentColor = when {
+                                    showOutcome && isCorrectOpt -> MaterialTheme.colorScheme.onPrimaryContainer
+                                    showOutcome && isSelected && !isCorrectOpt -> MaterialTheme.colorScheme.onErrorContainer
+                                    else -> MaterialTheme.colorScheme.onSurface
+                                }
+
+                                OutlinedButton(
+                                    onClick = { onSelectOption(option.letter) },
+                                    enabled = !drillState.hasAnswered && !isTestBlockActive,
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = containerColor,
+                                        contentColor = contentColor,
+                                        disabledContainerColor = containerColor,
+                                        disabledContentColor = contentColor
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("tutor_drill_option_${option.letter}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "${option.letter}.",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = sanitizeUpToDateReferences(option.text),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (drillState.hasAnswered && !isTestBlockActive) {
+                    val chosen = drillState.selectedOption.orEmpty()
+                    val verdictWord = if (drillState.isCorrect) "Correct" else "Incorrect"
+                    val distractors = c.distractorEliminations
+                        .filterNot { it.letter.equals(c.correctOption, ignoreCase = true) }
+
+                    item {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("tutor_drill_explanation_card")
+                        ) {
+                            SelectionContainer {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = "VERDICT: $verdictWord",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (drillState.isCorrect) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.error
+                                        },
+                                        modifier = Modifier.testTag("tutor_drill_verdict")
+                                    )
+
+                                    StructuredSectionBlock(
+                                        title = "DIAGNOSIS AND MECHANISM:",
+                                        body = sanitizeUpToDateReferences(c.diagnosisAndMechanism),
+                                        tag = "tutor_drill_section_diagnosis"
+                                    )
+
+                                    StructuredSectionBlock(
+                                        title = "DISTRACTOR ELIMINATION:",
+                                        body = distractors.joinToString("\n") {
+                                            "• ${it.letter}: ${sanitizeUpToDateReferences(it.whenCorrect)}"
+                                        },
+                                        tag = "tutor_drill_section_distractors"
+                                    )
+
+                                    StructuredSectionBlock(
+                                        title = "THREE-WAY DISCRIMINATION:",
+                                        body = sanitizeUpToDateReferences(c.threeWayDiscrimination),
+                                        tag = "tutor_drill_section_three_way"
+                                    )
+
+                                    StructuredSectionBlock(
+                                        title = "DOSE AND MONITORING:",
+                                        body = sanitizeUpToDateReferences(c.doseAndMonitoring),
+                                        tag = "tutor_drill_section_dose"
+                                    )
+
+                                    StructuredSectionBlock(
+                                        title = "PEARL:",
+                                        body = sanitizeUpToDateReferences(c.pearl),
+                                        tag = "tutor_drill_section_pearl"
+                                    )
+
+                                    if (c.guidelineSource.isNotBlank()) {
+                                        Text(
+                                            text = "Source: ${sanitizeUpToDateReferences(c.guidelineSource)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+
+                                    if (drillState.wrongAnswerLogged) {
+                                        Text(
+                                            text = "Logged your choice ($chosen vs ${c.correctOption}) to Wrong answers.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+
+                                    Button(
+                                        onClick = { onStartOrNext(topicInput.ifBlank { c.topic }) },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("tutor_drill_next_button")
+                                    ) {
+                                        Text(stringResource(id = R.string.tutor_drill_next_button))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CaseAnalysisPanel(
+    analysisState: CaseAnalysisUiState,
+    remainingToday: Int,
+    activeSubject: SubjectTrack,
+    isTestBlockActive: Boolean,
+    onAnalyzeCase: (caseText: String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var caseInput by remember { mutableStateOf("") }
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("tutor_case_analysis_list"),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (isTestBlockActive) {
+            item {
+                TestBlockAntiSpoilerBanner()
+            }
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(id = R.string.tutor_case_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Surface(
+                            color = if (remainingToday > 0) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.errorContainer
+                            },
+                            shape = MaterialTheme.shapes.extraSmall
+                        ) {
+                            Text(
+                                text = "$remainingToday/$DAILY_CASE_ANALYSIS_LIMIT left today",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (remainingToday > 0) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                },
+                                modifier = Modifier
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    .testTag("tutor_case_quota_badge")
+                            )
+                        }
+                    }
+
+                    // Mandatory privacy warning directly above the input field
+                    Surface(
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("tutor_case_privacy_warning")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.WarningAmber,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = CASE_ANALYSIS_PRIVACY_WARNING,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = caseInput,
+                        onValueChange = { caseInput = it },
+                        label = { Text("De-identified clinical case (${activeSubject.shortName})") },
+                        placeholder = { Text("Age/sex, chief complaint, vitals, key exam & labs...") },
+                        minLines = 4,
+                        maxLines = 8,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("tutor_case_input")
+                    )
+
+                    Button(
+                        onClick = { onAnalyzeCase(caseInput) },
+                        enabled = analysisState !is CaseAnalysisUiState.Loading,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("tutor_case_analyze_button")
+                    ) {
+                        Text(stringResource(id = R.string.tutor_case_analyze_button))
+                    }
+                }
+            }
+        }
+
+        when (analysisState) {
+            is CaseAnalysisUiState.Idle -> Unit
+
+            is CaseAnalysisUiState.Loading -> {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            Text("Analyzing case structure & thresholds...", style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
+
+            is CaseAnalysisUiState.Error -> {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("tutor_case_error_card")
+                    ) {
+                        Text(
+                            text = analysisState.message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
+                }
+            }
+
+            is CaseAnalysisUiState.Result -> {
+                val r = analysisState.report
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("tutor_case_result_card")
+                    ) {
+                        SelectionContainer {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text(
+                                    text = AI_GENERATED_NOTICE,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                StructuredSectionBlock("TRIAGE AND RED FLAGS", r.triageAndRedFlags, "case_sec_triage")
+                                StructuredSectionBlock("HISTORY", r.history, "case_sec_history")
+                                StructuredSectionBlock("EXAMINATION WITH VITAL SIGNS", r.examinationWithVitals, "case_sec_exam")
+                                StructuredSectionBlock("DIFFERENTIAL", r.differential, "case_sec_diff")
+                                StructuredSectionBlock("INVESTIGATIONS IN TIERS", r.investigationsInTiers, "case_sec_inv")
+                                StructuredSectionBlock("SEVERITY CLASSIFICATION", r.severityClassification, "case_sec_severity")
+                                StructuredSectionBlock("MANAGEMENT PHASES WITH TIME TARGETS", r.managementPhasesWithTimeTargets, "case_sec_mgmt")
+                                StructuredSectionBlock("DOCUMENTATION SUMMARY", r.documentationSummary, "case_sec_doc")
+
+                                if (r.guidelineNotes.isNotBlank()) {
+                                    Text(
+                                        text = "Guidelines: ${r.guidelineNotes}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        clipboard.setText(AnnotatedString(r.documentationSummary))
+                                        Toast.makeText(context, "Documentation summary copied.", Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("tutor_case_copy_doc_button")
+                                ) {
+                                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(stringResource(id = R.string.tutor_case_copy_doc))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TestBlockAntiSpoilerBanner(modifier: Modifier = Modifier) {
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        shape = MaterialTheme.shapes.small,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("tutor_test_block_anti_spoiler_banner")
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.WarningAmber,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = TEST_BLOCK_SPOILER_BLOCK_MESSAGE,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer
+            )
+        }
+    }
+}
+
+@Composable
+private fun StructuredSectionBlock(
+    title: String,
+    body: String,
+    tag: String
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(tag),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}

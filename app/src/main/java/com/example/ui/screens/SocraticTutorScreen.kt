@@ -37,6 +37,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -55,10 +57,18 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.AiVerificationKeys
 import com.example.data.local.TutorMessageEntity
+import com.example.data.model.CaseAnalysisUiState
+import com.example.data.model.DAILY_CASE_ANALYSIS_LIMIT
+import com.example.data.model.DAILY_SOCRATIC_DRILL_LIMIT
 import com.example.data.model.ExamTrack
+import com.example.data.model.SocraticDrillUiState
 import com.example.data.model.SubjectTrack
+import com.example.data.model.TutorPanelMode
 import com.example.ui.AiTaskState
 import com.example.ui.components.AiContentVerificationBar
+import com.example.ui.components.CaseAnalysisPanel
+import com.example.ui.components.SocraticDrillPanel
+import com.example.ui.components.TestBlockAntiSpoilerBanner
 import com.example.ui.util.ExternalLinkOpener
 
 @Composable
@@ -73,8 +83,17 @@ fun SocraticTutorScreen(
     onNavigateSearch: () -> Unit = {},
     targetMessageId: Long? = null,
     onTargetMessageHandled: () -> Unit = {},
+    drillState: SocraticDrillUiState = SocraticDrillUiState.Idle,
+    caseAnalysisState: CaseAnalysisUiState = CaseAnalysisUiState.Idle,
+    drillRemainingToday: Int = DAILY_SOCRATIC_DRILL_LIMIT,
+    caseRemainingToday: Int = DAILY_CASE_ANALYSIS_LIMIT,
+    isTestBlockActive: Boolean = false,
+    onStartOrNextDrill: (topic: String, subject: SubjectTrack) -> Unit = { _, _ -> },
+    onSelectDrillOption: (letter: String) -> Unit = {},
+    onAnalyzeCase: (caseText: String, subject: SubjectTrack) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
+    var panelMode by remember { mutableStateOf(TutorPanelMode.CHAT) }
     var inputText by remember { mutableStateOf("") }
     var activeSubject by remember { mutableStateOf(SubjectTrack.INTERNAL_MEDICINE) }
     var useSearchGrounding by remember { mutableStateOf(true) }
@@ -228,6 +247,55 @@ fun SocraticTutorScreen(
                             )
                         }
                     }
+
+                    TabRow(
+                        selectedTabIndex = TutorPanelMode.entries.indexOf(panelMode),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("tutor_mode_tabs")
+                    ) {
+                        TutorPanelMode.entries.forEach { mode ->
+                            Tab(
+                                selected = panelMode == mode,
+                                onClick = { panelMode = mode },
+                                text = { Text(mode.label) },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("tutor_mode_tab_${mode.name.lowercase()}")
+                            )
+                        }
+                    }
+                }
+            }
+
+            when (panelMode) {
+                TutorPanelMode.DRILL -> {
+                    SocraticDrillPanel(
+                        drillState = drillState,
+                        remainingToday = drillRemainingToday,
+                        activeSubject = activeSubject,
+                        isTestBlockActive = isTestBlockActive,
+                        onStartOrNext = { topic -> onStartOrNextDrill(topic, activeSubject) },
+                        onSelectOption = onSelectDrillOption,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                TutorPanelMode.CASE_ANALYSIS -> {
+                    CaseAnalysisPanel(
+                        analysisState = caseAnalysisState,
+                        remainingToday = caseRemainingToday,
+                        activeSubject = activeSubject,
+                        isTestBlockActive = isTestBlockActive,
+                        onAnalyzeCase = { caseText -> onAnalyzeCase(caseText, activeSubject) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                TutorPanelMode.CHAT -> {
+            if (isTestBlockActive) {
+                Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    TestBlockAntiSpoilerBanner()
                 }
             }
 
@@ -262,8 +330,11 @@ fun SocraticTutorScreen(
                                 starterPrompts.forEach { suggestion ->
                                     AssistChip(
                                         onClick = {
-                                            onSendPrompt(suggestion, activeSubject, useSearchGrounding, useHighThinking)
+                                            if (!isTestBlockActive) {
+                                                onSendPrompt(suggestion, activeSubject, useSearchGrounding, useHighThinking)
+                                            }
                                         },
+                                        enabled = !isTestBlockActive,
                                         label = { Text(suggestion) },
                                         modifier = Modifier.fillMaxWidth()
                                     )
@@ -450,7 +521,7 @@ fun SocraticTutorScreen(
                             inputText = ""
                             onSendPrompt(msg, activeSubject, useSearchGrounding, useHighThinking)
                         },
-                        enabled = inputText.isNotBlank() && tutorState !is AiTaskState.Loading && tutorState !is AiTaskState.Streaming,
+                        enabled = !isTestBlockActive && inputText.isNotBlank() && tutorState !is AiTaskState.Loading && tutorState !is AiTaskState.Streaming,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("tutor_send_button")
@@ -460,6 +531,8 @@ fun SocraticTutorScreen(
                             contentDescription = stringResource(id = R.string.cd_send_message)
                         )
                     }
+                }
+            }
                 }
             }
         }
