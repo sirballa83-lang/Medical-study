@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -15,12 +16,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -38,6 +41,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -75,23 +79,44 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.AiVerificationKeys
 import com.example.data.local.AnkiCardEntity
+import com.example.data.local.AnkiDeckImportStage
 import com.example.data.local.AnkiDeckImportUiState
 import com.example.data.local.AnkiDeckImporter
 import com.example.data.local.AnkiDeckMediaStore
+import com.example.data.local.AnkiImportedDeckRecord
 import com.example.data.local.AppSearchEngine
 import com.example.data.local.DocumentEntity
 import com.example.data.local.RemoveImportedKnowledgeDialogState
+import com.example.data.local.SrsStateV6Entity
+import com.example.data.local.toSrsMemoryState
 import com.example.data.model.AnkiCardTrack
+import com.example.data.model.AnkiDeckSourceFormat
 import com.example.data.model.AppSearchTarget
 import com.example.data.model.SendToAiSourceRequest
 import com.example.data.model.SubjectTrack
 import com.example.data.model.formatLibrarySourceLabel
+import com.example.srs.CurrentReviewScheduler
+import com.example.srs.ReviewGrade
+import com.example.srs.ReviewScheduler
+import com.example.srs.ReviewSchedulerMode
 import com.example.ui.AiTaskState
 import com.example.ui.components.AiContentVerificationBar
+import com.example.ui.components.AnkiDeckImportErrorDialog
+import com.example.ui.components.AnkiDeckImportOptionsDialog
 import com.example.ui.components.AnkiDeckImportPreviewDialog
 import com.example.ui.components.AnkiHtmlCardWebView
 import com.example.ui.components.DeleteImportedItemsDialog
+import com.example.ui.components.SkippedMediaDetailRow
 import kotlinx.coroutines.yield
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private data class PendingAnkiDeckDelete(
+    val deckSlug: String,
+    val deckName: String,
+    val cardCount: Int
+)
 
 @Composable
 fun AnkiStudioScreen(
@@ -111,19 +136,27 @@ fun AnkiStudioScreen(
     onConfirmDeleteImportedItems: () -> Unit = {},
     onDismissDeleteImportedItems: () -> Unit = {},
     deckImportState: AnkiDeckImportUiState = AnkiDeckImportUiState.Idle,
+    importedDeckRecords: Map<String, AnkiImportedDeckRecord> = emptyMap(),
     onImportDeckUri: (Uri) -> Unit = {},
+    onConfirmDeckImportOptions: (skipMedia: Boolean) -> Unit = {},
+    onReportDeckImportError: (stage: AnkiDeckImportStage, exactError: String) -> Unit = { _, _ -> },
     onConfirmSaveDeckImport: () -> Unit = {},
     onCancelDeckImport: () -> Unit = {},
     onDismissDeckImport: () -> Unit = {},
+    onDeleteDeck: (deckSlug: String) -> Unit = {},
     onNavigateSearch: () -> Unit = {},
     targetCard: AppSearchTarget.AnkiCard? = null,
     onTargetCardHandled: () -> Unit = {},
+    reviewScheduler: ReviewScheduler = CurrentReviewScheduler(),
+    srsStatesByCardId: Map<String, SrsStateV6Entity> = emptyMap(),
+    onReviewCardWithScheduler: (cardId: String, grade: ReviewGrade) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var topicInput by remember { mutableStateOf("") }
     var selectedSubject by remember { mutableStateOf(SubjectTrack.INTERNAL_MEDICINE) }
     var collapsedDeckSlugs by remember { mutableStateOf(setOf<String>()) }
+    var pendingDeckDelete by remember { mutableStateOf<PendingAnkiDeckDelete?>(null) }
     val listState = rememberLazyListState()
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
@@ -288,7 +321,21 @@ fun AnkiStudioScreen(
                             )
                         }
                         OutlinedButton(
-                            onClick = { deckPickerLauncher.launch(arrayOf("*/*")) },
+                            onClick = {
+                                try {
+                                    deckPickerLauncher.launch(arrayOf("*/*"))
+                                } catch (e: ActivityNotFoundException) {
+                                    onReportDeckImportError(
+                                        AnkiDeckImportStage.PICKING_FILE,
+                                        "ActivityNotFoundException: ${e.message ?: "No file picker app available"}"
+                                    )
+                                } catch (e: SecurityException) {
+                                    onReportDeckImportError(
+                                        AnkiDeckImportStage.PICKING_FILE,
+                                        "SecurityException: ${e.message ?: "Permission denied opening file picker"}"
+                                    )
+                                }
+                            },
                             enabled = deckImportState !is AnkiDeckImportUiState.Loading,
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
@@ -379,57 +426,81 @@ fun AnkiStudioScreen(
                                     .fillMaxWidth()
                                     .testTag("anki_deck_import_saved")
                             ) {
-                                Row(
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        val skippedSuffix = if (summary.skippedCount > 0) {
-                                            " (${summary.skippedCount} skipped)"
-                                        } else {
-                                            ""
-                                        }
-                                        Text(
-                                            text = "Saved ${summary.totalSaved} cards to ${summary.deckName}$skippedSuffix",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onTertiaryContainer
-                                        )
-                                        if (summary.skippedMediaCount > 0) {
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            val skippedSuffix = if (summary.skippedCount > 0) {
+                                                " (${summary.skippedCount} skipped)"
+                                            } else {
+                                                ""
+                                            }
                                             Text(
-                                                text = "Skipped media: ${summary.skippedMediaCount}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                                modifier = Modifier.testTag("anki_deck_saved_skipped_media_count")
+                                                text = "Saved ${summary.totalSaved} cards to ${summary.deckName} (${summary.sourceFormat.label})$skippedSuffix",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                                            )
+                                            if (summary.skippedMediaCount > 0) {
+                                                Text(
+                                                    text = "Skipped media: ${summary.skippedMediaCount}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                    modifier = Modifier.testTag("anki_deck_saved_skipped_media_count")
+                                                )
+                                            }
+                                            if (summary.hasMediaWarning) {
+                                                summary.mediaNotices.forEach { notice ->
+                                                    Text(
+                                                        text = notice,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        IconButton(
+                                            onClick = onDismissDeckImport,
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("anki_deck_import_dismiss")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Close,
+                                                contentDescription = "Dismiss",
+                                                tint = MaterialTheme.colorScheme.onTertiaryContainer
                                             )
                                         }
-                                        if (summary.hasMediaWarning) {
-                                            summary.mediaNotices.forEach { notice ->
-                                                Text(
-                                                    text = notice,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                                    }
+                                    if (summary.skippedMediaDetails.isNotEmpty()) {
+                                        LazyColumn(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(max = 150.dp)
+                                                .testTag("anki_deck_saved_skipped_media_list"),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            itemsIndexed(
+                                                items = summary.skippedMediaDetails,
+                                                key = { index, detail -> "saved_${index}_${detail.fileName}" }
+                                            ) { index, detail ->
+                                                SkippedMediaDetailRow(
+                                                    detail = detail,
+                                                    testTag = "anki_deck_saved_skipped_media_item_$index"
                                                 )
                                             }
                                         }
-                                    }
-                                    IconButton(
-                                        onClick = onDismissDeckImport,
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .testTag("anki_deck_import_dismiss")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Close,
-                                            contentDescription = "Dismiss",
-                                            tint = MaterialTheme.colorScheme.onTertiaryContainer
-                                        )
                                     }
                                 }
                             }
@@ -489,12 +560,33 @@ fun AnkiStudioScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text(
-                                        text = deckImportState.message,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        deckImportState.stage?.let { errStage ->
+                                            Text(
+                                                text = "Stage: ${errStage.stageName} (${errStage.name})",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                                modifier = Modifier.testTag("anki_deck_import_error_stage")
+                                            )
+                                        }
+                                        Text(
+                                            text = deckImportState.message,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onErrorContainer
+                                        )
+                                        val exact = deckImportState.exactError
+                                        if (!exact.isNullOrBlank() && exact != deckImportState.message) {
+                                            Text(
+                                                text = exact,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onErrorContainer
+                                            )
+                                        }
+                                    }
                                     IconButton(
                                         onClick = onDismissDeckImport,
                                         modifier = Modifier
@@ -529,6 +621,17 @@ fun AnkiStudioScreen(
                     val deckSlug = AnkiDeckImporter.toDeckSlug(deckName)
                     val isCollapsed = deckSlug in collapsedDeckSlugs
                     val masteredCount = deckCards.count { it.isMastered }
+                    val deckRecord = importedDeckRecords[deckSlug]
+                    val resolvedSourceFormat = deckRecord?.sourceFormat ?: inferDeckSourceFormatFromCards(deckCards)
+                    val hasClozeInDeck = deckRecord?.hasClozeCards ?: deckCards.any { AnkiCardTrack.isClozeTrack(it.track) }
+                    val hasBasicInDeck = deckRecord?.hasBasicCards ?: deckCards.any { !AnkiCardTrack.isClozeTrack(it.track) }
+                    val deckNoteTypeLabel = when {
+                        hasClozeInDeck && hasBasicInDeck -> "CLOZE & BASIC"
+                        hasClozeInDeck -> "CLOZE"
+                        hasBasicInDeck -> "BASIC"
+                        else -> "CARDS"
+                    }
+                    val deckSourceBadge = "${resolvedSourceFormat.label} · $deckNoteTypeLabel"
 
                     item(key = "deck_header_$deckSlug") {
                         Card(
@@ -549,7 +652,7 @@ fun AnkiStudioScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
@@ -563,24 +666,63 @@ fun AnkiStudioScreen(
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onSecondaryContainer
                                     )
-                                    Column {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
                                             text = deckName,
                                             style = MaterialTheme.typography.titleSmall,
                                             color = MaterialTheme.colorScheme.onSecondaryContainer
                                         )
-                                        Text(
-                                            text = "${deckCards.size} cards · $masteredCount mastered",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.primaryContainer,
+                                                shape = MaterialTheme.shapes.extraSmall
+                                            ) {
+                                                Text(
+                                                    text = deckSourceBadge,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    modifier = Modifier
+                                                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                                                        .testTag("anki_deck_source_badge_$deckSlug")
+                                                )
+                                            }
+                                            Text(
+                                                text = "${deckCards.size} cards · $masteredCount mastered",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                                            )
+                                        }
                                     }
                                 }
-                                Icon(
-                                    imageVector = if (isCollapsed) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
-                                    contentDescription = if (isCollapsed) "Expand deck" else "Collapse deck",
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = {
+                                            pendingDeckDelete = PendingAnkiDeckDelete(
+                                                deckSlug = deckSlug,
+                                                deckName = deckName,
+                                                cardCount = deckCards.size
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("anki_deck_delete_button_$deckSlug")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Delete,
+                                            contentDescription = stringResource(id = R.string.anki_delete_deck_cd, deckName),
+                                            tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = if (isCollapsed) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
+                                        contentDescription = if (isCollapsed) "Expand deck" else "Collapse deck",
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                }
                             }
                         }
                     }
@@ -592,6 +734,7 @@ fun AnkiStudioScreen(
                                 card = card,
                                 documentsById = documentsById,
                                 isCloze = AnkiCardTrack.isClozeTrack(card.track),
+                                deckSourceFormat = resolvedSourceFormat,
                                 isVerified = verifyKey in verifiedKeys,
                                 onToggleVerified = { checked -> onToggleVerified(verifyKey, checked) },
                                 onToggleMastered = { onToggleMastered(card) },
@@ -618,7 +761,10 @@ fun AnkiStudioScreen(
                                             sourceLabel = deckName
                                         )
                                     )
-                                }
+                                },
+                                reviewScheduler = reviewScheduler,
+                                srsState = srsStatesByCardId[card.id],
+                                onRateWithScheduler = { grade -> onReviewCardWithScheduler(card.id, grade) }
                             )
                         }
                     }
@@ -810,7 +956,10 @@ fun AnkiStudioScreen(
                                 sourceLabel = sourceLabel
                             )
                         )
-                    }
+                    },
+                    reviewScheduler = reviewScheduler,
+                    srsState = srsStatesByCardId[card.id],
+                    onRateWithScheduler = { grade -> onReviewCardWithScheduler(card.id, grade) }
                 )
             }
 
@@ -831,10 +980,18 @@ fun AnkiStudioScreen(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(id = R.string.delete_imported_items_label))
+                    Text(stringResource(id = R.string.anki_delete_all_imported_decks_label))
                 }
             }
         }
+    }
+
+    if (deckImportState is AnkiDeckImportUiState.ReadyToConfigure) {
+        AnkiDeckImportOptionsDialog(
+            state = deckImportState,
+            onStartImport = onConfirmDeckImportOptions,
+            onCancel = onDismissDeckImport
+        )
     }
 
     if (deckImportState is AnkiDeckImportUiState.Preview) {
@@ -842,6 +999,57 @@ fun AnkiStudioScreen(
             draft = deckImportState.draft,
             onSave = onConfirmSaveDeckImport,
             onCancel = onDismissDeckImport
+        )
+    }
+
+    if (deckImportState is AnkiDeckImportUiState.Error && deckImportState.stage != null) {
+        AnkiDeckImportErrorDialog(
+            state = deckImportState,
+            onDismiss = onDismissDeckImport
+        )
+    }
+
+    pendingDeckDelete?.let { pending ->
+        AlertDialog(
+            onDismissRequest = { pendingDeckDelete = null },
+            title = { Text(stringResource(id = R.string.anki_delete_deck_dialog_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        id = R.string.anki_delete_deck_confirm_message,
+                        pending.deckName,
+                        pending.cardCount
+                    )
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteDeck(pending.deckSlug)
+                        pendingDeckDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("anki_delete_deck_confirm_button")
+                ) {
+                    Text(stringResource(id = R.string.anki_delete_deck_confirm_button))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { pendingDeckDelete = null },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("anki_delete_deck_cancel_button")
+                ) {
+                    Text(stringResource(id = R.string.action_cancel))
+                }
+            },
+            modifier = Modifier.testTag("anki_delete_deck_dialog")
         )
     }
 
@@ -856,24 +1064,47 @@ fun AnkiStudioScreen(
     }
 }
 
+private fun inferDeckSourceFormatFromCards(cards: List<AnkiCardEntity>): AnkiDeckSourceFormat {
+    val tracks = cards.mapNotNull { AnkiCardTrack.fromName(it.track) }
+    return when {
+        tracks.any { it == AnkiCardTrack.APKG_CLOZE || it == AnkiCardTrack.APKG_BASIC } ->
+            AnkiDeckSourceFormat.APKG
+        tracks.any { it == AnkiCardTrack.TSV_CLOZE || it == AnkiCardTrack.TSV_BASIC } ->
+            AnkiDeckSourceFormat.TSV
+        tracks.any { it == AnkiCardTrack.CSV_CLOZE || it == AnkiCardTrack.CSV_BASIC } ->
+            AnkiDeckSourceFormat.CSV
+        else -> AnkiDeckSourceFormat.APKG
+    }
+}
+
 @Composable
 private fun AnkiStudyCardItem(
     card: AnkiCardEntity,
     documentsById: Map<String, DocumentEntity>,
     isCloze: Boolean,
+    deckSourceFormat: AnkiDeckSourceFormat? = null,
     isVerified: Boolean,
     onToggleVerified: (Boolean) -> Unit,
     onToggleMastered: () -> Unit,
     onDelete: () -> Unit,
-    onSendToAi: () -> Unit
+    onSendToAi: () -> Unit,
+    reviewScheduler: ReviewScheduler = CurrentReviewScheduler(),
+    srsState: SrsStateV6Entity? = null,
+    onRateWithScheduler: (ReviewGrade) -> Unit = {}
 ) {
     var revealed by remember(card.id) { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val subjectLabel = SubjectTrack.entries.find { it.id == card.subjectTrackId }?.shortName ?: card.subjectTrackId
     val parsedTrack = AnkiCardTrack.fromName(card.track)
-    val trackBadgeText = parsedTrack?.takeIf { it.isDeckImportTrack }?.shortBadge
-        ?: "$subjectLabel · ${if (isCloze) "CLOZE TSV" else "BASIC HTML"}"
+    val trackBadgeText = when {
+        parsedTrack != null && parsedTrack.isDeckImportTrack -> parsedTrack.shortBadge
+        card.id.startsWith("import_deck_") -> {
+            val resolvedSource = deckSourceFormat ?: AnkiDeckSourceFormat.APKG
+            AnkiCardTrack.forDeckImport(source = resolvedSource, isCloze = isCloze).shortBadge
+        }
+        else -> "$subjectLabel · ${if (isCloze) "CLOZE TSV" else "BASIC HTML"}"
+    }
     val deckMediaDir = remember(card.id, card.subjectTrackId) {
         if (card.id.startsWith("import_deck_")) {
             AnkiDeckMediaStore.getDeckMediaDir(context, AnkiDeckImporter.toDeckSlug(card.subjectTrackId))
@@ -1050,6 +1281,62 @@ private fun AnkiStudyCardItem(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text("Send to AI")
+                }
+            }
+
+            if (reviewScheduler.mode == ReviewSchedulerMode.FSRS_V6) {
+                val previewIntervals = remember(srsState, reviewScheduler) {
+                    reviewScheduler.previewIntervalsDays(
+                        currentState = srsState?.toSrsMemoryState(),
+                        nowMillis = System.currentTimeMillis()
+                    )
+                }
+                val dueFormatter = remember { SimpleDateFormat("MMM d, yyyy", Locale.US) }
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("anki_fsrs_section_${card.id}")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = if (srsState == null) {
+                                stringResource(id = R.string.srs_fsrs_v6_not_reviewed)
+                            } else {
+                                stringResource(
+                                    id = R.string.srs_fsrs_v6_next_due,
+                                    dueFormatter.format(Date(srsState.nextDueAtMillis)),
+                                    srsState.intervalDays
+                                )
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.testTag("anki_fsrs_due_${card.id}")
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            ReviewGrade.entries.forEach { grade ->
+                                val interval = previewIntervals[grade] ?: 1
+                                OutlinedButton(
+                                    onClick = { onRateWithScheduler(grade) },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("anki_fsrs_grade_${card.id}_${grade.name.lowercase()}")
+                                ) {
+                                    Text("${grade.label} (${interval}d)")
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

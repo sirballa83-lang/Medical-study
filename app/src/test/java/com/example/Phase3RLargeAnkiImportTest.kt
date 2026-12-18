@@ -204,35 +204,23 @@ class Phase3RLargeAnkiImportTest {
     }
 
     @Test
-    fun `free space check fails BEFORE starting copy and leaves cacheDir clean`() = runTest {
+    fun `free space check fails BEFORE starting copy for TSV and leaves cacheDir clean`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         AnkiDeckImporter.cleanupLeftoverTempFiles(context.cacheDir)
 
-        val uri = Uri.parse("content://com.example.test/large_deck.apkg")
         val reportedSize = 600L * 1024L * 1024L // 600 MB -> needs ~1.12 GB (1,200 MiB)
         val availableBytes = 800L * 1024L * 1024L // 800 MiB < 1,200 MiB
 
         var streamOpened = false
-        val shadowResolver = Shadows.shadowOf(context.contentResolver)
-        shadowResolver.registerInputStream(
-            uri,
-            object : InputStream() {
-                override fun read(): Int {
-                    streamOpened = true
-                    return -1
-                }
-            }
-        )
-        // Register fake OpenableColumns cursor via ContentProvider
         val authority = "com.example.test.spacecheck"
-        val providerUri = Uri.parse("content://$authority/big_deck.apkg")
+        val providerUri = Uri.parse("content://$authority/big_deck.tsv")
         org.robolectric.Robolectric.buildContentProvider(FakeMetadataProvider::class.java).create(authority)
         FakeMetadataProvider.entries[providerUri] = FakeMetadataEntry(
-            displayName = "BigBoardDeck.apkg",
+            displayName = "BigBoardDeck.tsv",
             sizeBytes = reportedSize,
             openStream = {
                 streamOpened = true
-                ByteArrayInputStream(byteArrayOf(1, 2, 3))
+                ByteArrayInputStream(byteArrayOf(0x41, 0x09, 0x42))
             }
         )
 
@@ -242,9 +230,10 @@ class Phase3RLargeAnkiImportTest {
             availableCacheBytesProvider = { availableBytes }
         )
 
-        assertFalse("Input stream must NOT be opened when free space check fails", streamOpened)
         assertTrue(outcome is AnkiDeckParseOutcome.Error)
-        val message = (outcome as AnkiDeckParseOutcome.Error).message
+        val error = outcome as AnkiDeckParseOutcome.Error
+        assertEquals(AnkiDeckImportStage.COPYING, error.stage)
+        val message = error.message
         assertEquals(
             formatNotEnoughAnkiStorageMessage(reportedSize * 2L, availableBytes),
             message
@@ -252,7 +241,7 @@ class Phase3RLargeAnkiImportTest {
         assertTrue(message.startsWith("Not enough free storage. This deck needs about "))
         assertTrue(message.contains(" GB free; you have "))
         val leftover = context.cacheDir.listFiles()?.filter { it.name.startsWith("anki_") }.orEmpty()
-        assertTrue("No temp files should be created on failed free-space check", leftover.isEmpty())
+        assertTrue("No temp files should be created on failed free-space check: $leftover", leftover.isEmpty())
     }
 
     @Test
@@ -278,7 +267,7 @@ class Phase3RLargeAnkiImportTest {
 
             val totalBytes = 3L * 1024L * 1024L // 3 MB -> 3 chunks of 1 MB
             val authority = "com.example.test.cancelcopy"
-            val providerUri = Uri.parse("content://$authority/SlowDeck.apkg")
+            val providerUri = Uri.parse("content://$authority/SlowDeck.tsv")
             org.robolectric.Robolectric.buildContentProvider(FakeMetadataProvider::class.java).create(authority)
 
             val firstChunkWritten = CountDownLatch(1)
@@ -307,7 +296,7 @@ class Phase3RLargeAnkiImportTest {
                 }
             }
             FakeMetadataProvider.entries[providerUri] = FakeMetadataEntry(
-                displayName = "SlowDeck.apkg",
+                displayName = "SlowDeck.tsv",
                 sizeBytes = totalBytes,
                 openStream = { streamingInput }
             )

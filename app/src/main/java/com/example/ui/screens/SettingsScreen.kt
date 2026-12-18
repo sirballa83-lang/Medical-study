@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.content.Context
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -61,6 +63,7 @@ import com.example.data.local.ImportedKnowledgeRemovalRecord
 import com.example.data.local.RemoveImportedKnowledgeDialogState
 import com.example.data.local.SeedNotebookData
 import com.example.data.model.SearchIndexRebuildState
+import com.example.srs.ReviewSchedulerMode
 import com.example.ui.CloudSyncState
 import com.example.ui.components.DeleteImportedItemsDialog
 import com.google.firebase.FirebaseApp
@@ -89,6 +92,8 @@ fun SettingsScreen(
     onDismissDeleteImportedItems: () -> Unit,
     searchIndexRebuildState: SearchIndexRebuildState,
     onRebuildSearchIndex: () -> Unit,
+    reviewSchedulerMode: ReviewSchedulerMode = ReviewSchedulerMode.CURRENT,
+    onSelectReviewSchedulerMode: (ReviewSchedulerMode) -> Unit = {},
     isDebugBuild: Boolean = BuildConfig.DEBUG,
     modifier: Modifier = Modifier
 ) {
@@ -293,6 +298,66 @@ fun SettingsScreen(
                                     modifier = Modifier.testTag("last_imported_removal_caption")
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            // 3b. Review scheduler
+            item {
+                Column(
+                    modifier = Modifier.testTag("settings_section_review_scheduler"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = stringResource(id = R.string.settings_review_scheduler_title),
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ReviewSchedulerMode.entries.forEach { option ->
+                                val selected = option == reviewSchedulerMode
+                                val optionTag = if (option == ReviewSchedulerMode.CURRENT) {
+                                    "scheduler_option_current"
+                                } else {
+                                    "scheduler_option_fsrs_v6"
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .clickable { onSelectReviewSchedulerMode(option) }
+                                        .testTag(optionTag),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RadioButton(
+                                        selected = selected,
+                                        onClick = { onSelectReviewSchedulerMode(option) }
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = if (option == ReviewSchedulerMode.CURRENT) {
+                                            stringResource(id = R.string.settings_scheduler_current)
+                                        } else {
+                                            stringResource(id = R.string.settings_scheduler_fsrs_v6)
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                    )
+                                }
+                            }
+                            Text(
+                                text = stringResource(id = R.string.settings_scheduler_switch_notice),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("scheduler_mode_notice")
+                            )
                         }
                     }
                 }

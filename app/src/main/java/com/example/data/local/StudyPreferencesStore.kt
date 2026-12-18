@@ -1,6 +1,7 @@
 package com.example.data.local
 
 import android.content.Context
+import com.example.data.model.AnkiDeckSourceFormat
 import com.example.data.model.IncompleteLibraryImportCheckpoint
 import com.example.data.model.PlannerExamTarget
 import com.example.data.model.ResourceHubCatalog
@@ -8,9 +9,11 @@ import com.example.data.model.StudyPlannerState
 import com.example.data.model.SubjectDailyGoal
 import com.example.data.model.SubjectTrack
 import com.example.data.model.WeekdaySlot
+import com.example.srs.ReviewSchedulerMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
 import org.json.JSONObject
 
 private const val PREFS_STUDY_FEATURES = "med_mastery_study_features"
@@ -34,6 +37,29 @@ private const val KEY_INCOMPLETE_LIBRARY_IMPORT_JSON = "incomplete_library_impor
 private const val KEY_INCOMPLETE_PDF_CONVERSION_JSON = "incomplete_pdf_conversion_json"
 private const val KEY_INCOMPLETE_ANKI_IMPORT_JSON = "incomplete_anki_import_json"
 private const val KEY_INCLUDE_DRAFTS_IN_TEST_MODE = "include_drafts_in_test_mode"
+private const val KEY_REVIEW_SCHEDULER_MODE = "review_scheduler_mode"
+private const val KEY_ANKI_IMPORTED_DECK_RECORDS_JSON = "anki_imported_deck_records_json"
+
+data class AnkiImportedDeckRecord(
+    val deckSlug: String,
+    val deckName: String,
+    val sourceFormat: AnkiDeckSourceFormat,
+    val hasClozeCards: Boolean = false,
+    val hasBasicCards: Boolean = false,
+    val cardCount: Int = 0,
+    val importedAtMillis: Long = System.currentTimeMillis()
+) {
+    val noteTypeBadge: String
+        get() = when {
+            hasClozeCards && hasBasicCards -> "CLOZE & BASIC"
+            hasClozeCards -> "CLOZE"
+            hasBasicCards -> "BASIC"
+            else -> "CARDS"
+        }
+
+    val fullSourceBadge: String
+        get() = "${sourceFormat.label} · $noteTypeBadge"
+}
 
 data class ImportedKnowledgeRemovalRecord(
     val totalRemoved: Int,
@@ -75,6 +101,12 @@ class StudyPreferencesStore(context: Context) {
 
     private val _includeDraftsInTestMode = MutableStateFlow(loadIncludeDraftsInTestMode())
     val includeDraftsInTestMode: StateFlow<Boolean> = _includeDraftsInTestMode.asStateFlow()
+
+    private val _reviewSchedulerMode = MutableStateFlow(loadReviewSchedulerMode())
+    val reviewSchedulerMode: StateFlow<ReviewSchedulerMode> = _reviewSchedulerMode.asStateFlow()
+
+    private val _importedDeckRecords = MutableStateFlow(AnkiImportedDeckRecordPrefs.load(prefs))
+    val importedDeckRecords: StateFlow<Map<String, AnkiImportedDeckRecord>> = _importedDeckRecords.asStateFlow()
 
     fun setExamTarget(target: PlannerExamTarget) {
         prefs.edit().putString(KEY_PLANNER_TARGET, target.name).apply()
@@ -168,6 +200,11 @@ class StudyPreferencesStore(context: Context) {
         _includeDraftsInTestMode.value = enabled
     }
 
+    fun setReviewSchedulerMode(mode: ReviewSchedulerMode) {
+        prefs.edit().putString(KEY_REVIEW_SCHEDULER_MODE, mode.name).apply()
+        _reviewSchedulerMode.value = mode
+    }
+
     fun getIncompleteLibraryImport(): IncompleteLibraryImportCheckpoint? =
         LibraryImportCheckpointPrefs.load(prefs)
 
@@ -198,6 +235,20 @@ class StudyPreferencesStore(context: Context) {
 
     fun clearIncompleteAnkiImport(synchronous: Boolean = true) {
         IncompleteAnkiImportPrefs.clear(prefs, synchronous)
+    }
+
+    fun upsertImportedDeckRecord(record: AnkiImportedDeckRecord) {
+        AnkiImportedDeckRecordPrefs.upsert(prefs, record)
+        _importedDeckRecords.value = AnkiImportedDeckRecordPrefs.load(prefs)
+    }
+
+    fun removeImportedDeckRecord(deckSlug: String) {
+        AnkiImportedDeckRecordPrefs.remove(prefs, deckSlug)
+        _importedDeckRecords.value = AnkiImportedDeckRecordPrefs.load(prefs)
+    }
+
+    fun reloadImportedDeckRecords() {
+        _importedDeckRecords.value = AnkiImportedDeckRecordPrefs.load(prefs)
     }
 
     private fun loadPlannerState(): StudyPlannerState {
@@ -303,6 +354,10 @@ class StudyPreferencesStore(context: Context) {
 
     private fun loadIncludeDraftsInTestMode(): Boolean {
         return prefs.getBoolean(KEY_INCLUDE_DRAFTS_IN_TEST_MODE, false)
+    }
+
+    private fun loadReviewSchedulerMode(): ReviewSchedulerMode {
+        return ReviewSchedulerMode.fromStored(prefs.getString(KEY_REVIEW_SCHEDULER_MODE, null))
     }
 }
 
@@ -526,5 +581,103 @@ object IncompleteAnkiImportPrefs {
         } else {
             editor.apply()
         }
+    }
+}
+
+object AnkiImportedDeckRecordPrefs {
+    fun load(context: Context): Map<String, AnkiImportedDeckRecord> {
+        val prefs = context.applicationContext.getSharedPreferences(
+            PREFS_STUDY_FEATURES,
+            Context.MODE_PRIVATE
+        )
+        return load(prefs)
+    }
+
+    fun upsert(context: Context, record: AnkiImportedDeckRecord) {
+        val prefs = context.applicationContext.getSharedPreferences(
+            PREFS_STUDY_FEATURES,
+            Context.MODE_PRIVATE
+        )
+        upsert(prefs, record)
+    }
+
+    fun remove(context: Context, deckSlug: String) {
+        val prefs = context.applicationContext.getSharedPreferences(
+            PREFS_STUDY_FEATURES,
+            Context.MODE_PRIVATE
+        )
+        remove(prefs, deckSlug)
+    }
+
+    fun clearAll(context: Context) {
+        val prefs = context.applicationContext.getSharedPreferences(
+            PREFS_STUDY_FEATURES,
+            Context.MODE_PRIVATE
+        )
+        prefs.edit().remove(KEY_ANKI_IMPORTED_DECK_RECORDS_JSON).apply()
+    }
+
+    internal fun load(prefs: android.content.SharedPreferences): Map<String, AnkiImportedDeckRecord> {
+        val raw = prefs.getString(KEY_ANKI_IMPORTED_DECK_RECORDS_JSON, null) ?: return emptyMap()
+        if (raw.isBlank()) return emptyMap()
+        return try {
+            val arr = JSONArray(raw)
+            val map = linkedMapOf<String, AnkiImportedDeckRecord>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val slug = obj.optString("deckSlug", "").trim()
+                if (slug.isEmpty()) continue
+                val name = obj.optString("deckName", slug).trim().ifBlank { slug }
+                val sourceStr = obj.optString("sourceFormat", AnkiDeckSourceFormat.APKG.name)
+                val source = AnkiDeckSourceFormat.entries.firstOrNull {
+                    it.name.equals(sourceStr, ignoreCase = true)
+                } ?: AnkiDeckSourceFormat.APKG
+                map[slug] = AnkiImportedDeckRecord(
+                    deckSlug = slug,
+                    deckName = name,
+                    sourceFormat = source,
+                    hasClozeCards = obj.optBoolean("hasClozeCards", false),
+                    hasBasicCards = obj.optBoolean("hasBasicCards", false),
+                    cardCount = obj.optInt("cardCount", 0).coerceAtLeast(0),
+                    importedAtMillis = obj.optLong("importedAtMillis", 0L)
+                )
+            }
+            map
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    internal fun upsert(prefs: android.content.SharedPreferences, record: AnkiImportedDeckRecord) {
+        val map = load(prefs).toMutableMap()
+        map[record.deckSlug] = record
+        saveMap(prefs, map)
+    }
+
+    internal fun remove(prefs: android.content.SharedPreferences, deckSlug: String) {
+        val map = load(prefs).toMutableMap()
+        if (map.remove(deckSlug) != null) {
+            saveMap(prefs, map)
+        }
+    }
+
+    private fun saveMap(
+        prefs: android.content.SharedPreferences,
+        map: Map<String, AnkiImportedDeckRecord>
+    ) {
+        val arr = JSONArray()
+        map.values.forEach { rec ->
+            arr.put(
+                JSONObject()
+                    .put("deckSlug", rec.deckSlug)
+                    .put("deckName", rec.deckName)
+                    .put("sourceFormat", rec.sourceFormat.name)
+                    .put("hasClozeCards", rec.hasClozeCards)
+                    .put("hasBasicCards", rec.hasBasicCards)
+                    .put("cardCount", rec.cardCount)
+                    .put("importedAtMillis", rec.importedAtMillis)
+            )
+        }
+        prefs.edit().putString(KEY_ANKI_IMPORTED_DECK_RECORDS_JSON, arr.toString()).apply()
     }
 }

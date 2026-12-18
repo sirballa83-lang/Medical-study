@@ -7,9 +7,11 @@ import androidx.room.withTransaction
 import com.example.data.model.ActiveTestBlockState
 import com.example.data.model.APP_SEARCH_GROUP_PAGE_SIZE
 import com.example.data.model.AnkiCardTrack
+import com.example.data.model.AnkiDeckSourceFormat
 import com.example.data.model.AppSearchGroup
 import com.example.data.model.AppSearchGroupState
 import com.example.data.model.CaseDetailJsonCodec
+import com.example.data.model.CitationWarningItem
 import com.example.data.model.ExamTrack
 import com.example.data.model.IncompleteLibraryImportCheckpoint
 import com.example.data.model.LIBRARY_NOTES_NOTEBOOK_ID
@@ -23,6 +25,7 @@ import com.example.data.model.RejectedQuestionItem
 import com.example.data.model.SUBJECT_OTHER_ID
 import com.example.data.model.TestSessionEngine
 import com.example.data.model.effectiveVerificationStatus
+import com.example.srs.SrsMemoryState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -85,6 +88,8 @@ class MedRepository(
     val allDocumentBookmarks: Flow<List<DocumentBookmarkEntity>> = db.documentBookmarkDao().observeAllBookmarks()
     val allDocumentSummaries: Flow<List<DocumentSummaryEntity>> = db.documentSummaryDao().observeAllSummaries()
     val allCaseDetails: Flow<List<VignetteCaseDetailEntity>> = db.vignetteCaseDetailDao().observeAll()
+    val allCitationAudits: Flow<List<VignetteCitationAuditEntity>> = db.vignetteCitationAuditDao().observeAll()
+    val allSrsStatesV6: Flow<List<SrsStateV6Entity>> = db.srsStateV6Dao().observeAll()
 
     fun observeDocumentPages(documentId: String): Flow<List<DocumentPageEntity>> =
         db.documentDao().observePagesForDocument(documentId)
@@ -708,6 +713,24 @@ class MedRepository(
         }
     }
 
+    suspend fun getSrsStateV6(itemType: String, itemId: String): SrsStateV6Entity? =
+        withContext(Dispatchers.IO) {
+            try {
+                db.srsStateV6Dao().getByKey(itemType, itemId)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to load SRS v6 state", e)
+                null
+            }
+        }
+
+    suspend fun upsertSrsStateV6(state: SrsStateV6Entity) = withContext(Dispatchers.IO) {
+        try {
+            db.srsStateV6Dao().upsert(state)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to save SRS v6 state", e)
+        }
+    }
+
     suspend fun deleteAnkiCard(id: String) = withContext(Dispatchers.IO) {
         try {
             val existing = if (id.startsWith("import_deck_")) db.ankiCardDao().getById(id) else null
@@ -720,6 +743,7 @@ class MedRepository(
                 val prefix = "import_deck_${deckSlug}_"
                 if (db.ankiCardDao().getImportedCardIds().none { it.startsWith(prefix) }) {
                     AnkiDeckMediaStore.deleteDeckMediaDir(context, deckSlug)
+                    AnkiImportedDeckRecordPrefs.remove(context, deckSlug)
                 }
             }
         } catch (e: Exception) {
@@ -802,6 +826,22 @@ class MedRepository(
             db = db,
             checkpoint = checkpoint,
             onExtractingProgress = onExtractingProgress
+        )
+    }
+
+    suspend fun splitLibraryPdfDocument(
+        sourceDocument: DocumentEntity,
+        rangeInput: String,
+        outputTitle: String,
+        onProgress: (stage: PdfSplitStage, currentPage: Int, totalPages: Int) -> Unit = { _, _, _ -> }
+    ): PdfSplitOutcome = withContext(Dispatchers.IO) {
+        PdfPageSplitter.splitPdf(
+            context = context,
+            db = db,
+            sourceDocument = sourceDocument,
+            rangeInput = rangeInput,
+            outputTitle = outputTitle,
+            onProgress = onProgress
         )
     }
 
@@ -1148,7 +1188,9 @@ class MedRepository(
     suspend fun saveImportedAnkiDeck(
         deckSlug: String,
         cards: List<AnkiCardEntity>,
-        stagedMediaDir: File? = null
+        stagedMediaDir: File? = null,
+        deckName: String? = null,
+        sourceFormat: AnkiDeckSourceFormat? = null
     ): Boolean = withContext(Dispatchers.IO) {
         val prefix = "import_deck_${deckSlug}_"
         try {
@@ -1166,6 +1208,22 @@ class MedRepository(
                 }
             }
             AnkiDeckMediaStore.promoteStagedMediaToDeck(context, stagedMediaDir, deckSlug)
+            val resolvedName = deckName?.takeIf { it.isNotBlank() }
+                ?: cards.firstOrNull()?.subjectTrackId?.takeIf { it.isNotBlank() }
+                ?: deckSlug
+            val resolvedSource = sourceFormat ?: inferDeckSourceFormat(cards)
+            AnkiImportedDeckRecordPrefs.upsert(
+                context,
+                AnkiImportedDeckRecord(
+                    deckSlug = deckSlug,
+                    deckName = resolvedName,
+                    sourceFormat = resolvedSource,
+                    hasClozeCards = cards.any { AnkiCardTrack.isClozeTrack(it.track) },
+                    hasBasicCards = cards.any { !AnkiCardTrack.isClozeTrack(it.track) },
+                    cardCount = cards.size,
+                    importedAtMillis = System.currentTimeMillis()
+                )
+            )
             true
         } catch (ce: CancellationException) {
             withContext(NonCancellable) {
@@ -1211,6 +1269,18 @@ class MedRepository(
             }
 
             AnkiDeckMediaStore.promoteStagedMediaToDeck(context, draft.stagedMediaDir, deckSlug)
+            AnkiImportedDeckRecordPrefs.upsert(
+                context,
+                AnkiImportedDeckRecord(
+                    deckSlug = deckSlug,
+                    deckName = draft.deckName,
+                    sourceFormat = draft.sourceFormat,
+                    hasClozeCards = draft.hasClozeCards,
+                    hasBasicCards = draft.hasBasicCards,
+                    cardCount = savedSoFar,
+                    importedAtMillis = System.currentTimeMillis()
+                )
+            )
             savedSoFar
         } catch (ce: CancellationException) {
             withContext(NonCancellable) {
@@ -1223,6 +1293,39 @@ class MedRepository(
             AnkiDeckImporter.cleanupDraftTempFiles(draft, deleteStagedMedia = true)
             cleanupInterruptedAnkiImport(deckSlug = deckSlug, deleteSavedDeckMedia = true)
             -1
+        }
+    }
+
+    suspend fun deleteImportedAnkiDeck(deckSlug: String): Int = withContext(Dispatchers.IO) {
+        val prefix = "import_deck_${deckSlug}_"
+        try {
+            val deletedCount = db.withTransaction {
+                val removed = db.ankiCardDao().deleteByIdPrefix(prefix)
+                db.searchIndexDao().deleteImportedByGroup(AppSearchGroup.ANKI.name)
+                val remainingImported = db.ankiCardDao().getAllOnce()
+                    .filter { it.id.startsWith("import_") }
+                upsertAnkiCardsInIndex(remainingImported)
+                removed
+            }
+            AnkiDeckMediaStore.deleteDeckMediaDir(context, deckSlug)
+            AnkiImportedDeckRecordPrefs.remove(context, deckSlug)
+            deletedCount
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to delete imported Anki deck ($deckSlug)", e)
+            0
+        }
+    }
+
+    private fun inferDeckSourceFormat(cards: List<AnkiCardEntity>): AnkiDeckSourceFormat {
+        val tracks = cards.mapNotNull { AnkiCardTrack.fromName(it.track) }
+        return when {
+            tracks.any { it == AnkiCardTrack.APKG_CLOZE || it == AnkiCardTrack.APKG_BASIC } ->
+                AnkiDeckSourceFormat.APKG
+            tracks.any { it == AnkiCardTrack.TSV_CLOZE || it == AnkiCardTrack.TSV_BASIC } ->
+                AnkiDeckSourceFormat.TSV
+            tracks.any { it == AnkiCardTrack.CSV_CLOZE || it == AnkiCardTrack.CSV_BASIC } ->
+                AnkiDeckSourceFormat.CSV
+            else -> AnkiDeckSourceFormat.APKG
         }
     }
 
@@ -1299,6 +1402,7 @@ class MedRepository(
                 )
             }
             AnkiDeckMediaStore.deleteAllImportedDeckMedia(context, deckSlugs)
+            AnkiImportedDeckRecordPrefs.clearAll(context)
             result
         } catch (e: Exception) {
             Log.e(TAG, "Failed to remove imported knowledge from Room", e)
@@ -1546,6 +1650,8 @@ class MedRepository(
         db.withTransaction {
             val toInsertVignettes = mutableListOf<VignetteEntity>()
             val toInsertDetails = mutableListOf<VignetteCaseDetailEntity>()
+            val toInsertAudits = mutableListOf<VignetteCitationAuditEntity>()
+            val citationWarnings = mutableListOf<CitationWarningItem>()
             val allRejected = parseResult.rejected.toMutableList()
             var importedCount = 0
             var replacedCount = 0
@@ -1576,11 +1682,27 @@ class MedRepository(
                 }
                 toInsertVignettes.add(item.vignette)
                 toInsertDetails.add(item.detail)
+                item.citationAudit?.let { audit ->
+                    toInsertAudits.add(audit)
+                    if (audit.citationStatus == VignetteCitationAuditStatus.UNVERIFIED_CITATION) {
+                        citationWarnings.add(
+                            CitationWarningItem(
+                                questionId = id,
+                                title = item.vignette.title,
+                                flaggedCitations = CaseDetailJsonCodec.parseStringList(audit.flaggedCitationsJson),
+                                summary = audit.summary
+                            )
+                        )
+                    }
+                }
             }
 
             if (toInsertVignettes.isNotEmpty()) {
                 db.vignetteDao().insertAll(toInsertVignettes)
                 db.vignetteCaseDetailDao().upsertAll(toInsertDetails)
+                if (toInsertAudits.isNotEmpty()) {
+                    db.vignetteCitationAuditDao().upsertAll(toInsertAudits)
+                }
                 upsertVignettesInIndex(toInsertVignettes)
             }
 
@@ -1591,7 +1713,8 @@ class MedRepository(
                 replacedCount = replacedCount,
                 skippedCount = allRejected.size,
                 rejected = allRejected.sortedBy { it.itemIndex },
-                fatalError = null
+                fatalError = null,
+                citationWarnings = citationWarnings
             )
         }
     }
@@ -1645,4 +1768,34 @@ class MedRepository(
             true
         }
     }
+}
+
+fun SrsStateV6Entity.toSrsMemoryState(): SrsMemoryState {
+    return SrsMemoryState(
+        stability = stability,
+        difficulty = difficulty,
+        retrievability = retrievability,
+        lastReviewAtMillis = lastReviewAtMillis,
+        nextDueAtMillis = nextDueAtMillis,
+        intervalDays = intervalDays,
+        reps = reps,
+        lapses = lapses,
+        lastGrade = lastGrade
+    )
+}
+
+fun SrsMemoryState.toSrsStateV6Entity(itemType: String, itemId: String): SrsStateV6Entity {
+    return SrsStateV6Entity(
+        itemType = itemType,
+        itemId = itemId,
+        stability = stability,
+        difficulty = difficulty,
+        retrievability = retrievability,
+        lastReviewAtMillis = lastReviewAtMillis,
+        nextDueAtMillis = nextDueAtMillis,
+        intervalDays = intervalDays,
+        reps = reps,
+        lapses = lapses,
+        lastGrade = lastGrade
+    )
 }

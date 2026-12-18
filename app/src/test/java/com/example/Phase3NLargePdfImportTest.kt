@@ -414,7 +414,7 @@ class Phase3NLargePdfImportTest {
             assertEquals(3, hits.first().pageNumber)
 
             // Existing data and Room version remain untouched
-            assertEquals(6, db.openHelper.readableDatabase.version)
+            assertEquals(9, db.openHelper.readableDatabase.version)
             assertNotNull(db.documentDao().getDocumentById(existingDoc.id))
             assertEquals(1, db.documentBookmarkDao().getBookmarksForDocumentOnce(existingDoc.id).size)
             assertNotNull(db.notebookNoteDao().getById("note_keep_me"))

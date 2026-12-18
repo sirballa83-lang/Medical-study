@@ -38,7 +38,10 @@ class Phase3BReaderAndNotesTest {
                 MedMasteryDatabase.MIGRATION_2_3,
                 MedMasteryDatabase.MIGRATION_3_4,
                 MedMasteryDatabase.MIGRATION_4_5,
-                MedMasteryDatabase.MIGRATION_5_6
+                MedMasteryDatabase.MIGRATION_5_6,
+                MedMasteryDatabase.MIGRATION_6_7,
+                MedMasteryDatabase.MIGRATION_7_8,
+                MedMasteryDatabase.MIGRATION_8_9
             )
             .allowMainThreadQueries()
             .build()

@@ -400,8 +400,8 @@ class Phase3OPdfCompressedPagesTest {
             assertEquals(1, searchHits.size)
             assertEquals(2, searchHits.first().pageNumber)
 
-            // Room stays at version 6 and existing data stays intact
-            assertEquals(6, db.openHelper.readableDatabase.version)
+            // Room stays at current version 9 and existing data stays intact
+            assertEquals(9, db.openHelper.readableDatabase.version)
             assertNotNull(db.documentDao().getDocumentById(existingDoc.id))
             assertEquals(1, db.documentBookmarkDao().getBookmarksForDocumentOnce(existingDoc.id).size)
             assertNotNull(db.notebookNoteDao().getById("note_stay_safe"))

@@ -3,8 +3,15 @@ package com.example.data.model
 import com.example.data.local.VignetteCaseDetailEntity
 import com.example.data.local.VignetteCaseDetailStatus
 import com.example.data.local.VignetteEntity
-import org.json.JSONArray
-import org.json.JSONObject
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -12,27 +19,37 @@ import java.util.Locale
 const val MAX_QUESTION_IMPORT_ITEMS = 100
 const val QBANK_PROGRESS_TARGET = 3705
 
+@Serializable
 data class OptionAnalysisItem(
+    @SerialName("option_letter")
     val optionLetter: String,
     val verdict: String,
     val reason: String,
+    @SerialName("scenario_where_correct")
     val scenarioWhereCorrect: String
 )
 
+@Serializable
 data class ThreeWayBranch(
+    @SerialName("initial_step")
     val initialStep: String,
+    @SerialName("next_best_step")
     val nextBestStep: String,
+    @SerialName("confirmatory_test")
     val confirmatoryTest: String
 )
 
+@Serializable
 data class GuidelineMatrixRow(
     val issue: String,
+    @SerialName("ethiopian_stg_2021")
     val ethiopianStg2021: String,
     val international: String,
     val year: String,
     val tag: String
 )
 
+@Serializable
 data class DoseMonitoringSpec(
     val agent: String,
     val dose: String,
@@ -67,6 +84,14 @@ data class RejectedQuestionItem(
     val reasons: List<String>
 )
 
+@Serializable
+data class CitationWarningItem(
+    val questionId: String,
+    val title: String,
+    val flaggedCitations: List<String>,
+    val summary: String
+)
+
 data class QuestionBatchImportReport(
     val fileName: String,
     val totalItemsInFile: Int,
@@ -74,7 +99,8 @@ data class QuestionBatchImportReport(
     val replacedCount: Int,
     val skippedCount: Int,
     val rejected: List<RejectedQuestionItem>,
-    val fatalError: String? = null
+    val fatalError: String? = null,
+    val citationWarnings: List<CitationWarningItem> = emptyList()
 )
 
 data class SubjectVerificationStat(
@@ -140,6 +166,13 @@ fun computeQBankVerificationProgress(
 }
 
 object CaseDetailJsonCodec {
+
+    val json: Json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        encodeDefaults = true
+    }
+
     fun parse(entity: VignetteCaseDetailEntity): ParsedCaseDetail {
         return ParsedCaseDetail(
             vignetteId = entity.vignetteId,
@@ -159,59 +192,129 @@ object CaseDetailJsonCodec {
         )
     }
 
-    fun encodeDeductiveChain(steps: List<String>): String {
-        val arr = JSONArray()
-        steps.forEach { arr.put(it) }
-        return arr.toString()
-    }
+    fun encodeDeductiveChain(steps: List<String>): String = json.encodeToString(steps)
 
-    fun encodeOptionAnalysis(items: List<OptionAnalysisItem>): String {
-        val arr = JSONArray()
-        items.forEach { item ->
-            arr.put(
-                JSONObject()
-                    .put("option_letter", item.optionLetter)
-                    .put("verdict", item.verdict)
-                    .put("reason", item.reason)
-                    .put("scenario_where_correct", item.scenarioWhereCorrect)
-            )
+    fun encodeOptionAnalysis(items: List<OptionAnalysisItem>): String = json.encodeToString(items)
+
+    fun encodeThreeWay(threeWay: ThreeWayBranch): String = json.encodeToString(threeWay)
+
+    fun encodeGuidelineMatrix(rows: List<GuidelineMatrixRow>): String = json.encodeToString(rows)
+
+    fun encodeDoseMonitoring(spec: DoseMonitoringSpec): String = json.encodeToString(spec)
+
+    fun encodeStringList(items: List<String>): String = json.encodeToString(items)
+
+    fun parseStringList(raw: String): List<String> {
+        if (raw.isBlank()) return emptyList()
+        return try {
+            json.decodeFromString<List<String>>(raw)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+        } catch (_: Exception) {
+            emptyList()
         }
-        return arr.toString()
     }
 
-    fun encodeThreeWay(threeWay: ThreeWayBranch): String {
-        return JSONObject()
-            .put("initial_step", threeWay.initialStep)
-            .put("next_best_step", threeWay.nextBestStep)
-            .put("confirmatory_test", threeWay.confirmatoryTest)
-            .toString()
-    }
+    fun parseDeductiveChain(raw: String): List<String> = parseStringList(raw)
 
-    fun encodeGuidelineMatrix(rows: List<GuidelineMatrixRow>): String {
-        val arr = JSONArray()
-        rows.forEach { row ->
-            arr.put(
-                JSONObject()
-                    .put("issue", row.issue)
-                    .put("ethiopian_stg_2021", row.ethiopianStg2021)
-                    .put("international", row.international)
-                    .put("year", row.year)
-                    .put("tag", row.tag)
-            )
+    fun parseOptionAnalysis(raw: String): List<OptionAnalysisItem> {
+        if (raw.isBlank()) return emptyList()
+        return try {
+            val arr = json.parseToJsonElement(raw).jsonArray
+            arr.mapNotNull { element ->
+                val obj = element as? JsonObject ?: return@mapNotNull null
+                val letter = firstString(obj, "option_letter", "letter", "optionLetter").uppercase()
+                val verdict = firstString(obj, "verdict")
+                val reason = firstString(obj, "reason")
+                val scenario = firstString(obj, "scenario_where_correct", "scenarioWhereCorrect")
+                if (letter.isEmpty()) {
+                    null
+                } else {
+                    OptionAnalysisItem(
+                        optionLetter = letter,
+                        verdict = verdict,
+                        reason = reason,
+                        scenarioWhereCorrect = scenario
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
         }
-        return arr.toString()
     }
 
-    fun encodeDoseMonitoring(spec: DoseMonitoringSpec): String {
-        return JSONObject()
-            .put("agent", spec.agent)
-            .put("dose", spec.dose)
-            .put("route", spec.route)
-            .put("duration", spec.duration)
-            .put("monitoring", spec.monitoring)
-            .put("contraindication", spec.contraindication)
-            .put("tag", spec.tag)
-            .toString()
+    fun parseThreeWay(raw: String): ThreeWayBranch? {
+        if (raw.isBlank() || raw.trim() == "{}") return null
+        return try {
+            val parsed = json.decodeFromString<ThreeWayBranch>(raw)
+            val initial = parsed.initialStep.trim()
+            val nextBest = parsed.nextBestStep.trim()
+            val confirmatory = parsed.confirmatoryTest.trim()
+            if (initial.isEmpty() && nextBest.isEmpty() && confirmatory.isEmpty()) {
+                null
+            } else {
+                ThreeWayBranch(
+                    initialStep = initial,
+                    nextBestStep = nextBest,
+                    confirmatoryTest = confirmatory
+                )
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun parseGuidelineMatrix(raw: String): List<GuidelineMatrixRow> {
+        if (raw.isBlank()) return emptyList()
+        return try {
+            val arr = json.parseToJsonElement(raw).jsonArray
+            arr.mapNotNull { element ->
+                val obj = element as? JsonObject ?: return@mapNotNull null
+                val issue = firstString(obj, "issue")
+                val ethiopian = firstString(obj, "ethiopian_stg_2021", "ethiopian_stg", "ethiopianStg2021")
+                val international = firstString(obj, "international")
+                val year = firstString(obj, "year")
+                val tag = firstString(obj, "tag")
+                if (issue.isEmpty() && ethiopian.isEmpty() && international.isEmpty()) {
+                    null
+                } else {
+                    GuidelineMatrixRow(
+                        issue = issue,
+                        ethiopianStg2021 = ethiopian,
+                        international = international,
+                        year = year,
+                        tag = tag
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun parseDoseMonitoring(raw: String): DoseMonitoringSpec? {
+        if (raw.isBlank() || raw.trim() == "{}") return null
+        return try {
+            val parsed = json.decodeFromString<DoseMonitoringSpec>(raw)
+            if (parsed.agent.isBlank() && parsed.dose.isBlank() && parsed.route.isBlank() &&
+                parsed.duration.isBlank() && parsed.monitoring.isBlank() &&
+                parsed.contraindication.isBlank()
+            ) {
+                null
+            } else {
+                DoseMonitoringSpec(
+                    agent = parsed.agent.trim(),
+                    dose = parsed.dose.trim(),
+                    route = parsed.route.trim(),
+                    duration = parsed.duration.trim(),
+                    monitoring = parsed.monitoring.trim(),
+                    contraindication = parsed.contraindication.trim(),
+                    tag = parsed.tag.trim()
+                )
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun buildFromLegacyVignette(
@@ -303,128 +406,11 @@ object CaseDetailJsonCodec {
         return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
     }
 
-    private fun parseDeductiveChain(raw: String): List<String> {
-        if (raw.isBlank()) return emptyList()
-        return try {
-            val arr = JSONArray(raw)
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val value = arr.optString(i, "").trim()
-                    if (value.isNotEmpty()) add(value)
-                }
-            }
-        } catch (_: Exception) {
-            emptyList()
+    private fun firstString(obj: JsonObject, vararg keys: String): String {
+        for (key in keys) {
+            val value = obj[key]?.jsonPrimitive?.contentOrNull?.trim()
+            if (!value.isNullOrEmpty()) return value
         }
-    }
-
-    private fun parseOptionAnalysis(raw: String): List<OptionAnalysisItem> {
-        if (raw.isBlank()) return emptyList()
-        return try {
-            val arr = JSONArray(raw)
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    val letter = obj.optString("option_letter", "").trim().uppercase()
-                    val verdict = obj.optString("verdict", "").trim()
-                    val reason = obj.optString("reason", "").trim()
-                    val scenario = obj.optString("scenario_where_correct", "").trim()
-                    if (letter.isNotEmpty()) {
-                        add(
-                            OptionAnalysisItem(
-                                optionLetter = letter,
-                                verdict = verdict,
-                                reason = reason,
-                                scenarioWhereCorrect = scenario
-                            )
-                        )
-                    }
-                }
-            }
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
-
-    private fun parseThreeWay(raw: String): ThreeWayBranch? {
-        if (raw.isBlank() || raw.trim() == "{}") return null
-        return try {
-            val obj = JSONObject(raw)
-            val initial = obj.optString("initial_step", "").trim()
-            val nextBest = obj.optString("next_best_step", "").trim()
-            val confirmatory = obj.optString("confirmatory_test", "").trim()
-            if (initial.isEmpty() && nextBest.isEmpty() && confirmatory.isEmpty()) {
-                null
-            } else {
-                ThreeWayBranch(
-                    initialStep = initial,
-                    nextBestStep = nextBest,
-                    confirmatoryTest = confirmatory
-                )
-            }
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun parseGuidelineMatrix(raw: String): List<GuidelineMatrixRow> {
-        if (raw.isBlank()) return emptyList()
-        return try {
-            val arr = JSONArray(raw)
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    val issue = obj.optString("issue", "").trim()
-                    val ethiopian = obj.optString("ethiopian_stg_2021", "").trim()
-                    val international = obj.optString("international", "").trim()
-                    val year = obj.optString("year", "").trim()
-                    val tag = obj.optString("tag", "").trim()
-                    if (issue.isNotEmpty() || ethiopian.isNotEmpty() || international.isNotEmpty()) {
-                        add(
-                            GuidelineMatrixRow(
-                                issue = issue,
-                                ethiopianStg2021 = ethiopian,
-                                international = international,
-                                year = year,
-                                tag = tag
-                            )
-                        )
-                    }
-                }
-            }
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
-
-    private fun parseDoseMonitoring(raw: String): DoseMonitoringSpec? {
-        if (raw.isBlank() || raw.trim() == "{}") return null
-        return try {
-            val obj = JSONObject(raw)
-            val agent = obj.optString("agent", "").trim()
-            val dose = obj.optString("dose", "").trim()
-            val route = obj.optString("route", "").trim()
-            val duration = obj.optString("duration", "").trim()
-            val monitoring = obj.optString("monitoring", "").trim()
-            val contraindication = obj.optString("contraindication", "").trim()
-            val tag = obj.optString("tag", "").trim()
-            if (agent.isEmpty() && dose.isEmpty() && route.isEmpty() &&
-                duration.isEmpty() && monitoring.isEmpty() && contraindication.isEmpty()
-            ) {
-                null
-            } else {
-                DoseMonitoringSpec(
-                    agent = agent,
-                    dose = dose,
-                    route = route,
-                    duration = duration,
-                    monitoring = monitoring,
-                    contraindication = contraindication,
-                    tag = tag
-                )
-            }
-        } catch (_: Exception) {
-            null
-        }
+        return ""
     }
 }

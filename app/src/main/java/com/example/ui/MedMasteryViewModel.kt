@@ -10,6 +10,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ai.MedAiService
+import com.example.data.local.ANKI_DECK_READ_ERROR_MESSAGE
+import com.example.data.local.ANKI_DECK_TOO_LARGE_MESSAGE
 import com.example.data.local.ANKI_IMPORT_CANCELLED_MESSAGE
 import com.example.data.local.ANKI_IMPORT_INCOMPLETE_MESSAGE
 import com.example.data.local.AndroidPdfDocumentSession
@@ -20,6 +22,7 @@ import com.example.data.local.AnkiDeckImportUiState
 import com.example.data.local.AnkiDeckImporter
 import com.example.data.local.AnkiDeckMediaStore
 import com.example.data.local.AnkiDeckParseOutcome
+import com.example.data.local.AnkiImportedDeckRecord
 import com.example.data.local.IncompleteAnkiImportCheckpoint
 import com.example.data.local.formatSavingAnkiCardsMessage
 import com.example.data.local.AppSearchEngine
@@ -43,6 +46,10 @@ import com.example.data.local.MedRepository
 import com.example.data.local.NotebookNoteEntity
 import com.example.data.local.PdfDocumentSession
 import com.example.data.local.PdfPageImageStore
+import com.example.data.local.PdfPageSplitter
+import com.example.data.local.PdfSplitOutcome
+import com.example.data.local.PdfSplitStage
+import com.example.data.local.PdfSplitUiState
 import com.example.data.local.RemoveImportedKnowledgeCoordinator
 import com.example.data.local.RemoveImportedKnowledgeDialogState
 import com.example.data.local.SeedNotebookData
@@ -55,6 +62,7 @@ import android.provider.OpenableColumns
 import com.example.data.local.TutorMessageEntity
 import com.example.data.local.VignetteAttemptEntity
 import com.example.data.local.VignetteCaseDetailEntity
+import com.example.data.local.VignetteCitationAuditEntity
 import com.example.data.local.VignetteEntity
 import com.example.data.local.WrongAnswerLogEntity
 import com.example.data.model.ActiveTestBlockState
@@ -86,9 +94,18 @@ import com.example.data.model.SummaryLength
 import com.example.data.model.TestBlockResults
 import com.example.data.model.TestSessionEngine
 import com.example.data.model.TimerOption
+import com.example.data.local.SrsItemType
+import com.example.data.local.SrsStateV6Entity
+import com.example.data.local.toSrsMemoryState
+import com.example.data.local.toSrsStateV6Entity
 import com.example.data.remote.FirestoreRepository
 import com.example.data.remote.ImportedKnowledgeCloudCleaner
 import com.example.notifications.StudyReminderScheduler
+import com.example.srs.CurrentReviewScheduler
+import com.example.srs.FsrsV6Scheduler
+import com.example.srs.ReviewGrade
+import com.example.srs.ReviewScheduler
+import com.example.srs.ReviewSchedulerMode
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -155,6 +172,7 @@ class MedMasteryViewModel(
     val readResourceIds: StateFlow<Set<String>> = studyPrefsStore.readResourceIds
     val notebookLmLinks: StateFlow<Map<String, String>> = studyPrefsStore.notebookLmLinks
     val verifiedItemKeys: StateFlow<Set<String>> = studyPrefsStore.verifiedItemKeys
+    val importedDeckRecords: StateFlow<Map<String, AnkiImportedDeckRecord>> = studyPrefsStore.importedDeckRecords
 
     val notes: StateFlow<List<NotebookNoteEntity>> = repository.allNotes
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -193,7 +211,40 @@ class MedMasteryViewModel(
         .map { list -> list.associateBy { it.vignetteId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
+    val citationAudits: StateFlow<List<VignetteCitationAuditEntity>> = repository.allCitationAudits
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val citationAuditsById: StateFlow<Map<String, VignetteCitationAuditEntity>> = citationAudits
+        .map { list -> list.associateBy { it.vignetteId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
     val includeDraftsInTestMode: StateFlow<Boolean> = studyPrefsStore.includeDraftsInTestMode
+
+    private val currentReviewScheduler: ReviewScheduler = CurrentReviewScheduler()
+    private val fsrsV6ReviewScheduler: ReviewScheduler = FsrsV6Scheduler()
+
+    val reviewSchedulerMode: StateFlow<ReviewSchedulerMode> = studyPrefsStore.reviewSchedulerMode
+
+    val activeReviewScheduler: StateFlow<ReviewScheduler> = reviewSchedulerMode
+        .map { mode ->
+            if (mode == ReviewSchedulerMode.FSRS_V6) fsrsV6ReviewScheduler else currentReviewScheduler
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, currentReviewScheduler)
+
+    val srsStatesV6: StateFlow<List<SrsStateV6Entity>> = repository.allSrsStatesV6
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val ankiSrsStatesByCardId: StateFlow<Map<String, SrsStateV6Entity>> = srsStatesV6
+        .map { list ->
+            list.filter { it.itemType == SrsItemType.ANKI_CARD }.associateBy { it.itemId }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    val wrongAnswerSrsStatesByVignetteId: StateFlow<Map<String, SrsStateV6Entity>> = srsStatesV6
+        .map { list ->
+            list.filter { it.itemType == SrsItemType.WRONG_ANSWER }.associateBy { it.itemId }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     private val summaryQuotaStore by lazy { SummaryQuotaStore(appContext) }
 
@@ -257,6 +308,11 @@ class MedMasteryViewModel(
     val libraryDiskRevision: StateFlow<Int> = _libraryDiskRevision.asStateFlow()
 
     private var libraryImportJob: Job? = null
+
+    private val _pdfSplitState = MutableStateFlow<PdfSplitUiState>(PdfSplitUiState.Idle)
+    val pdfSplitState: StateFlow<PdfSplitUiState> = _pdfSplitState.asStateFlow()
+
+    private var pdfSplitJob: Job? = null
 
     private val _knowledgeImportState = MutableStateFlow<KnowledgeImportUiState>(KnowledgeImportUiState.Idle)
     val knowledgeImportState: StateFlow<KnowledgeImportUiState> = _knowledgeImportState.asStateFlow()
@@ -1004,6 +1060,59 @@ class MedMasteryViewModel(
         }
     }
 
+    fun setReviewSchedulerMode(mode: ReviewSchedulerMode) {
+        studyPrefsStore.setReviewSchedulerMode(mode)
+    }
+
+    fun reviewAnkiCardWithScheduler(
+        cardId: String,
+        grade: ReviewGrade,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        reviewItemWithScheduler(
+            itemType = SrsItemType.ANKI_CARD,
+            itemId = cardId,
+            grade = grade,
+            nowMillis = nowMillis
+        )
+    }
+
+    fun reviewWrongAnswerWithScheduler(
+        vignetteId: String,
+        grade: ReviewGrade,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        reviewItemWithScheduler(
+            itemType = SrsItemType.WRONG_ANSWER,
+            itemId = vignetteId,
+            grade = grade,
+            nowMillis = nowMillis
+        )
+    }
+
+    fun reviewItemWithScheduler(
+        itemType: String,
+        itemId: String,
+        grade: ReviewGrade,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        val scheduler = activeReviewScheduler.value
+        viewModelScope.launch {
+            val existing = repository.getSrsStateV6(itemType, itemId)
+            val result = scheduler.schedule(
+                currentState = existing?.toSrsMemoryState(),
+                grade = grade,
+                nowMillis = nowMillis
+            )
+            val nextState = result.nextState
+            if (nextState != null) {
+                repository.upsertSrsStateV6(nextState.toSrsStateV6Entity(itemType, itemId))
+            } else if (itemType == SrsItemType.ANKI_CARD && result.markMasteredHint != null) {
+                repository.toggleAnkiMastered(itemId, result.markMasteredHint)
+            }
+        }
+    }
+
     fun deleteAnkiCard(cardId: String) {
         viewModelScope.launch {
             val existing = repository.getAnkiCardById(cardId)
@@ -1553,6 +1662,57 @@ class MedMasteryViewModel(
         }
     }
 
+    fun splitLibraryPdf(
+        sourceDocument: DocumentEntity,
+        rangeInput: String,
+        outputTitle: String
+    ) {
+        if (pdfSplitJob?.isActive == true) return
+        pdfSplitJob = viewModelScope.launch {
+            _pdfSplitState.value = PdfSplitUiState.Splitting(
+                sourceTitle = sourceDocument.title,
+                stage = PdfSplitStage.COPYING_PAGES,
+                currentPage = 0,
+                totalPages = 1
+            )
+            try {
+                val outcome = repository.splitLibraryPdfDocument(
+                    sourceDocument = sourceDocument,
+                    rangeInput = rangeInput,
+                    outputTitle = outputTitle,
+                    onProgress = { stage, currentPage, totalPages ->
+                        _pdfSplitState.value = PdfSplitUiState.Splitting(
+                            sourceTitle = sourceDocument.title,
+                            stage = stage,
+                            currentPage = currentPage,
+                            totalPages = totalPages.coerceAtLeast(1)
+                        )
+                    }
+                )
+                when (outcome) {
+                    is PdfSplitOutcome.Success -> {
+                        _libraryDiskRevision.value++
+                        _pdfSplitState.value = PdfSplitUiState.Success(
+                            document = outcome.document,
+                            message = outcome.message
+                        )
+                    }
+                    is PdfSplitOutcome.Error -> {
+                        _pdfSplitState.value = PdfSplitUiState.Error(outcome.message)
+                    }
+                }
+            } catch (ce: CancellationException) {
+                _pdfSplitState.value = PdfSplitUiState.Idle
+                throw ce
+            }
+        }
+    }
+
+    fun dismissPdfSplitState() {
+        if (pdfSplitJob?.isActive == true) return
+        _pdfSplitState.value = PdfSplitUiState.Idle
+    }
+
     // --- Phase 3B: Reader, Bookmarks, Library Notes, and Manual Anki Cards (strictly device-local) ---
 
     fun observeDocumentPages(documentId: String): Flow<List<DocumentPageEntity>> =
@@ -1817,6 +1977,7 @@ class MedMasteryViewModel(
                 onCloudError = { error -> handleWriteResult(Result.failure(error)) },
                 onCloudSuccess = { handleWriteResult(Result.success(Unit)) }
             )
+            studyPrefsStore.reloadImportedDeckRecords()
         }
     }
 
@@ -1838,7 +1999,7 @@ class MedMasteryViewModel(
         }
     }
 
-    fun importAnkiDeckUri(
+    fun prepareAnkiDeckImport(
         uri: Uri,
         availableCacheBytesProvider: (java.io.File) -> Long = AnkiDeckImporter::getAvailableCacheBytes
     ) {
@@ -1849,15 +2010,98 @@ class MedMasteryViewModel(
 
         ankiImportJob = viewModelScope.launch {
             _ankiDeckImportState.value = AnkiDeckImportUiState.Loading(
+                label = "Inspecting selected file...",
+                stage = AnkiDeckImportStage.PICKING_FILE
+            )
+            val inspectionResult = withContext(Dispatchers.IO) {
+                AnkiDeckImporter.inspectUriForImport(appContext, uri)
+            }
+            val inspection = inspectionResult.getOrElse { err ->
+                val exact = "${err::class.java.simpleName}: ${err.message ?: "Unable to read selected file"}"
+                Log.e("AnkiDeckImporter", "[${AnkiDeckImportStage.PICKING_FILE.name}] (${AnkiDeckImportStage.PICKING_FILE.stageName}) $exact", err)
+                val userMsg = if (err::class.java.simpleName == "TooLargeDeckException") {
+                    ANKI_DECK_TOO_LARGE_MESSAGE
+                } else {
+                    ANKI_DECK_READ_ERROR_MESSAGE
+                }
+                _ankiDeckImportState.value = AnkiDeckImportUiState.Error(
+                    message = userMsg,
+                    stage = AnkiDeckImportStage.PICKING_FILE,
+                    exactError = exact
+                )
+                return@launch
+            }
+            if (inspection.isLikelyApkg) {
+                _ankiDeckImportState.value = AnkiDeckImportUiState.ReadyToConfigure(
+                    inspection = inspection,
+                    skipMedia = inspection.skipMediaDefault
+                )
+            } else {
+                ankiImportJob = null
+                importAnkiDeckUri(
+                    uri = uri,
+                    skipMedia = false,
+                    availableCacheBytesProvider = availableCacheBytesProvider
+                )
+            }
+        }
+    }
+
+    fun confirmAnkiDeckImportOptions(
+        skipMedia: Boolean,
+        availableCacheBytesProvider: (java.io.File) -> Long = AnkiDeckImporter::getAvailableCacheBytes
+    ) {
+        val pending = _ankiDeckImportState.value as? AnkiDeckImportUiState.ReadyToConfigure ?: return
+        importAnkiDeckUri(
+            uri = pending.inspection.uri,
+            skipMedia = skipMedia,
+            availableCacheBytesProvider = availableCacheBytesProvider
+        )
+    }
+
+    fun reportAnkiDeckImportError(
+        stage: AnkiDeckImportStage,
+        exactError: String,
+        userMessage: String = ANKI_DECK_READ_ERROR_MESSAGE
+    ) {
+        Log.e("AnkiDeckImporter", "[${stage.name}] (${stage.stageName}) $exactError")
+        _ankiDeckImportState.value = AnkiDeckImportUiState.Error(
+            message = userMessage,
+            stage = stage,
+            exactError = exactError
+        )
+    }
+
+    fun importAnkiDeckUri(
+        uri: Uri,
+        skipMedia: Boolean? = null,
+        availableCacheBytesProvider: (java.io.File) -> Long = AnkiDeckImporter::getAvailableCacheBytes
+    ) {
+        if (ankiImportJob?.isActive == true) return
+        val previousPreview = _ankiDeckImportState.value as? AnkiDeckImportUiState.Preview
+        AnkiDeckImporter.cleanupDraftTempFiles(previousPreview?.draft, deleteStagedMedia = true)
+        studyPrefsStore.clearIncompleteAnkiImport(synchronous = true)
+
+        ankiImportJob = viewModelScope.launch {
+            _ankiDeckImportState.value = AnkiDeckImportUiState.Loading(
                 label = "Checking deck file...",
-                stage = AnkiDeckImportStage.READING
+                stage = AnkiDeckImportStage.PICKING_FILE
             )
             try {
                 val outcome = withContext(Dispatchers.IO) {
                     AnkiDeckImporter.parseFromUri(
                         context = appContext,
                         uri = uri,
+                        skipMedia = skipMedia,
                         availableCacheBytesProvider = availableCacheBytesProvider,
+                        onStageChanged = { stage, label, name, pct ->
+                            _ankiDeckImportState.value = AnkiDeckImportUiState.Loading(
+                                label = label,
+                                fileName = name,
+                                stage = stage,
+                                progressPercent = pct
+                            )
+                        },
                         onCopyStarting = { name ->
                             studyPrefsStore.saveIncompleteAnkiImport(
                                 IncompleteAnkiImportCheckpoint(
@@ -1887,7 +2131,7 @@ class MedMasteryViewModel(
                             _ankiDeckImportState.value = AnkiDeckImportUiState.Loading(
                                 label = "Reading $name...",
                                 fileName = name,
-                                stage = AnkiDeckImportStage.READING,
+                                stage = AnkiDeckImportStage.READING_COLLECTION,
                                 progressPercent = null
                             )
                         }
@@ -1899,7 +2143,11 @@ class MedMasteryViewModel(
                     }
                     is AnkiDeckParseOutcome.Error -> {
                         studyPrefsStore.clearIncompleteAnkiImport(synchronous = true)
-                        _ankiDeckImportState.value = AnkiDeckImportUiState.Error(outcome.message)
+                        _ankiDeckImportState.value = AnkiDeckImportUiState.Error(
+                            message = outcome.message,
+                            stage = outcome.stage,
+                            exactError = outcome.exactError
+                        )
                     }
                 }
             } catch (ce: CancellationException) {
@@ -1909,6 +2157,18 @@ class MedMasteryViewModel(
                 }
                 _ankiDeckImportState.value = AnkiDeckImportUiState.Cancelled(ANKI_IMPORT_CANCELLED_MESSAGE)
                 throw ce
+            } catch (e: Exception) {
+                withContext(NonCancellable) {
+                    AnkiDeckImporter.cleanupLeftoverTempFiles(appContext.cacheDir)
+                    studyPrefsStore.clearIncompleteAnkiImport(synchronous = true)
+                }
+                val exact = "${e::class.java.simpleName}: ${e.message ?: "Unexpected error during deck import"}"
+                Log.e("AnkiDeckImporter", "[${AnkiDeckImportStage.PICKING_FILE.name}] (${AnkiDeckImportStage.PICKING_FILE.stageName}) $exact", e)
+                _ankiDeckImportState.value = AnkiDeckImportUiState.Error(
+                    message = ANKI_DECK_READ_ERROR_MESSAGE,
+                    stage = AnkiDeckImportStage.PICKING_FILE,
+                    exactError = exact
+                )
             }
         }
     }
@@ -1930,7 +2190,7 @@ class MedMasteryViewModel(
             _ankiDeckImportState.value = AnkiDeckImportUiState.Loading(
                 label = formatSavingAnkiCardsMessage(0, draft.totalCardCount),
                 fileName = draft.fileName,
-                stage = AnkiDeckImportStage.SAVING,
+                stage = AnkiDeckImportStage.SAVING_CARDS,
                 progressPercent = 0,
                 processedCount = 0,
                 totalCount = draft.totalCardCount
@@ -1948,7 +2208,7 @@ class MedMasteryViewModel(
                         _ankiDeckImportState.value = AnkiDeckImportUiState.Loading(
                             label = formatSavingAnkiCardsMessage(savedSoFar, totalCount),
                             fileName = draft.fileName,
-                            stage = AnkiDeckImportStage.SAVING,
+                            stage = AnkiDeckImportStage.SAVING_CARDS,
                             progressPercent = pct,
                             processedCount = savedSoFar,
                             totalCount = totalCount
@@ -1957,6 +2217,7 @@ class MedMasteryViewModel(
                 )
                 studyPrefsStore.clearIncompleteAnkiImport(synchronous = true)
                 _ankiDeckImportState.value = if (savedCount >= 0) {
+                    studyPrefsStore.reloadImportedDeckRecords()
                     AnkiDeckImportUiState.Saved(
                         AnkiDeckImportSummary(
                             deckName = draft.deckName,
@@ -1968,11 +2229,20 @@ class MedMasteryViewModel(
                             skippedOverLimitMediaCount = draft.skippedOverLimitMediaCount,
                             skippedOtherMediaCount = draft.skippedOtherMediaCount,
                             totalMediaCount = draft.totalMediaCount,
-                            mediaLimitExceeded = draft.mediaLimitExceeded
+                            mediaLimitExceeded = draft.mediaLimitExceeded,
+                            mediaSkippedByOption = draft.mediaSkippedByOption,
+                            skippedMediaDetails = draft.skippedMediaDetails,
+                            sourceFormat = draft.sourceFormat
                         )
                     )
                 } else {
-                    AnkiDeckImportUiState.Error("Failed to save imported deck into local database.")
+                    val exact = "Database transaction failed while saving '${draft.deckName}'."
+                    Log.e("AnkiDeckImporter", "[${AnkiDeckImportStage.SAVING_CARDS.name}] (${AnkiDeckImportStage.SAVING_CARDS.stageName}) $exact")
+                    AnkiDeckImportUiState.Error(
+                        message = "Failed to save imported deck into local database.",
+                        stage = AnkiDeckImportStage.SAVING_CARDS,
+                        exactError = exact
+                    )
                 }
             } catch (ce: CancellationException) {
                 withContext(NonCancellable) {
@@ -1985,7 +2255,30 @@ class MedMasteryViewModel(
                 }
                 _ankiDeckImportState.value = AnkiDeckImportUiState.Cancelled(ANKI_IMPORT_CANCELLED_MESSAGE)
                 throw ce
+            } catch (e: Exception) {
+                withContext(NonCancellable) {
+                    AnkiDeckImporter.cleanupDraftTempFiles(draft, deleteStagedMedia = true)
+                    repository.cleanupInterruptedAnkiImport(
+                        deckSlug = draft.deckSlug,
+                        deleteSavedDeckMedia = true
+                    )
+                    studyPrefsStore.clearIncompleteAnkiImport(synchronous = true)
+                }
+                val exact = "${e::class.java.simpleName}: ${e.message ?: "Failed to save cards"}"
+                Log.e("AnkiDeckImporter", "[${AnkiDeckImportStage.SAVING_CARDS.name}] (${AnkiDeckImportStage.SAVING_CARDS.stageName}) $exact", e)
+                _ankiDeckImportState.value = AnkiDeckImportUiState.Error(
+                    message = "Failed to save imported deck into local database.",
+                    stage = AnkiDeckImportStage.SAVING_CARDS,
+                    exactError = exact
+                )
             }
+        }
+    }
+
+    fun deleteImportedAnkiDeck(deckSlug: String) {
+        viewModelScope.launch {
+            repository.deleteImportedAnkiDeck(deckSlug)
+            studyPrefsStore.reloadImportedDeckRecords()
         }
     }
 

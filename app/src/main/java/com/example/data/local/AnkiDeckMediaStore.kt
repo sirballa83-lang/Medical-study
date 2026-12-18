@@ -5,6 +5,7 @@ import com.github.luben.zstd.ZstdInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.FilterInputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.Locale
@@ -227,13 +228,45 @@ object AnkiDeckMediaStore {
     }
 }
 
+class NonClosingInputStream(delegate: InputStream) : FilterInputStream(delegate) {
+    override fun close() {
+        // Intentionally do not close underlying ZipInputStream
+    }
+}
+
+data class SkippedMediaDetail(
+    val fileName: String,
+    val sizeBytes: Long,
+    val reason: String,
+    val isImage: Boolean = !AnkiDeckMediaStore.isAudioOrVideoFileName(fileName)
+) {
+    val formattedSize: String
+        get() = formatAnkiMediaSize(sizeBytes)
+}
+
+fun formatAnkiMediaSize(sizeBytes: Long): String = when {
+    sizeBytes < 0L -> "Unknown size"
+    sizeBytes < 1024L -> "$sizeBytes B"
+    sizeBytes < 1024L * 1024L -> String.format(Locale.US, "%.1f KB", sizeBytes / 1024.0)
+    else -> String.format(Locale.US, "%.2f MB", sizeBytes / (1024.0 * 1024.0))
+}
+
 fun buildAnkiDeckMediaNotices(
     skippedTooLargeCount: Int,
     skippedAudioVideoCount: Int,
     totalMediaCount: Int,
     mediaLimitExceeded: Boolean,
-    skippedOverLimitCount: Int = 0
+    skippedOverLimitCount: Int = 0,
+    skippedByUserOption: Boolean = false,
+    skippedOtherCount: Int = 0
 ): List<String> = buildList {
+    if (skippedByUserOption) {
+        if (totalMediaCount > 0) {
+            add("$totalMediaCount media files skipped because \"Skip media\" is enabled.")
+        } else {
+            add("Media skipped because \"Skip media\" is enabled.")
+        }
+    }
     if (skippedTooLargeCount > 0) {
         add("$skippedTooLargeCount media files skipped because they are too large.")
     }
@@ -250,5 +283,8 @@ fun buildAnkiDeckMediaNotices(
             "This deck has $totalMediaCount media files (more than $MAX_ANKI_MEDIA_FILES_PER_DECK). " +
                 "Cards were imported and extra media files beyond $MAX_ANKI_MEDIA_FILES_PER_DECK were skipped$extraSuffix."
         )
+    }
+    if (skippedOtherCount > 0) {
+        add("$skippedOtherCount media files could not be read or had invalid paths.")
     }
 }

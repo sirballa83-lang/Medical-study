@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
@@ -21,15 +22,19 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DocumentBookmarkEntity::class,
         DocumentSummaryEntity::class,
         SearchIndexEntity::class,
-        VignetteCaseDetailEntity::class
+        VignetteCaseDetailEntity::class,
+        VignetteCitationAuditEntity::class,
+        SrsStateV6Entity::class
     ],
-    version = 7,
+    version = 9,
     exportSchema = false
 )
+@TypeConverters(CaseDetailTypeConverters::class)
 abstract class MedMasteryDatabase : RoomDatabase() {
     abstract fun notebookNoteDao(): NotebookNoteDao
     abstract fun vignetteDao(): VignetteDao
     abstract fun vignetteCaseDetailDao(): VignetteCaseDetailDao
+    abstract fun vignetteCitationAuditDao(): VignetteCitationAuditDao
     abstract fun vignetteAttemptDao(): VignetteAttemptDao
     abstract fun testBlockDao(): TestBlockDao
     abstract fun wrongAnswerLogDao(): WrongAnswerLogDao
@@ -39,6 +44,7 @@ abstract class MedMasteryDatabase : RoomDatabase() {
     abstract fun documentBookmarkDao(): DocumentBookmarkDao
     abstract fun documentSummaryDao(): DocumentSummaryDao
     abstract fun searchIndexDao(): SearchIndexDao
+    abstract fun srsStateV6Dao(): SrsStateV6Dao
 
     companion object {
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
@@ -269,6 +275,46 @@ abstract class MedMasteryDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `vignette_citation_audit` (
+                        `vignette_id` TEXT NOT NULL,
+                        `citation_status` TEXT NOT NULL,
+                        `flagged_citations` TEXT NOT NULL,
+                        `summary` TEXT NOT NULL,
+                        `audited_at` INTEGER NOT NULL,
+                        PRIMARY KEY(`vignette_id`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val MIGRATION_8_9: Migration = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `srs_state_v6` (
+                        `item_type` TEXT NOT NULL,
+                        `item_id` TEXT NOT NULL,
+                        `stability` REAL NOT NULL,
+                        `difficulty` REAL NOT NULL,
+                        `retrievability` REAL NOT NULL,
+                        `last_review_at` INTEGER NOT NULL,
+                        `next_due_at` INTEGER NOT NULL,
+                        `interval_days` INTEGER NOT NULL,
+                        `reps` INTEGER NOT NULL,
+                        `lapses` INTEGER NOT NULL,
+                        `last_grade` INTEGER NOT NULL,
+                        PRIMARY KEY(`item_type`, `item_id`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: MedMasteryDatabase? = null
 
@@ -285,7 +331,9 @@ abstract class MedMasteryDatabase : RoomDatabase() {
                         MIGRATION_3_4,
                         MIGRATION_4_5,
                         MIGRATION_5_6,
-                        MIGRATION_6_7
+                        MIGRATION_6_7,
+                        MIGRATION_7_8,
+                        MIGRATION_8_9
                     )
                     .build()
                     .also { INSTANCE = it }

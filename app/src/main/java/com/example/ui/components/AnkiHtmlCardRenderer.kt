@@ -18,6 +18,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +46,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 const val ANKI_CARD_DISPLAY_ERROR_MESSAGE = "This card could not be displayed"
+const val ANKI_CARD_MIN_HEIGHT_DP = 28
+const val ANKI_CARD_MAX_HEIGHT_DP = 320
 private const val ANKI_ASSET_MATHJAX_PREFIX = "/android_asset/mathjax/"
 private const val ANKI_ASSET_MATHJAX_BASE_URL = "file:///android_asset/mathjax/"
 
@@ -310,13 +313,13 @@ object AnkiCardHtmlBuilder {
                             el.remove();
                           }
                         });
-                        if (window.AndroidCardBridge && window.AndroidCardBridge.onContentHeight) {
-                          window.AndroidCardBridge.onContentHeight(Math.ceil(document.body.scrollHeight));
+                        if (window.__medMasteryNotifyHeight) {
+                          window.__medMasteryNotifyHeight();
                         }
                       });
                     } catch (e) {
-                      if (window.AndroidCardBridge && window.AndroidCardBridge.onContentHeight) {
-                        window.AndroidCardBridge.onContentHeight(Math.ceil(document.body.scrollHeight));
+                      if (window.__medMasteryNotifyHeight) {
+                        window.__medMasteryNotifyHeight();
                       }
                     }
                   }
@@ -332,17 +335,44 @@ object AnkiCardHtmlBuilder {
         val heightReporterScript = """
             <script>
               (function() {
+                var lastSent = -1;
+                function measureHeight() {
+                  var root = document.getElementById('card-root');
+                  if (!root) {
+                    return Math.ceil(document.body ? document.body.scrollHeight : 0);
+                  }
+                  var rect = root.getBoundingClientRect();
+                  var h = Math.max(rect ? rect.height : 0, root.scrollHeight || 0);
+                  return Math.ceil(h);
+                }
                 function notifyHeight() {
-                  if (window.AndroidCardBridge && window.AndroidCardBridge.onContentHeight) {
-                    window.AndroidCardBridge.onContentHeight(Math.ceil(document.body.scrollHeight));
+                  var h = measureHeight();
+                  if (h > 0 && h !== lastSent && window.AndroidCardBridge && window.AndroidCardBridge.onContentHeight) {
+                    lastSent = h;
+                    window.AndroidCardBridge.onContentHeight(h);
                   }
                 }
+                window.__medMasteryNotifyHeight = notifyHeight;
+                window.addEventListener('DOMContentLoaded', notifyHeight);
                 window.addEventListener('load', notifyHeight);
+                var rootEl = document.getElementById('card-root');
+                if (rootEl && typeof ResizeObserver !== 'undefined') {
+                  try {
+                    var ro = new ResizeObserver(function() { notifyHeight(); });
+                    ro.observe(rootEl);
+                  } catch (e) {}
+                }
                 document.querySelectorAll('img').forEach(function(img) {
-                  img.addEventListener('load', notifyHeight);
-                  img.addEventListener('error', notifyHeight);
+                  if (!img.complete) {
+                    img.addEventListener('load', notifyHeight);
+                    img.addEventListener('error', notifyHeight);
+                  }
                 });
+                if (window.requestAnimationFrame) {
+                  window.requestAnimationFrame(notifyHeight);
+                }
                 setTimeout(notifyHeight, 40);
+                setTimeout(notifyHeight, 160);
               })();
             </script>
         """.trimIndent()
@@ -358,6 +388,8 @@ object AnkiCardHtmlBuilder {
                 html, body {
                   margin: 0;
                   padding: 0;
+                  height: auto !important;
+                  min-height: 0 !important;
                   background: transparent !important;
                   color: $textColorCss;
                   font-family: -apple-system, Roboto, sans-serif;
@@ -365,6 +397,18 @@ object AnkiCardHtmlBuilder {
                   line-height: 1.45;
                   word-wrap: break-word;
                   overflow-wrap: anywhere;
+                }
+                #card-root {
+                  display: flow-root;
+                  width: 100%;
+                  margin: 0;
+                  padding: 0;
+                }
+                #card-root > :first-child {
+                  margin-top: 0;
+                }
+                #card-root > :last-child {
+                  margin-bottom: 0;
                 }
                 img {
                   max-width: 100%;
@@ -415,7 +459,7 @@ object AnkiCardHtmlBuilder {
               $mathJaxHead
             </head>
             <body>
-              $wrapped
+              <div id="card-root">$wrapped</div>
               $heightReporterScript
             </body>
             </html>
@@ -475,6 +519,8 @@ fun AnkiHtmlCardWebView(
     html: String,
     mediaDir: File?,
     baseFontSizeSp: Float = 15f,
+    minHeightDp: Int = ANKI_CARD_MIN_HEIGHT_DP,
+    maxHeightDp: Int = ANKI_CARD_MAX_HEIGHT_DP,
     onCardTap: (() -> Unit)? = null,
     testTag: String? = null,
     modifier: Modifier = Modifier
@@ -486,6 +532,8 @@ fun AnkiHtmlCardWebView(
     val headerBgArgb = MaterialTheme.colorScheme.surfaceVariant.toArgb()
     val latestOnCardTap by rememberUpdatedState(onCardTap)
     val latestMediaDir by rememberUpdatedState(mediaDir)
+    val safeMinHeightDp = minHeightDp.coerceAtLeast(16)
+    val safeMaxHeightDp = maxHeightDp.coerceAtLeast(safeMinHeightDp)
 
     val builtDocResult = remember(html, mediaDir?.absolutePath, textColorArgb, borderColorArgb, headerBgArgb, fontSizePx) {
         runCatching {
@@ -517,15 +565,17 @@ fun AnkiHtmlCardWebView(
     }
 
     val fullDocument = builtDocResult.getOrThrow()
+    val clampedHeightDp = measuredHeightDp?.coerceIn(safeMinHeightDp, safeMaxHeightDp)
+    val contentExceedsMax = (measuredHeightDp ?: 0) > safeMaxHeightDp
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .then(
-                if (measuredHeightDp != null) {
-                    Modifier.heightIn(min = measuredHeightDp!!.dp)
+                if (clampedHeightDp != null) {
+                    Modifier.height(clampedHeightDp.dp)
                 } else {
-                    Modifier.heightIn(min = 24.dp)
+                    Modifier.heightIn(min = safeMinHeightDp.dp, max = safeMaxHeightDp.dp)
                 }
             )
             .let { if (testTag != null) it.testTag(testTag) else it }
@@ -570,7 +620,7 @@ fun AnkiHtmlCardWebView(
                         addJavascriptInterface(
                             CardHeightBridge { heightCssPx ->
                                 post {
-                                    val safeHeight = heightCssPx.coerceIn(20, 4000)
+                                    val safeHeight = heightCssPx.coerceIn(1, 10000)
                                     if (measuredHeightDp != safeHeight) {
                                         measuredHeightDp = safeHeight
                                     }
@@ -634,18 +684,26 @@ fun AnkiHtmlCardWebView(
                                     downX = event.x
                                     downY = event.y
                                     moved = false
-                                    if (v.canScrollHorizontally(-1) || v.canScrollHorizontally(1)) {
+                                    if (v.canScrollHorizontally(-1) || v.canScrollHorizontally(1) ||
+                                        v.canScrollVertically(-1) || v.canScrollVertically(1)
+                                    ) {
                                         v.parent?.requestDisallowInterceptTouchEvent(true)
                                     }
                                 }
                                 MotionEvent.ACTION_MOVE -> {
                                     val dx = abs(event.x - downX)
-                                    val dy = abs(event.y - downY)
+                                    val dySigned = event.y - downY
+                                    val dy = abs(dySigned)
                                     if (dx > touchSlop || dy > touchSlop) {
                                         moved = true
                                     }
-                                    if (dx > dy && (v.canScrollHorizontally(-1) || v.canScrollHorizontally(1))) {
+                                    val canScrollH = v.canScrollHorizontally(-1) || v.canScrollHorizontally(1)
+                                    val canScrollVInDir = (dySigned < 0f && v.canScrollVertically(1)) ||
+                                        (dySigned > 0f && v.canScrollVertically(-1))
+                                    if ((dx > dy && canScrollH) || (dy >= dx && canScrollVInDir)) {
                                         v.parent?.requestDisallowInterceptTouchEvent(true)
+                                    } else if (dy > touchSlop && !canScrollVInDir) {
+                                        v.parent?.requestDisallowInterceptTouchEvent(false)
                                     }
                                 }
                                 MotionEvent.ACTION_UP -> {
@@ -668,7 +726,7 @@ fun AnkiHtmlCardWebView(
             },
             update = { view ->
                 val webView = view as? WebView ?: return@AndroidView
-                val targetHeightPx = measuredHeightDp?.let { (it * density.density).roundToInt() }
+                val targetHeightPx = clampedHeightDp?.let { (it * density.density).roundToInt().coerceAtLeast(1) }
                 val desiredHeight = targetHeightPx ?: ViewGroup.LayoutParams.WRAP_CONTENT
                 if (webView.layoutParams?.height != desiredHeight) {
                     webView.layoutParams = ViewGroup.LayoutParams(
@@ -676,8 +734,10 @@ fun AnkiHtmlCardWebView(
                         desiredHeight
                     )
                 }
+                webView.isVerticalScrollBarEnabled = contentExceedsMax
                 if (lastLoadedDocument != fullDocument) {
                     lastLoadedDocument = fullDocument
+                    webView.scrollTo(0, 0)
                     runCatching {
                         webView.loadDataWithBaseURL(
                             ANKI_ASSET_MATHJAX_BASE_URL,

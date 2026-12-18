@@ -763,3 +763,44 @@ interface VignetteCaseDetailDao {
     suspend fun upsertAll(details: List<VignetteCaseDetailEntity>)
 }
 
+@Dao
+interface VignetteCitationAuditDao {
+    @Query("SELECT * FROM vignette_citation_audit")
+    fun observeAll(): Flow<List<VignetteCitationAuditEntity>>
+
+    @Query("SELECT * FROM vignette_citation_audit")
+    suspend fun getAllOnce(): List<VignetteCitationAuditEntity>
+
+    @Query("SELECT * FROM vignette_citation_audit WHERE vignette_id = :vignetteId LIMIT 1")
+    suspend fun getById(vignetteId: String): VignetteCitationAuditEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(audit: VignetteCitationAuditEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(audits: List<VignetteCitationAuditEntity>)
+}
+
+@Dao
+interface SrsStateV6Dao {
+    @Query("SELECT * FROM srs_state_v6")
+    fun observeAll(): Flow<List<SrsStateV6Entity>>
+
+    @Query("SELECT * FROM srs_state_v6 WHERE item_type = :itemType")
+    fun observeByType(itemType: String): Flow<List<SrsStateV6Entity>>
+
+    @Query("SELECT * FROM srs_state_v6")
+    suspend fun getAllOnce(): List<SrsStateV6Entity>
+
+    @Query("SELECT * FROM srs_state_v6 WHERE item_type = :itemType AND item_id = :itemId LIMIT 1")
+    suspend fun getByKey(itemType: String, itemId: String): SrsStateV6Entity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(state: SrsStateV6Entity)
+
+    @Query("DELETE FROM srs_state_v6 WHERE item_type = :itemType AND item_id = :itemId")
+    suspend fun deleteByKey(itemType: String, itemId: String)
+}
+
+
+

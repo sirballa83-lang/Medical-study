@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
@@ -50,6 +51,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -82,6 +84,7 @@ import com.example.data.local.DocumentSummaryEntity
 import com.example.data.local.LibrarySummaryUiState
 import com.example.data.local.NotebookNoteEntity
 import com.example.data.local.PdfPageImageStore
+import com.example.data.local.PdfSplitUiState
 import com.example.data.model.LibraryImportState
 import com.example.data.model.LibrarySearchResult
 import com.example.data.model.LibrarySubjects
@@ -98,6 +101,7 @@ import com.example.ui.components.LargePdfImportConfirmDialog
 import com.example.ui.components.LibrarySummaryFlowDialog
 import com.example.ui.components.PdfConversionSummaryBlock
 import com.example.ui.components.PdfImportOptionsDialog
+import com.example.ui.components.PdfSplitDialog
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -152,6 +156,9 @@ fun LibraryScreen(
     onSelectLargeImportQuality: (PdfConversionQuality) -> Unit = {},
     libraryDiskRevision: Int = 0,
     onDeleteOriginalPdf: (DocumentEntity) -> Unit = {},
+    pdfSplitState: PdfSplitUiState = PdfSplitUiState.Idle,
+    onSplitPdf: (sourceDocument: DocumentEntity, rangeInput: String, outputTitle: String) -> Unit = { _, _, _ -> },
+    onDismissPdfSplit: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val openDocumentLauncher = rememberLauncherForActivityResult(
@@ -172,6 +179,7 @@ fun LibraryScreen(
     var docToDelete by remember { mutableStateOf<DocumentEntity?>(null) }
     var docToDeleteOriginalPdf by remember { mutableStateOf<DocumentEntity?>(null) }
     var docForSummaries by remember { mutableStateOf<DocumentEntity?>(null) }
+    var showSplitPdfDialog by remember { mutableStateOf(false) }
 
     val totalLibraryBytes = remember(documents, libraryDiskRevision) { documents.sumOf { it.fileSizeBytes } }
     val dateFormatter = remember { SimpleDateFormat("MMM d, yyyy", Locale.getDefault()) }
@@ -186,7 +194,7 @@ fun LibraryScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 840.dp),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 88.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Header + Import button + Total Library Size
@@ -440,6 +448,25 @@ fun LibraryScreen(
                 }
             }
         }
+
+        if (!isBusy && pdfSplitState !is PdfSplitUiState.Splitting) {
+            ExtendedFloatingActionButton(
+                onClick = { showSplitPdfDialog = true },
+                icon = {
+                    Icon(
+                        imageVector = Icons.Default.ContentCut,
+                        contentDescription = null
+                    )
+                },
+                text = {
+                    Text(stringResource(id = R.string.library_split_pdf_button))
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(16.dp)
+                    .testTag("library_split_pdf_button")
+            )
+        }
     }
 
     // Rename Dialog
@@ -641,6 +668,23 @@ fun LibraryScreen(
                 docToDeleteOriginalPdf = null
             },
             onDismiss = { docToDeleteOriginalPdf = null }
+        )
+    }
+
+    // PDF Page-Range Splitter Dialog
+    if (showSplitPdfDialog || pdfSplitState !is PdfSplitUiState.Idle) {
+        val pdfDocuments = remember(documents) {
+            documents.filter { it.mimeType == "application/pdf" }
+        }
+        PdfSplitDialog(
+            pdfDocuments = pdfDocuments,
+            splitState = pdfSplitState,
+            libraryDiskRevision = libraryDiskRevision,
+            onConfirmSplit = onSplitPdf,
+            onDismiss = {
+                showSplitPdfDialog = false
+                onDismissPdfSplit()
+            }
         )
     }
 }
