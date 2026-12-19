@@ -1,0 +1,4631 @@
+[
+  {
+    "leaf_id": "im-cardio-aortic-dissection",
+    "name": "Aortic Dissection",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "im-cardio-afib",
+    "name": "Atrial Fibrillation",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "im-cardio-av-blocks",
+    "name": "AV Conduction Blocks",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-cardio-syncope-ecg",
+    "name": "Cardiac Syncope",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "im-cardio-infective-endocarditis",
+    "name": "Infective Endocarditis",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "im-cardio-hf-acute-pulm-edema",
+    "name": "Acute Decompensated Heart Failure",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "im-cardio-hf-chronic",
+    "name": "Chronic Heart Failure",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "im-cardio-htn-essential-emerg",
+    "name": "Systemic Hypertension",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "im-cardio-angina-ihd",
+    "name": "Stable Angina",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-cardio-nstemi",
+    "name": "Non-ST-Elevation Myocardial Infarction (NSTEMI)",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "im-cardio-stemi",
+    "name": "ST-Elevation Myocardial Infarction (STEMI)",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "im-cardio-unstable-angina",
+    "name": "Unstable Angina",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-cardio-cardiomyopathy",
+    "name": "Cardiomyopathy",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-cardio-pericarditis",
+    "name": "Acute Pericarditis",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "im-cardio-tamponade",
+    "name": "Cardiac Tamponade",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-cardio-aortic-valve",
+    "name": "Aortic Valve Disease",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-cardio-mitral-valve",
+    "name": "Mitral Valve Disease",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-cardio-rhd",
+    "name": "Rheumatic Heart Disease",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "im-cardio-dvt",
+    "name": "Deep Vein Thrombosis",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "im-cardio-pad",
+    "name": "Peripheral Arterial Disease",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-endo-adrenal",
+    "name": "Adrenal Disorders",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-endo-osteoporosis",
+    "name": "Osteoporosis",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-endo-parathyroid",
+    "name": "Parathyroid Disorders",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-endo-diabetes-chronic",
+    "name": "Diabetes Mellitus Management",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "im-endo-dka",
+    "name": "Diabetic Ketoacidosis (DKA)",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "im-endo-pituitary",
+    "name": "Pituitary Disorders",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-endo-thyroid",
+    "name": "Thyroid Disorders",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "im-gi-achalasia-dysphagia",
+    "name": "Achalasia",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "im-gi-esophagitis",
+    "name": "Esophagitis",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-gi-gerd",
+    "name": "Gastroesophageal Reflux Disease (GERD)",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "im-gi-ugib",
+    "name": "Upper GI Bleeding",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "im-gi-pud-hpylori",
+    "name": "Peptic Ulcer Disease",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "im-gi-ascites",
+    "name": "Ascites",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "im-gi-cirrhosis",
+    "name": "Cirrhosis",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-gi-hep-c",
+    "name": "Hepatitis C Infection",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-gi-ibd",
+    "name": "Inflammatory Bowel Disease",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "im-gi-malabsorption",
+    "name": "Malabsorption Syndromes",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-gi-chronic-diarrhea",
+    "name": "Chronic Diarrhea",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-gi-ibs",
+    "name": "Irritable Bowel Syndrome",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-gi-biliary-disease",
+    "name": "Cholestatic Biliary Disease",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-gi-pancreatitis",
+    "name": "Acute Pancreatitis",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "im-gen-anaphylaxis-allergy",
+    "name": "Anaphylaxis",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "im-gen-non-ed-tox-general",
+    "name": "Adult Environmental Injury",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "im-gen-geriatrics",
+    "name": "Geriatric Syndromes",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-heme-hemolytic-sickle",
+    "name": "Hemolytic Anemias",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-heme-ida-megalo",
+    "name": "Nutritional Anemias",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "im-heme-anticoagulation",
+    "name": "Anticoagulation Management",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-heme-transfusion",
+    "name": "Blood Transfusion Medicine",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-heme-leukemia",
+    "name": "Leukemia",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-heme-lymphoma",
+    "name": "Lymphoma",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-heme-itp",
+    "name": "Immune Thrombocytopenia (ITP)",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-gi-hepatic-enceph",
+    "name": "Hepatic Encephalopathy",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-gi-sbp",
+    "name": "Spontaneous Bacterial Peritonitis",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-gi-hcc-metabolic-liver",
+    "name": "Hepatocellular Carcinoma",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "im-gi-hep-b",
+    "name": "Hepatitis B Infection",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "im-id-antimicrobial-steward",
+    "name": "Antimicrobial Stewardship",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-id-cdiff",
+    "name": "Clostridioides difficile Infection",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-id-typhoid",
+    "name": "Enteric (Typhoid) Fever",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-id-hiv-art",
+    "name": "HIV Antiretroviral Therapy",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-id-hiv-ois",
+    "name": "HIV Opportunistic Infections",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-id-sti-syphilis",
+    "name": "Sexually Transmitted Infections",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-id-sepsis",
+    "name": "Sepsis",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "im-id-septic-shock",
+    "name": "Septic Shock",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "im-id-leishmaniasis",
+    "name": "Visceral Leishmaniasis",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-id-malaria",
+    "name": "Malaria",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "im-id-relapsing-fever",
+    "name": "Relapsing Fever",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-neph-aki",
+    "name": "Acute Kidney Injury",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "im-neph-ckd-dialysis",
+    "name": "Chronic Kidney Disease",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "im-neph-acid-base",
+    "name": "Acid-Base Disorders",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-neph-dyskalemia",
+    "name": "Dyskalemia",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "im-neph-dysnatremia",
+    "name": "Dysnatremia",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-neph-calcium-disorders",
+    "name": "Calcium Metabolism Disorders",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "im-neph-nephritic",
+    "name": "Nephritic Syndrome",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-neph-nephrotic",
+    "name": "Nephrotic Syndrome",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-neph-uti",
+    "name": "Urinary Tract Infection",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-neuro-altered-loc",
+    "name": "Altered Mental Status Evaluation",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-neuro-coma",
+    "name": "Coma",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "im-neuro-bacterial-meningitis",
+    "name": "Bacterial Meningitis",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "im-neuro-viral-tb-fungal-cns",
+    "name": "Non-Bacterial CNS Infections",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-neuro-ich",
+    "name": "Intracerebral Hemorrhage",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-neuro-ischemic-stroke",
+    "name": "Acute Ischemic Stroke",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 7
+  },
+  {
+    "leaf_id": "im-neuro-sah",
+    "name": "Subarachnoid Hemorrhage",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "im-neuro-tia",
+    "name": "Transient Ischemic Attack",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-neuro-dementia-ataxia",
+    "name": "Adult Dementia",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-neuro-cranial-nerve-palsy",
+    "name": "Cranial Nerve Palsy",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-neuro-epilepsy",
+    "name": "Epilepsy",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-neuro-status-epilepticus",
+    "name": "Status Epilepticus",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-neuro-parkinson",
+    "name": "Parkinson Disease",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-neuro-raised-icp-hydroceph",
+    "name": "Raised Intracranial Pressure",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-neuro-gbs",
+    "name": "Guillain-Barre Syndrome",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-neuro-peripheral-neuropathy",
+    "name": "Peripheral Neuropathy",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "im-neuro-spinal-cord-syndrome",
+    "name": "Spinal Cord Syndromes",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-heme-oncologic-emerg",
+    "name": "Oncologic Emergencies",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-pulm-ild-sarcoid",
+    "name": "Interstitial Lung Disease",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "im-pulm-aspiration-abscess",
+    "name": "Aspiration Pneumonia",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-pulm-cap",
+    "name": "Community-Acquired Pneumonia",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "im-pulm-asthma",
+    "name": "Bronchial Asthma",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "im-pulm-bronchiectasis",
+    "name": "Bronchiectasis",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-pulm-copd",
+    "name": "Chronic Obstructive Pulmonary Disease",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "im-pulm-pleural-effusion",
+    "name": "Pleural Effusion",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-pulm-pe",
+    "name": "Pulmonary Embolism",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-pulm-tb-pulmonary",
+    "name": "Pulmonary Tuberculosis",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "im-rheum-sle",
+    "name": "Systemic Lupus Erythematosus",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-rheum-crystal-oa",
+    "name": "Crystal Arthritis",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-rheum-ra-spondylo",
+    "name": "Rheumatoid Arthritis",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "im-rheum-vasculitis",
+    "name": "Systemic Vasculitis",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "sx-anes-airway-management",
+    "name": "Airway Management",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "sx-anes-regional-mh",
+    "name": "Regional Anaesthesia",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "sx-breast-disease",
+    "name": "Breast Carcinoma",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "sx-em-burns",
+    "name": "Thermal Burns",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 13
+  },
+  {
+    "leaf_id": "sx-em-drowning",
+    "name": "Near-Drowning",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "sx-em-electrical-decompression",
+    "name": "Electrical Injury",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "sx-em-epidural-subdural",
+    "name": "Extra-Axial Hematoma",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "sx-em-tbi-sci",
+    "name": "Traumatic Brain Injury",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 13
+  },
+  {
+    "leaf_id": "sx-em-thoracic-trauma",
+    "name": "Chest Trauma",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 19
+  },
+  {
+    "leaf_id": "sx-em-hemorrhagic-shock",
+    "name": "Hemorrhagic Shock",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 11
+  },
+  {
+    "leaf_id": "sx-em-acls",
+    "name": "Advanced Cardiovascular Life Support (ACLS)",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 7
+  },
+  {
+    "leaf_id": "sx-em-bls",
+    "name": "Basic Life Support (BLS)",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "sx-em-triage",
+    "name": "Emergency Triage",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "sx-em-acute-poisoning",
+    "name": "Acute Poisoning",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 12
+  },
+  {
+    "leaf_id": "sx-em-abdominal-trauma",
+    "name": "Abdominal Trauma",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "sx-em-pelvic-trauma",
+    "name": "Pelvic Trauma",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 7
+  },
+  {
+    "leaf_id": "sx-em-primary-survey",
+    "name": "Primary Trauma Survey",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 19
+  },
+  {
+    "leaf_id": "sx-gi-appendicitis",
+    "name": "Acute Appendicitis",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "sx-gi-mesenteric-ischemia",
+    "name": "Mesenteric Ischemia",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "sx-gi-perforated-viscus",
+    "name": "Perforated Viscus",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "sx-gi-anorectal-benign",
+    "name": "Benign Anorectal Disease",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 10
+  },
+  {
+    "leaf_id": "sx-gi-lbo-goo",
+    "name": "Large Bowel Obstruction",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "sx-gi-sbo",
+    "name": "Small Bowel Obstruction",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "sx-gi-volvulus",
+    "name": "Sigmoid Volvulus",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "sx-gi-colorectal-cancer",
+    "name": "Colorectal Carcinoma",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "sx-thyroid-nodules",
+    "name": "Thyroid Nodules",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 10
+  },
+  {
+    "leaf_id": "sx-gi-cholangitis",
+    "name": "Acute Cholangitis",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "sx-gi-cholecystitis",
+    "name": "Acute Cholecystitis",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 7
+  },
+  {
+    "leaf_id": "sx-gi-cholelithiasis",
+    "name": "Cholelithiasis",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 10
+  },
+  {
+    "leaf_id": "sx-gi-femoral-hernia",
+    "name": "Femoral Hernia",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "sx-gi-inguinal-hernia",
+    "name": "Inguinal Hernia",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 8
+  },
+  {
+    "leaf_id": "sx-gi-ventral-strang-hernia",
+    "name": "Ventral Hernia",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 10
+  },
+  {
+    "leaf_id": "sx-gi-pancreas-hpb-tumor",
+    "name": "Pancreatobiliary Neoplasms",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "sx-gi-esophageal-cancer",
+    "name": "Esophageal Carcinoma",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "sx-gi-gastric-cancer",
+    "name": "Gastric Carcinoma",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "sx-gi-upper-gi-benign",
+    "name": "Surgical Peptic Ulcer Disease",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "sx-ortho-dislocations",
+    "name": "Joint Dislocations",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "sx-ortho-long-bone-fx",
+    "name": "Long-Bone Fractures",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 19
+  },
+  {
+    "leaf_id": "sx-ortho-osteomyelitis-septic",
+    "name": "Osteomyelitis",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "sx-ortho-nerve-tendon-injury",
+    "name": "Peripheral Nerve Injury",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 8
+  },
+  {
+    "leaf_id": "sx-ortho-joint-disorders",
+    "name": "Joint Disorders",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 10
+  },
+  {
+    "leaf_id": "sx-ortho-spine-disorders",
+    "name": "Spine Disorders",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "sx-ortho-compartment-open-fx",
+    "name": "Compartment Syndrome",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "sx-periop-electrolytes",
+    "name": "Perioperative Electrolyte Management",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "sx-periop-fluids",
+    "name": "Perioperative Fluid Therapy",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "sx-periop-ssi-postop",
+    "name": "Surgical Site Infection",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "sx-periop-sutures",
+    "name": "Suture Selection",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "sx-periop-wound-closure",
+    "name": "Wound Closure",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 19
+  },
+  {
+    "leaf_id": "sx-uro-scrotal-other",
+    "name": "Scrotal Pathology",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "sx-uro-testicular-torsion",
+    "name": "Testicular Torsion",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "sx-uro-bph-retention",
+    "name": "Benign Prostatic Hyperplasia",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 8
+  },
+  {
+    "leaf_id": "sx-uro-stones",
+    "name": "Urolithiasis",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "sx-uro-malignancy",
+    "name": "Urologic Malignancy",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 8
+  },
+  {
+    "leaf_id": "sx-vascular-arterial",
+    "name": "Acute Limb Ischemia",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 7
+  },
+  {
+    "leaf_id": "sx-vascular-venous-thoracic",
+    "name": "Venous Disease",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "obg-gyn-endometriosis-cysts",
+    "name": "Endometriosis",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 13
+  },
+  {
+    "leaf_id": "obg-gyn-fibroids",
+    "name": "Uterine Leiomyoma",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "obg-gyn-contraception",
+    "name": "Contraception",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 24
+  },
+  {
+    "leaf_id": "obg-gyn-gbv-sexual-assault",
+    "name": "Sexual Assault Care",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "obg-gyn-pid-sti",
+    "name": "Pelvic Inflammatory Disease",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 19
+  },
+  {
+    "leaf_id": "obg-gyn-cervical-cancer",
+    "name": "Cervical Cancer Screening",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 13
+  },
+  {
+    "leaf_id": "obg-gyn-endometrial-cancer",
+    "name": "Endometrial Carcinoma",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 8
+  },
+  {
+    "leaf_id": "obg-gyn-ovarian-vulvar-cancer",
+    "name": "Ovarian Cancer",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "obg-gyn-aub",
+    "name": "Abnormal Uterine Bleeding",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 12
+  },
+  {
+    "leaf_id": "obg-gyn-menopause-hrt",
+    "name": "Menopause",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 8
+  },
+  {
+    "leaf_id": "obg-gyn-amenorrhea",
+    "name": "Amenorrhea",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 10
+  },
+  {
+    "leaf_id": "obg-gyn-infertility",
+    "name": "Infertility",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 12
+  },
+  {
+    "leaf_id": "obg-gyn-pcos",
+    "name": "Polycystic Ovary Syndrome (PCOS)",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "obg-gyn-prolapse-vvf",
+    "name": "Pelvic Organ Prolapse",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "obg-obs-anc",
+    "name": "Antenatal Care",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 21
+  },
+  {
+    "leaf_id": "obg-obs-anemia-physiology",
+    "name": "Anemia in Pregnancy",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 8
+  },
+  {
+    "leaf_id": "obg-obs-gestational-dating",
+    "name": "Gestational Age Dating",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "obg-obs-rh-isoimmunization",
+    "name": "Rh Isoimmunization",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "obg-obs-placenta-previa",
+    "name": "Placenta Previa",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 13
+  },
+  {
+    "leaf_id": "obg-obs-placental-abruption",
+    "name": "Placental Abruption",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 13
+  },
+  {
+    "leaf_id": "obg-obs-abortion",
+    "name": "Spontaneous Abortion",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 8
+  },
+  {
+    "leaf_id": "obg-obs-unsafe-abortion-mva",
+    "name": "Incomplete Abortion Management (MVA)",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 8
+  },
+  {
+    "leaf_id": "obg-obs-twins-iugr-fetal",
+    "name": "Fetal Growth Restriction",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 19
+  },
+  {
+    "leaf_id": "obg-obs-ectopic",
+    "name": "Ectopic Pregnancy",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 10
+  },
+  {
+    "leaf_id": "obg-obs-molar-gtn",
+    "name": "Gestational Trophoblastic Disease",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "obg-obs-eclampsia-mgso4",
+    "name": "Eclampsia",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 20
+  },
+  {
+    "leaf_id": "obg-obs-preeclampsia-hellp",
+    "name": "Preeclampsia",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "obg-obs-pmtct-hiv",
+    "name": "HIV PMTCT in Pregnancy",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "obg-obs-obstructed-labor",
+    "name": "Obstructed Labor",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "obg-obs-partograph",
+    "name": "Partograph Interpretation",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "obg-obs-prom-postterm",
+    "name": "Post-Term Pregnancy",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 10
+  },
+  {
+    "leaf_id": "obg-obs-breech",
+    "name": "Breech Presentation",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "obg-obs-malpresentation",
+    "name": "Other Fetal Malpresentations",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "obg-obs-hbv-preg",
+    "name": "Hepatitis B in Pregnancy",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "obg-obs-torch-preg",
+    "name": "TORCH Infections in Pregnancy",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "obg-obs-cardiac-preg",
+    "name": "Cardiac Disease in Pregnancy",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 8
+  },
+  {
+    "leaf_id": "obg-obs-gdm",
+    "name": "Gestational Diabetes Mellitus",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 13
+  },
+  {
+    "leaf_id": "obg-obs-vte-other-preg",
+    "name": "VTE in Pregnancy",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 20
+  },
+  {
+    "leaf_id": "obg-obs-induction",
+    "name": "Induction of Labor",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "obg-obs-operative-delivery",
+    "name": "Operative Delivery",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 21
+  },
+  {
+    "leaf_id": "obg-obs-pph",
+    "name": "Postpartum Hemorrhage",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 8
+  },
+  {
+    "leaf_id": "obg-obs-mastitis",
+    "name": "Postpartum Mastitis",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "obg-obs-puerperal-sepsis",
+    "name": "Puerperal Sepsis",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "ped-cardio-myocarditis-hf",
+    "name": "Pediatric Heart Failure",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "ped-cardio-chd",
+    "name": "Congenital Heart Disease",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 20
+  },
+  {
+    "leaf_id": "ped-dev-milestones",
+    "name": "Developmental Milestones",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 19
+  },
+  {
+    "leaf_id": "ped-dev-ftt-behavior-abuse",
+    "name": "Failure to Thrive",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 21
+  },
+  {
+    "leaf_id": "ped-endo-dka",
+    "name": "Pediatric DKA",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "ped-gi-surgical-peds",
+    "name": "Pediatric GI Obstruction",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 41
+  },
+  {
+    "leaf_id": "ped-heme-anemia-bleeding",
+    "name": "Pediatric Hematology",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 16
+  },
+  {
+    "leaf_id": "ped-id-exanthems",
+    "name": "Viral Exanthems",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "ped-id-diarrhea-imnci-ors",
+    "name": "Pediatric Diarrhea (IMNCI)",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 13
+  },
+  {
+    "leaf_id": "ped-id-epi-immunization",
+    "name": "Childhood Immunization (EPI)",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 13
+  },
+  {
+    "leaf_id": "ped-id-other-inf",
+    "name": "Pediatric Helminths",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 21
+  },
+  {
+    "leaf_id": "ped-id-hiv",
+    "name": "Pediatric HIV",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "ped-id-malaria",
+    "name": "Pediatric Malaria",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "ped-id-tb",
+    "name": "Pediatric Tuberculosis",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "ped-neo-congenital-anomalies",
+    "name": "Congenital Anomalies",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 16
+  },
+  {
+    "leaf_id": "ped-neo-nrp-asphyxia",
+    "name": "Neonatal Resuscitation",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 20
+  },
+  {
+    "leaf_id": "ped-neo-chromosomal",
+    "name": "Chromosomal Syndromes",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "ped-neo-sepsis-torch",
+    "name": "Neonatal Sepsis",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "ped-neo-jaundice",
+    "name": "Neonatal Hyperbilirubinemia",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 8
+  },
+  {
+    "leaf_id": "ped-neo-rds-respiratory",
+    "name": "Neonatal Respiratory Distress",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 14
+  },
+  {
+    "leaf_id": "ped-neo-birth-trauma",
+    "name": "Birth Trauma",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 10
+  },
+  {
+    "leaf_id": "ped-neo-prematurity",
+    "name": "Prematurity Complications",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 32
+  },
+  {
+    "leaf_id": "ped-renal-nephrotic-psgn",
+    "name": "Pediatric Glomerular Disease",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 16
+  },
+  {
+    "leaf_id": "ped-neuro-febrile-seizure",
+    "name": "Febrile Seizures",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "ped-neuro-meningitis",
+    "name": "Pediatric Meningitis",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "ped-nutr-sam",
+    "name": "Severe Acute Malnutrition",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 8
+  },
+  {
+    "leaf_id": "ped-nutr-rickets-vitamins",
+    "name": "Rickets",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "ped-nutr-infant-feeding",
+    "name": "Infant Feeding",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 12
+  },
+  {
+    "leaf_id": "ped-onc-rheum",
+    "name": "Pediatric Malignancy",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 8
+  },
+  {
+    "leaf_id": "ped-ortho-ddh-perthes-sufe",
+    "name": "Pediatric Hip Disorders",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "ped-resp-pneumonia-bronchiol",
+    "name": "Pediatric Pneumonia",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 17
+  },
+  {
+    "leaf_id": "ped-resp-croup-fb-asthma",
+    "name": "Pediatric Upper Airway Obstruction",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 16
+  },
+  {
+    "leaf_id": "ped-tox-poisoning",
+    "name": "Pediatric Poisoning",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 19
+  },
+  {
+    "leaf_id": "psy-ocd",
+    "name": "Obsessive-Compulsive Disorder",
+    "specialty_track": "psychiatry",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 7
+  },
+  {
+    "leaf_id": "psy-panic-disorder",
+    "name": "Panic Disorder",
+    "specialty_track": "psychiatry",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "psy-adhd",
+    "name": "Attention-Deficit/Hyperactivity Disorder",
+    "specialty_track": "psychiatry",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "psy-bipolar-mania",
+    "name": "Bipolar Mania",
+    "specialty_track": "psychiatry",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 7
+  },
+  {
+    "leaf_id": "psy-mdd",
+    "name": "Major Depressive Disorder",
+    "specialty_track": "psychiatry",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "psy-suicide-risk",
+    "name": "Suicide Risk Assessment",
+    "specialty_track": "psychiatry",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "psy-dementia-lewy-alzheimer",
+    "name": "Major Neurocognitive Disorder",
+    "specialty_track": "psychiatry",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "psy-postpartum-blues-dep",
+    "name": "Postpartum Depression",
+    "specialty_track": "psychiatry",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "psy-postpartum-psychosis",
+    "name": "Postpartum Psychosis",
+    "specialty_track": "psychiatry",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "psy-delusional-antipsychotic",
+    "name": "Delusional Disorder",
+    "specialty_track": "psychiatry",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 10
+  },
+  {
+    "leaf_id": "psy-schizophrenia",
+    "name": "Schizophrenia",
+    "specialty_track": "psychiatry",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "psy-illness-anxiety",
+    "name": "Illness Anxiety Disorder",
+    "specialty_track": "psychiatry",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 7
+  },
+  {
+    "leaf_id": "psy-somatic-symptom",
+    "name": "Somatic Symptom Disorder",
+    "specialty_track": "psychiatry",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "psy-alcohol-withdrawal",
+    "name": "Alcohol Withdrawal",
+    "specialty_track": "psychiatry",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "psy-delirium-tremens",
+    "name": "Delirium Tremens",
+    "specialty_track": "psychiatry",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "psy-drug-withdrawal-seizure",
+    "name": "Drug-Induced Seizure",
+    "specialty_track": "psychiatry",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "derm-dermatitis-herpetiformis",
+    "name": "Dermatitis Herpetiformis",
+    "specialty_track": "dermatology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "derm-morbilliform-drug",
+    "name": "Morbilliform Drug Eruption",
+    "specialty_track": "dermatology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "derm-ten",
+    "name": "Toxic Epidermal Necrolysis (TEN)",
+    "specialty_track": "dermatology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 8
+  },
+  {
+    "leaf_id": "derm-xeroderma-pigmentosum",
+    "name": "Xeroderma Pigmentosum",
+    "specialty_track": "dermatology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "derm-genital-ulcers",
+    "name": "Genital Ulcer Disease",
+    "specialty_track": "dermatology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "derm-genital-warts",
+    "name": "Condyloma Acuminata",
+    "specialty_track": "dermatology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 8
+  },
+  {
+    "leaf_id": "derm-fungal-mycetoma",
+    "name": "Superficial Fungal Infections",
+    "specialty_track": "dermatology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "derm-leprosy",
+    "name": "Leprosy",
+    "specialty_track": "dermatology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "derm-viral-skin",
+    "name": "Viral Skin Infections",
+    "specialty_track": "dermatology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "derm-atopic-dermatitis",
+    "name": "Atopic Dermatitis",
+    "specialty_track": "dermatology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "derm-psoriasis",
+    "name": "Psoriasis",
+    "specialty_track": "dermatology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "derm-acne-rosacea",
+    "name": "Acne Vulgaris",
+    "specialty_track": "dermatology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "derm-vitiligo",
+    "name": "Vitiligo",
+    "specialty_track": "dermatology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "derm-melanoma",
+    "name": "Cutaneous Melanoma",
+    "specialty_track": "dermatology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "oph-conjunctivitis",
+    "name": "Conjunctivitis",
+    "specialty_track": "ophthalmology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "oph-trachoma",
+    "name": "Trachoma",
+    "specialty_track": "ophthalmology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "oph-fungal-keratitis",
+    "name": "Fungal Keratitis",
+    "specialty_track": "ophthalmology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "oph-hzo",
+    "name": "Herpes Zoster Ophthalmicus",
+    "specialty_track": "ophthalmology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "oph-chalazion",
+    "name": "Chalazion",
+    "specialty_track": "ophthalmology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "oph-acute-glaucoma",
+    "name": "Acute Angle-Closure Glaucoma",
+    "specialty_track": "ophthalmology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "oph-cataract",
+    "name": "Cataract",
+    "specialty_track": "ophthalmology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "oph-cn-palsy",
+    "name": "Ocular Cranial Nerve Palsies",
+    "specialty_track": "ophthalmology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "oph-visual-pathway",
+    "name": "Visual Pathway Lesions",
+    "specialty_track": "ophthalmology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "oph-chemical-burn",
+    "name": "Ocular Chemical Burn",
+    "specialty_track": "ophthalmology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "oph-ocular-trauma",
+    "name": "Ocular Trauma",
+    "specialty_track": "ophthalmology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "oph-refractive-errors",
+    "name": "Refractive Errors",
+    "specialty_track": "ophthalmology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "oph-orbital-cellulitis",
+    "name": "Orbital Cellulitis",
+    "specialty_track": "ophthalmology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "oph-leukocoria-retinoblastoma",
+    "name": "Retinoblastoma",
+    "specialty_track": "ophthalmology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "oph-diabetic-retinopathy",
+    "name": "Diabetic Retinopathy",
+    "specialty_track": "ophthalmology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "oph-htn-retino-pvd",
+    "name": "Hypertensive Retinopathy",
+    "specialty_track": "ophthalmology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "ent-parotid-mass",
+    "name": "Parotid Mass",
+    "specialty_track": "ent",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "ent-salivary-mass",
+    "name": "Salivary Gland Disorders",
+    "specialty_track": "ent",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 8
+  },
+  {
+    "leaf_id": "ent-airway-laryngomalacia",
+    "name": "Pediatric Airway Emergencies",
+    "specialty_track": "ent",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "ent-deep-neck-abscess",
+    "name": "Deep Neck Space Infections",
+    "specialty_track": "ent",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 13
+  },
+  {
+    "leaf_id": "ent-hearing-loss",
+    "name": "Hearing Loss",
+    "specialty_track": "ent",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "ent-ear-fb",
+    "name": "External Auditory Canal Foreign Body",
+    "specialty_track": "ent",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "ent-cholesteatoma",
+    "name": "Cholesteatoma",
+    "specialty_track": "ent",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "ent-aom",
+    "name": "Acute Otitis Media",
+    "specialty_track": "ent",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "ent-csom",
+    "name": "Chronic Suppurative Otitis Media",
+    "specialty_track": "ent",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "ent-glomus-tumor",
+    "name": "Glomus Tumor",
+    "specialty_track": "ent",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "ent-bppv",
+    "name": "Benign Paroxysmal Positional Vertigo (BPPV)",
+    "specialty_track": "ent",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "ent-nasal-trauma",
+    "name": "Nasal Bone Trauma",
+    "specialty_track": "ent",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "ent-epistaxis",
+    "name": "Epistaxis",
+    "specialty_track": "ent",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "ent-csf-rhinorrhea",
+    "name": "CSF Rhinorrhea",
+    "specialty_track": "ent",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "eth-surrogate-decisions",
+    "name": "Surrogate Decision-Making",
+    "specialty_track": "ethics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "eth-treatment-refusal",
+    "name": "Treatment Refusal",
+    "specialty_track": "ethics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "eth-confidentiality-nondisclosure",
+    "name": "Medical Confidentiality",
+    "specialty_track": "ethics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "eth-informed-consent-emergency",
+    "name": "Informed Consent",
+    "specialty_track": "ethics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 7
+  },
+  {
+    "leaf_id": "eth-boundaries-gifts-neutrality",
+    "name": "Professional Boundaries",
+    "specialty_track": "ethics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 7
+  },
+  {
+    "leaf_id": "eth-breaking-bad-news",
+    "name": "Breaking Bad News",
+    "specialty_track": "ethics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "eth-empathy",
+    "name": "Clinical Empathy",
+    "specialty_track": "ethics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 7
+  },
+  {
+    "leaf_id": "eth-brain-death",
+    "name": "Brain Death Determination",
+    "specialty_track": "ethics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "eth-organ-donation",
+    "name": "Organ Donation Ethics",
+    "specialty_track": "ethics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "eth-law-abortion-ethiopia",
+    "name": "Ethiopian Abortion Law",
+    "specialty_track": "ethics",
+    "exam_families": [
+      "ERMP_2027"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "eth-clinical-supervision",
+    "name": "Clinical Supervision",
+    "specialty_track": "ethics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 7
+  },
+  {
+    "leaf_id": "eth-conflict-resolution",
+    "name": "Interprofessional Conflict Resolution",
+    "specialty_track": "ethics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "eth-triage-ethics",
+    "name": "Disaster Triage Ethics",
+    "specialty_track": "ethics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 4
+  },
+  {
+    "leaf_id": "eth-resource-allocation",
+    "name": "Resource Allocation",
+    "specialty_track": "ethics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 6
+  },
+  {
+    "leaf_id": "eth-patient-safety",
+    "name": "Patient Safety",
+    "specialty_track": "ethics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 13
+  },
+  {
+    "leaf_id": "eth-error-disclosure",
+    "name": "Medical Error Disclosure",
+    "specialty_track": "ethics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "im-cardio-svt",
+    "name": "Supraventricular Tachycardia",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "im-cardio-vt-torsades",
+    "name": "Ventricular Tachycardia",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "im-cardio-dyslipidaemia",
+    "name": "Dyslipidaemia",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-endo-hhs",
+    "name": "Hyperosmolar Hyperglycemic State (HHS)",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "im-gi-dili",
+    "name": "Drug-Induced Liver Injury (DILI)",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "im-gi-colorectal-screening",
+    "name": "Colorectal Cancer Screening",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "im-gen-vitamins-nutrition",
+    "name": "Adult Micronutrient Deficiency",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "im-heme-microangiopathic-dic",
+    "name": "Thrombotic Microangiopathy (TTP/HUS)",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "im-id-dengue",
+    "name": "Dengue Fever",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "im-id-schistosomiasis",
+    "name": "Schistosomiasis",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-id-tropical-bacterial-helm",
+    "name": "Brucellosis",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "im-neph-rta",
+    "name": "Renal Tubular Acidosis",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "im-neph-pyelonephritis",
+    "name": "Pyelonephritis",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "im-neuro-multiple-sclerosis",
+    "name": "Multiple Sclerosis",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "im-neuro-headache-migraine",
+    "name": "Primary Headache Disorders",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "im-neuro-myasthenia",
+    "name": "Myasthenia Gravis",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "im-prev-smoking-cessation",
+    "name": "Smoking Cessation",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "im-prev-adult-screening",
+    "name": "Adult Preventive Screening",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "im-prev-adult-vaccination",
+    "name": "Adult Vaccination",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-pulm-ards",
+    "name": "Acute Respiratory Distress Syndrome",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "im-pulm-hap-vap",
+    "name": "Hospital-Acquired Pneumonia",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "im-pulm-pulmonary-hypertension",
+    "name": "Pulmonary Hypertension",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "im-pulm-lung-cancer",
+    "name": "Lung Cancer",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "im-pulm-tb-extrapulmonary",
+    "name": "Extrapulmonary Tuberculosis",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "im-pulm-pneumothorax",
+    "name": "Pneumothorax",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "sx-anes-rsi",
+    "name": "Rapid Sequence Intubation (RSI)",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "sx-neck-endocrine-other",
+    "name": "Neck Masses",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "sx-em-envenomation-bites",
+    "name": "Envenomation and Animal Bites",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "sx-gi-peritonitis",
+    "name": "Secondary Peritonitis",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "sx-thyroid-goiter",
+    "name": "Goiter",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "sx-gi-hydatid-cyst",
+    "name": "Hepatic Hydatid Cyst",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "sx-gi-liver-abscess",
+    "name": "Pyogenic Liver Abscess",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "sx-soft-abscess-drainage",
+    "name": "Abscess Drainage",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "sx-soft-necrotising-fasciitis",
+    "name": "Necrotising Fasciitis",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "sx-neuro-brain-tumours",
+    "name": "Brain Tumours",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "sx-ortho-hand-surgery",
+    "name": "Hand Surgery",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "sx-peds-cleft-lip-palate",
+    "name": "Cleft Lip and Palate",
+    "specialty_track": "surgery",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "obg-gyn-pelvic-pain",
+    "name": "Chronic Pelvic Pain",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "obg-obs-obstetric-anaesthesia",
+    "name": "Obstetric Anaesthesia",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "obg-obs-shoulder-dystocia",
+    "name": "Shoulder Dystocia",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "obg-obs-chorioamnionitis",
+    "name": "Chorioamnionitis",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "obg-obs-pprom",
+    "name": "Preterm Prelabour Rupture of Membranes (PPROM)",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 3
+  },
+  {
+    "leaf_id": "obg-obs-preterm-labour",
+    "name": "Preterm Labour",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "ped-cardio-acute-rheumatic-fever",
+    "name": "Acute Rheumatic Fever",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "ped-endo-short-stature",
+    "name": "Short Stature",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "ped-endo-cah",
+    "name": "Congenital Adrenal Hyperplasia (CAH)",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "ped-endo-precocious-puberty",
+    "name": "Precocious Puberty",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "ped-endo-congenital-hypothyroidism",
+    "name": "Congenital Hypothyroidism",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "ped-neo-hypoglycaemia",
+    "name": "Neonatal Hypoglycaemia",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "ped-neo-seizures",
+    "name": "Neonatal Seizures",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 5
+  },
+  {
+    "leaf_id": "psy-eating-disorders",
+    "name": "Eating Disorders",
+    "specialty_track": "psychiatry",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "psy-delirium",
+    "name": "Delirium",
+    "specialty_track": "psychiatry",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "psy-personality-disorders",
+    "name": "Personality Disorders",
+    "specialty_track": "psychiatry",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "psy-sleep-disorders",
+    "name": "Sleep Disorders",
+    "specialty_track": "psychiatry",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "psy-ptsd",
+    "name": "Post-Traumatic Stress Disorder (PTSD)",
+    "specialty_track": "psychiatry",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "derm-angioedema",
+    "name": "Angioedema",
+    "specialty_track": "dermatology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "derm-urticaria",
+    "name": "Urticaria",
+    "specialty_track": "dermatology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "derm-sjs",
+    "name": "Stevens-Johnson Syndrome (SJS)",
+    "specialty_track": "dermatology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "derm-alopecia",
+    "name": "Alopecia",
+    "specialty_track": "dermatology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "derm-scabies",
+    "name": "Scabies",
+    "specialty_track": "dermatology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "derm-contact-dermatitis",
+    "name": "Contact Dermatitis",
+    "specialty_track": "dermatology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "derm-bcc",
+    "name": "Basal Cell Carcinoma",
+    "specialty_track": "dermatology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "derm-scc",
+    "name": "Squamous Cell Carcinoma",
+    "specialty_track": "dermatology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "oph-optic-neuritis",
+    "name": "Optic Neuritis",
+    "specialty_track": "ophthalmology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "oph-strabismus",
+    "name": "Strabismus",
+    "specialty_track": "ophthalmology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "oph-amblyopia",
+    "name": "Amblyopia",
+    "specialty_track": "ophthalmology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "oph-retinal-detachment",
+    "name": "Retinal Detachment",
+    "specialty_track": "ophthalmology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "oph-uveitis",
+    "name": "Uveitis",
+    "specialty_track": "ophthalmology",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "ent-nasopharyngeal-cancer",
+    "name": "Nasopharyngeal Carcinoma",
+    "specialty_track": "ent",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "ent-laryngeal-cancer",
+    "name": "Laryngeal Cancer",
+    "specialty_track": "ent",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "ent-vocal-cord-palsy",
+    "name": "Vocal Cord Palsy",
+    "specialty_track": "ent",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 8
+  },
+  {
+    "leaf_id": "ent-tinnitus",
+    "name": "Tinnitus",
+    "specialty_track": "ent",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  },
+  {
+    "leaf_id": "ent-sinusitis",
+    "name": "Rhinosinusitis",
+    "specialty_track": "ent",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 2
+  }
+]
