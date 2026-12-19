@@ -368,7 +368,10 @@ class Phase2TestModeAndMigrationTest {
             repo.ensureSeeded()
 
             val all = db.vignetteDao().getAllOnce()
-            assertEquals(1417, all.size)
+            val baseItems = all.filterNot { it.id.startsWith("mcq-") }
+            val bundledMcqItems = all.filter { it.id.startsWith("mcq-") }
+            assertEquals(1417, baseItems.size)
+            assertTrue("Expected bundled qbank_mcq items to load", bundledMcqItems.size >= 15)
 
             val ermp2022 = all.filter { QBankSourceFilter.ERMP_2022.matches(it.id) }
             val emle2021 = all.filter { QBankSourceFilter.EMLE_2021.matches(it.id) }
@@ -434,7 +437,8 @@ class Phase2TestModeAndMigrationTest {
             repo.recordAttempt("emle_2021_q001", "internal_medicine", "B", isCorrect = false)
             repo.ensureSeeded()
             val upgradedAll = db.vignetteDao().getAllOnce()
-            assertEquals(1417, upgradedAll.size)
+            assertEquals(1417, upgradedAll.count { !it.id.startsWith("mcq-") })
+            assertEquals(bundledMcqItems.size, upgradedAll.count { it.id.startsWith("mcq-") })
             assertFalse(upgradedAll.any { it.id == "ermp_2022_q999_stale" || it.id == "emle_2021_q999_stale" })
             assertEquals(2, db.vignetteAttemptDao().getAllOnce().size)
 

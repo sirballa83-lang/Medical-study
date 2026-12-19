@@ -3,6 +3,7 @@ package com.example.data.local
 import android.content.Context
 import com.example.data.model.AnkiDeckSourceFormat
 import com.example.data.model.IncompleteLibraryImportCheckpoint
+import com.example.data.model.LabUnitSystem
 import com.example.data.model.PlannerExamTarget
 import com.example.data.model.ResourceHubCatalog
 import com.example.data.model.StudyPlannerState
@@ -36,9 +37,13 @@ private const val KEY_LAST_IMPORT_REMOVAL_ERROR = "last_imported_removal_error"
 private const val KEY_INCOMPLETE_LIBRARY_IMPORT_JSON = "incomplete_library_import_json"
 private const val KEY_INCOMPLETE_PDF_CONVERSION_JSON = "incomplete_pdf_conversion_json"
 private const val KEY_INCOMPLETE_ANKI_IMPORT_JSON = "incomplete_anki_import_json"
-private const val KEY_INCLUDE_DRAFTS_IN_TEST_MODE = "include_drafts_in_test_mode"
 private const val KEY_REVIEW_SCHEDULER_MODE = "review_scheduler_mode"
+private const val KEY_LAB_UNIT_SYSTEM = "lab_unit_system"
 private const val KEY_ANKI_IMPORTED_DECK_RECORDS_JSON = "anki_imported_deck_records_json"
+private const val KEY_QBANK_MCQ_BUNDLE_VERSION = "qbank_mcq_bundle_version"
+private const val KEY_QBANK_MCQ_SKIPPED_COUNT = "qbank_mcq_skipped_count"
+private const val KEY_QBANK_MCQ_FILES_COUNT = "qbank_mcq_files_count"
+private const val KEY_QBANK_MCQ_ADDED_COUNT = "qbank_mcq_added_count"
 
 data class AnkiImportedDeckRecord(
     val deckSlug: String,
@@ -99,14 +104,17 @@ class StudyPreferencesStore(context: Context) {
     private val _lastImportedRemoval = MutableStateFlow(loadLastImportedRemoval())
     val lastImportedRemoval: StateFlow<ImportedKnowledgeRemovalRecord?> = _lastImportedRemoval.asStateFlow()
 
-    private val _includeDraftsInTestMode = MutableStateFlow(loadIncludeDraftsInTestMode())
-    val includeDraftsInTestMode: StateFlow<Boolean> = _includeDraftsInTestMode.asStateFlow()
-
     private val _reviewSchedulerMode = MutableStateFlow(loadReviewSchedulerMode())
     val reviewSchedulerMode: StateFlow<ReviewSchedulerMode> = _reviewSchedulerMode.asStateFlow()
 
+    private val _labUnitSystem = MutableStateFlow(loadLabUnitSystem())
+    val labUnitSystem: StateFlow<LabUnitSystem> = _labUnitSystem.asStateFlow()
+
     private val _importedDeckRecords = MutableStateFlow(AnkiImportedDeckRecordPrefs.load(prefs))
     val importedDeckRecords: StateFlow<Map<String, AnkiImportedDeckRecord>> = _importedDeckRecords.asStateFlow()
+
+    private val _qbankMcqSkippedCount = MutableStateFlow(loadQBankMcqSkippedCount())
+    val qbankMcqSkippedCount: StateFlow<Int> = _qbankMcqSkippedCount.asStateFlow()
 
     fun setExamTarget(target: PlannerExamTarget) {
         prefs.edit().putString(KEY_PLANNER_TARGET, target.name).apply()
@@ -195,14 +203,43 @@ class StudyPreferencesStore(context: Context) {
         _lastImportedRemoval.value = record
     }
 
-    fun setIncludeDraftsInTestMode(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_INCLUDE_DRAFTS_IN_TEST_MODE, enabled).apply()
-        _includeDraftsInTestMode.value = enabled
-    }
-
     fun setReviewSchedulerMode(mode: ReviewSchedulerMode) {
         prefs.edit().putString(KEY_REVIEW_SCHEDULER_MODE, mode.name).apply()
         _reviewSchedulerMode.value = mode
+    }
+
+    fun setLabUnitSystem(unitSystem: LabUnitSystem) {
+        prefs.edit().putString(KEY_LAB_UNIT_SYSTEM, unitSystem.name).apply()
+        _labUnitSystem.value = unitSystem
+    }
+
+    fun getQBankMcqBundleVersion(): Int =
+        prefs.getInt(KEY_QBANK_MCQ_BUNDLE_VERSION, 0)
+
+    fun getQBankMcqFilesCount(): Int =
+        prefs.getInt(KEY_QBANK_MCQ_FILES_COUNT, 0)
+
+    fun getQBankMcqAddedCount(): Int =
+        prefs.getInt(KEY_QBANK_MCQ_ADDED_COUNT, 0)
+
+    fun setQBankMcqLoadMeta(
+        bundleVersion: Int,
+        filesScanned: Int,
+        addedCount: Int,
+        skippedCount: Int
+    ) {
+        val safeSkipped = skippedCount.coerceAtLeast(0)
+        prefs.edit()
+            .putInt(KEY_QBANK_MCQ_BUNDLE_VERSION, bundleVersion)
+            .putInt(KEY_QBANK_MCQ_FILES_COUNT, filesScanned.coerceAtLeast(0))
+            .putInt(KEY_QBANK_MCQ_ADDED_COUNT, addedCount.coerceAtLeast(0))
+            .putInt(KEY_QBANK_MCQ_SKIPPED_COUNT, safeSkipped)
+            .apply()
+        _qbankMcqSkippedCount.value = safeSkipped
+    }
+
+    fun reloadQBankMcqLoadMeta() {
+        _qbankMcqSkippedCount.value = loadQBankMcqSkippedCount()
     }
 
     fun getIncompleteLibraryImport(): IncompleteLibraryImportCheckpoint? =
@@ -352,12 +389,16 @@ class StudyPreferencesStore(context: Context) {
         )
     }
 
-    private fun loadIncludeDraftsInTestMode(): Boolean {
-        return prefs.getBoolean(KEY_INCLUDE_DRAFTS_IN_TEST_MODE, false)
-    }
-
     private fun loadReviewSchedulerMode(): ReviewSchedulerMode {
         return ReviewSchedulerMode.fromStored(prefs.getString(KEY_REVIEW_SCHEDULER_MODE, null))
+    }
+
+    private fun loadLabUnitSystem(): LabUnitSystem {
+        return LabUnitSystem.fromStored(prefs.getString(KEY_LAB_UNIT_SYSTEM, null))
+    }
+
+    private fun loadQBankMcqSkippedCount(): Int {
+        return prefs.getInt(KEY_QBANK_MCQ_SKIPPED_COUNT, 0).coerceAtLeast(0)
     }
 }
 

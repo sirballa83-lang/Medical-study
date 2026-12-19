@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,7 +35,9 @@ import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.RuleFolder
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.StrikethroughS
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -61,9 +64,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.AiVerificationKeys
@@ -75,6 +80,8 @@ import com.example.data.local.WrongAnswerLogEntity
 import com.example.data.model.ActiveTestBlockState
 import com.example.data.model.BlockMode
 import com.example.data.model.ExamTrack
+import com.example.data.model.LabUnitSystem
+import com.example.data.model.QBANK_PROGRESS_TARGET
 import com.example.data.model.QBankSourceFilter
 import com.example.data.model.QuestionBatchImportReport
 import com.example.data.model.SendToAiSourceRequest
@@ -82,9 +89,12 @@ import com.example.data.model.StudyMode
 import com.example.data.model.SubjectTrack
 import com.example.data.model.TestBlockResults
 import com.example.data.model.TimerOption
+import java.text.NumberFormat
+import java.util.Locale
 import com.example.ui.AiTaskState
 import com.example.ui.components.AiContentVerificationBar
 import com.example.ui.components.ErrorTypeTaggerCard
+import com.example.ui.components.LabReferenceSheet
 import com.example.ui.components.MarkVignetteVerifiedDialog
 import com.example.ui.components.OnCourseExplanationPanel
 import com.example.ui.components.QuestionBatchImportReportDialog
@@ -134,6 +144,8 @@ fun VignetteEngineScreen(
     onImportQuestionJsonUri: ((Uri) -> Unit)? = null,
     onDismissQuestionImportReport: () -> Unit = {},
     onMarkVignetteClinicianVerified: ((String, String) -> Unit)? = null,
+    labUnitSystem: LabUnitSystem = LabUnitSystem.CONVENTIONAL,
+    onSelectLabUnitSystem: (LabUnitSystem) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val vignettesById = remember(vignettes) { vignettes.associateBy { it.id } }
@@ -154,7 +166,9 @@ fun VignetteEngineScreen(
                 onPauseAndExitBlock = onPauseActiveBlock,
                 onTagWrongAnswer = onTagWrongAnswer,
                 onToggleVerified = onToggleVerified,
-                onNavigateSearch = onNavigateSearch
+                onNavigateSearch = onNavigateSearch,
+                labUnitSystem = labUnitSystem,
+                onSelectLabUnitSystem = onSelectLabUnitSystem
             )
         }
         return
@@ -180,6 +194,8 @@ fun VignetteEngineScreen(
     var sourceFilter by remember { mutableStateOf(QBankSourceFilter.ALL) }
     var visibleLimit by remember { mutableIntStateOf(30) }
     var verifyTargetVignette by remember { mutableStateOf<VignetteEntity?>(null) }
+    var showLabSheet by remember { mutableStateOf(false) }
+    var localLabUnitSystem by remember(labUnitSystem) { mutableStateOf(labUnitSystem) }
     val jsonPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -261,6 +277,9 @@ fun VignetteEngineScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
+                            val numberFormat = remember { NumberFormat.getIntegerInstance(Locale.US) }
+                            val totalFormatted = remember(vignettes.size) { numberFormat.format(vignettes.size) }
+                            val targetFormatted = remember { numberFormat.format(QBANK_PROGRESS_TARGET) }
                             Text(
                                 text = "OnCourse 5-Phase QBank",
                                 style = MaterialTheme.typography.headlineMedium
@@ -270,6 +289,28 @@ fun VignetteEngineScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(id = R.string.qbank_total_count_label, totalFormatted),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.testTag("qbank_db_total_label")
+                                )
+                                Text(
+                                    text = stringResource(
+                                        id = R.string.qbank_target_progress_label,
+                                        totalFormatted,
+                                        targetFormatted
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("qbank_target_label")
+                                )
+                            }
                         }
                         IconButton(
                             onClick = onNavigateSearch,
@@ -295,7 +336,9 @@ fun VignetteEngineScreen(
                     }
 
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
@@ -307,9 +350,18 @@ fun VignetteEngineScreen(
                             Text(if (showTestSetup) "Hide Test Setup" else "Test Mode Setup")
                         }
                         OutlinedButton(
+                            onClick = { showLabSheet = true },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("qbank_labs_button")
+                        ) {
+                            Icon(Icons.Default.Science, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("${stringResource(R.string.qbank_labs_button)} · ${localLabUnitSystem.shortLabel}")
+                        }
+                        OutlinedButton(
                             onClick = onNavigateWrongAnswers,
                             modifier = Modifier
-                                .weight(1f)
                                 .minimumInteractiveComponentSize()
                                 .testTag("qbank_wrong_answers_shortcut")
                         ) {
@@ -320,7 +372,6 @@ fun VignetteEngineScreen(
                         OutlinedButton(
                             onClick = onNavigateProgress,
                             modifier = Modifier
-                                .weight(1f)
                                 .minimumInteractiveComponentSize()
                                 .testTag("qbank_progress_shortcut")
                         ) {
@@ -696,6 +747,17 @@ fun VignetteEngineScreen(
             }
         )
     }
+
+    if (showLabSheet) {
+        LabReferenceSheet(
+            unitSystem = localLabUnitSystem,
+            onSelectUnitSystem = { next ->
+                localLabUnitSystem = next
+                onSelectLabUnitSystem(next)
+            },
+            onDismiss = { showLabSheet = false }
+        )
+    }
 }
 
 @Composable
@@ -738,6 +800,7 @@ private fun OnCourseVignetteCard(
         }
     }
     var hideSkippedTagger by remember(vignette.id) { mutableStateOf(false) }
+    var struckLetters by remember(vignette.id) { mutableStateOf<Set<String>>(emptySet()) }
     val answered = attempt != null
     val effectiveSelectedLetter = attempt?.selectedOption
         ?: uiState.selectedOptionIndex?.let { options.getOrNull(it)?.first }
@@ -896,64 +959,95 @@ private fun OnCourseVignetteCard(
                     options.forEachIndexed { idx, (letter, text) ->
                         val isSelected = effectiveSelectedLetter == letter
                         val isCorrect = vignette.correctOption == letter
+                        val isStruck = letter in struckLetters
 
                         val borderColor = when {
                             showRationale && isCorrect -> MaterialTheme.colorScheme.tertiary
                             showRationale && isSelected && !isCorrect -> MaterialTheme.colorScheme.error
+                            isStruck -> MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
                             else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
                         }
                         val containerColor = when {
                             showRationale && isCorrect -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
                             showRationale && isSelected && !isCorrect -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
+                            isStruck -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
                             else -> MaterialTheme.colorScheme.surface
                         }
 
                         Surface(
-                            onClick = {
-                                if (!isOptionLocked) {
-                                    uiState = uiState.selectOption(idx, StudyMode.PRACTICE)
-                                    onSelectOption(letter)
-                                }
-                            },
-                            enabled = !isOptionLocked,
                             shape = MaterialTheme.shapes.small,
                             color = containerColor,
                             border = BorderStroke(if (showRationale && (isCorrect || isSelected)) 1.5.dp else 1.dp, borderColor),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .minimumInteractiveComponentSize()
-                                .testTag("vignette_${vignette.id}_opt_$letter")
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.Top,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = "$letter.",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                SelectionContainer(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .clickable(enabled = !isOptionLocked) {
+                                            if (!isOptionLocked) {
+                                                if (isStruck) struckLetters = struckLetters - letter
+                                                uiState = uiState.selectOption(idx, StudyMode.PRACTICE)
+                                                onSelectOption(letter)
+                                            }
+                                        }
+                                        .testTag("vignette_${vignette.id}_opt_$letter")
+                                        .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)
+                                        .alpha(if (isStruck && !isSelected) 0.5f else 1f),
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = "$letter.",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        textDecoration = if (isStruck && !isSelected) TextDecoration.LineThrough else TextDecoration.None
+                                    )
                                     Text(
                                         text = text,
-                                        style = MaterialTheme.typography.bodyMedium
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        textDecoration = if (isStruck && !isSelected) TextDecoration.LineThrough else TextDecoration.None,
+                                        modifier = Modifier.weight(1f)
                                     )
+                                    if (showRationale && isCorrect) {
+                                        Icon(
+                                            imageVector = Icons.Default.CheckCircle,
+                                            contentDescription = "Correct option",
+                                            tint = MaterialTheme.colorScheme.tertiary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    } else if (showRationale && isSelected && !isCorrect) {
+                                        Icon(
+                                            imageVector = Icons.Default.ErrorOutline,
+                                            contentDescription = "Incorrect selection",
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
-                                if (showRationale && isCorrect) {
-                                    Icon(
-                                        imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = "Correct option",
-                                        tint = MaterialTheme.colorScheme.tertiary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                } else if (showRationale && isSelected && !isCorrect) {
-                                    Icon(
-                                        imageVector = Icons.Default.ErrorOutline,
-                                        contentDescription = "Incorrect selection",
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                if (!isOptionLocked) {
+                                    IconButton(
+                                        onClick = {
+                                            struckLetters = if (isStruck) struckLetters - letter else struckLetters + letter
+                                        },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("vignette_${vignette.id}_strike_$letter")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.StrikethroughS,
+                                            contentDescription = stringResource(
+                                                if (isStruck) R.string.qbank_unstrike_option_cd else R.string.qbank_strike_option_cd,
+                                                letter
+                                            ),
+                                            tint = if (isStruck) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

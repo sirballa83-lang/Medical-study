@@ -60,6 +60,7 @@ import com.example.data.local.StudyPreferencesStore
 import com.example.data.local.SummaryQuotaStore
 import android.provider.OpenableColumns
 import com.example.data.local.TutorMessageEntity
+import com.example.data.local.TutorStudioCoordinator
 import com.example.data.local.VignetteAttemptEntity
 import com.example.data.local.VignetteCaseDetailEntity
 import com.example.data.local.VignetteCitationAuditEntity
@@ -73,6 +74,7 @@ import com.example.data.model.AppSearchTarget
 import com.example.data.model.AppSearchUiState
 import com.example.data.model.BlockMode
 import com.example.data.model.ExamTrack
+import com.example.data.model.LabUnitSystem
 import com.example.data.model.IncompleteLibraryImportCheckpoint
 import com.example.data.model.LibraryImportState
 import com.example.data.model.LibrarySearchResult
@@ -93,7 +95,12 @@ import com.example.data.model.SubjectTrack
 import com.example.data.model.SummaryLength
 import com.example.data.model.TestBlockResults
 import com.example.data.model.TestSessionEngine
+import com.example.data.model.CaseAnalysisUiState
+import com.example.data.model.ErrorType
+import com.example.data.model.SocraticDrillUiState
+import com.example.data.model.TEST_BLOCK_SPOILER_BLOCK_MESSAGE
 import com.example.data.model.TimerOption
+import com.example.data.model.TutorAntiSpoilerGuard
 import com.example.data.local.SrsItemType
 import com.example.data.local.SrsStateV6Entity
 import com.example.data.local.toSrsMemoryState
@@ -218,12 +225,14 @@ class MedMasteryViewModel(
         .map { list -> list.associateBy { it.vignetteId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
-    val includeDraftsInTestMode: StateFlow<Boolean> = studyPrefsStore.includeDraftsInTestMode
+    val qbankMcqSkippedCount: StateFlow<Int> = studyPrefsStore.qbankMcqSkippedCount
 
     private val currentReviewScheduler: ReviewScheduler = CurrentReviewScheduler()
     private val fsrsV6ReviewScheduler: ReviewScheduler = FsrsV6Scheduler()
 
     val reviewSchedulerMode: StateFlow<ReviewSchedulerMode> = studyPrefsStore.reviewSchedulerMode
+
+    val labUnitSystem: StateFlow<LabUnitSystem> = studyPrefsStore.labUnitSystem
 
     val activeReviewScheduler: StateFlow<ReviewScheduler> = reviewSchedulerMode
         .map { mode ->
@@ -288,6 +297,38 @@ class MedMasteryViewModel(
 
     val libraryAskState: StateFlow<LibraryAskUiState>
         get() = askCoordinator.uiState
+
+    private val tutorStudioCoordinator by lazy {
+        TutorStudioCoordinator(
+            quotaStore = askQuotaStore,
+            generateDrillCaseCall = { topic, subject, exam ->
+                aiService.generateSocraticDrillCase(topic, subject, exam)
+            },
+            analyzeCaseCall = { caseText, subject, exam ->
+                aiService.analyzeClinicalCase(caseText, subject, exam)
+            },
+            onLogWrongAnswer = { log ->
+                repository.upsertWrongAnswerLog(log)
+                if (firestoreRepository != null) {
+                    syncPhase2PayloadIfSignedIn()
+                }
+            },
+            activeBlockProvider = { _activeBlockState.value },
+            vignettesByIdProvider = { vignettes.value.associateBy { it.id } }
+        )
+    }
+
+    val tutorDrillState: StateFlow<SocraticDrillUiState>
+        get() = tutorStudioCoordinator.drillState
+
+    val tutorCaseAnalysisState: StateFlow<CaseAnalysisUiState>
+        get() = tutorStudioCoordinator.caseAnalysisState
+
+    val tutorDrillRemainingToday: StateFlow<Int>
+        get() = tutorStudioCoordinator.drillRemainingToday
+
+    val tutorCaseRemainingToday: StateFlow<Int>
+        get() = tutorStudioCoordinator.caseRemainingToday
 
     private val sendToAiCoordinator = SendToAiCoordinator()
     val sendToAiState: StateFlow<SendToAiUiState>
@@ -463,6 +504,7 @@ class MedMasteryViewModel(
         viewModelScope.launch {
             try {
                 repository.prepareForGuestMode()
+                studyPrefsStore.reloadQBankMcqLoadMeta()
                 repository.getSavedGuestExamTrackOrNull()?.let { savedTrack ->
                     _selectedExamTrack.value = savedTrack
                 }
@@ -480,6 +522,7 @@ class MedMasteryViewModel(
             val isTransitionFromGuest = try {
                 repository.prepareForAuthenticatedUser(uid)
             } finally {
+                studyPrefsStore.reloadQBankMcqLoadMeta()
                 sessionPrepared.complete(Unit)
             }
             val guestSnapshot = if (isTransitionFromGuest) {
@@ -791,15 +834,10 @@ class MedMasteryViewModel(
             timerOption = timerOption,
             specificQuestionIds = specificQuestionIds,
             caseDetailsById = caseDetailsById.value,
-            filterByVerificationStatus = true,
-            includeDraftsInTestMode = includeDraftsInTestMode.value
+            filterByVerificationStatus = false
         )
         if (created == null) {
-            _blockLaunchMessage.value = if (mode == BlockMode.TEST && !includeDraftsInTestMode.value) {
-                "No clinician-verified questions match this block. Switch to Practice mode, verify questions, or enable \"Include drafts in Test mode\" in Settings."
-            } else {
-                "No matching questions found for this block configuration."
-            }
+            _blockLaunchMessage.value = "No matching questions found for this block configuration."
             return false
         }
         _blockLaunchMessage.value = null
@@ -1064,6 +1102,10 @@ class MedMasteryViewModel(
         studyPrefsStore.setReviewSchedulerMode(mode)
     }
 
+    fun setLabUnitSystem(unitSystem: LabUnitSystem) {
+        studyPrefsStore.setLabUnitSystem(unitSystem)
+    }
+
     fun reviewAnkiCardWithScheduler(
         cardId: String,
         grade: ReviewGrade,
@@ -1146,6 +1188,11 @@ class MedMasteryViewModel(
         val trimmed = prompt.trim()
         if (trimmed.isEmpty()) return
 
+        if (TutorAntiSpoilerGuard.isTestBlockActive(_activeBlockState.value)) {
+            _tutorState.value = AiTaskState.Error(TEST_BLOCK_SPOILER_BLOCK_MESSAGE)
+            return
+        }
+
         viewModelScope.launch {
             val modeLabel = when {
                 useHighThinking -> "High Thinking (Gemini 4 Carbon)"
@@ -1196,6 +1243,32 @@ class MedMasteryViewModel(
                 Log.e(TAG, "Tutor generation failed", e)
                 _tutorState.value = AiTaskState.Error(e.localizedMessage ?: "Failed to reach Gemini AI Tutor.")
             }
+        }
+    }
+
+    fun startOrNextSocraticDrill(topic: String, subjectTrack: SubjectTrack) {
+        viewModelScope.launch {
+            tutorStudioCoordinator.startOrNextDrill(
+                topic = topic,
+                subjectTrack = subjectTrack,
+                examTrack = _selectedExamTrack.value
+            )
+        }
+    }
+
+    fun selectSocraticDrillOption(letter: String, errorType: ErrorType = ErrorType.KNOWLEDGE_GAP) {
+        viewModelScope.launch {
+            tutorStudioCoordinator.selectDrillOption(letter = letter, errorType = errorType)
+        }
+    }
+
+    fun analyzeTutorCase(caseText: String, subjectTrack: SubjectTrack) {
+        viewModelScope.launch {
+            tutorStudioCoordinator.analyzeCase(
+                caseText = caseText,
+                subjectTrack = subjectTrack,
+                examTrack = _selectedExamTrack.value
+            )
         }
     }
 
@@ -2492,10 +2565,6 @@ class MedMasteryViewModel(
 
     fun clearQuestionImportReport() {
         _questionImportReport.value = null
-    }
-
-    fun setIncludeDraftsInTestMode(enabled: Boolean) {
-        studyPrefsStore.setIncludeDraftsInTestMode(enabled)
     }
 
     fun markVignetteClinicianVerified(vignetteId: String, verifiedBy: String) {

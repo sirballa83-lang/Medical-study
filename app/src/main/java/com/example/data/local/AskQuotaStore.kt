@@ -47,4 +47,26 @@ class AskQuotaStore(context: Context) {
         prefs.edit().putInt(key, next).commit()
         return (DAILY_ASK_REQUEST_LIMIT_PER_DOC - next).coerceIn(0, DAILY_ASK_REQUEST_LIMIT_PER_DOC)
     }
+
+    fun getRemainingToday(
+        bucketKey: String,
+        dailyLimit: Int,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Int {
+        val safeLimit = dailyLimit.coerceAtLeast(0)
+        val used = getUsedToday(bucketKey, nowMillis)
+        return (safeLimit - used).coerceIn(0, safeLimit)
+    }
+
+    fun recordRequestUsed(
+        bucketKey: String,
+        dailyLimit: Int,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Int {
+        val safeLimit = dailyLimit.coerceAtLeast(0)
+        val key = quotaKey(bucketKey, nowMillis)
+        val next = getUsedToday(bucketKey, nowMillis) + 1
+        prefs.edit().putInt(key, next).commit()
+        return (safeLimit - next).coerceIn(0, safeLimit)
+    }
 }

@@ -341,6 +341,10 @@ private fun MedMasteryAppShell(
     val selectedExamTrack by viewModel.selectedExamTrack.collectAsStateWithLifecycle()
     val selectedSubjectFilter by viewModel.selectedSubjectFilter.collectAsStateWithLifecycle()
     val tutorState by viewModel.tutorState.collectAsStateWithLifecycle()
+    val tutorDrillState by viewModel.tutorDrillState.collectAsStateWithLifecycle()
+    val tutorCaseAnalysisState by viewModel.tutorCaseAnalysisState.collectAsStateWithLifecycle()
+    val tutorDrillRemainingToday by viewModel.tutorDrillRemainingToday.collectAsStateWithLifecycle()
+    val tutorCaseRemainingToday by viewModel.tutorCaseRemainingToday.collectAsStateWithLifecycle()
     val generatorState by viewModel.generatorState.collectAsStateWithLifecycle()
     val transcriptState by viewModel.transcriptState.collectAsStateWithLifecycle()
     val ankiGenState by viewModel.ankiGenState.collectAsStateWithLifecycle()
@@ -377,6 +381,8 @@ private fun MedMasteryAppShell(
     val questionImportBusy by viewModel.questionImportBusy.collectAsStateWithLifecycle()
     val questionImportReport by viewModel.questionImportReport.collectAsStateWithLifecycle()
     val reviewSchedulerMode by viewModel.reviewSchedulerMode.collectAsStateWithLifecycle()
+    val qbankMcqSkippedCount by viewModel.qbankMcqSkippedCount.collectAsStateWithLifecycle()
+    val labUnitSystem by viewModel.labUnitSystem.collectAsStateWithLifecycle()
     val activeReviewScheduler by viewModel.activeReviewScheduler.collectAsStateWithLifecycle()
     val ankiSrsStatesByCardId by viewModel.ankiSrsStatesByCardId.collectAsStateWithLifecycle()
     val wrongAnswerSrsStatesByVignetteId by viewModel.wrongAnswerSrsStatesByVignetteId.collectAsStateWithLifecycle()
@@ -700,7 +706,9 @@ private fun MedMasteryAppShell(
                             questionImportReport = questionImportReport,
                             onImportQuestionJsonUri = viewModel::importQuestionJsonFromUri,
                             onDismissQuestionImportReport = viewModel::clearQuestionImportReport,
-                            onMarkVignetteClinicianVerified = viewModel::markVignetteClinicianVerified
+                            onMarkVignetteClinicianVerified = viewModel::markVignetteClinicianVerified,
+                            labUnitSystem = labUnitSystem,
+                            onSelectLabUnitSystem = viewModel::setLabUnitSystem
                         )
                     }
                     composable(AppDestination.WrongAnswers.route) {
@@ -786,7 +794,15 @@ private fun MedMasteryAppShell(
                             onClearChat = viewModel::clearTutorChat,
                             onNavigateSearch = { navigateTo(AppDestination.Search.route) },
                             targetMessageId = pendingTutorTargetMessageId,
-                            onTargetMessageHandled = viewModel::clearPendingTutorTarget
+                            onTargetMessageHandled = viewModel::clearPendingTutorTarget,
+                            drillState = tutorDrillState,
+                            caseAnalysisState = tutorCaseAnalysisState,
+                            drillRemainingToday = tutorDrillRemainingToday,
+                            caseRemainingToday = tutorCaseRemainingToday,
+                            isTestBlockActive = com.example.data.model.TutorAntiSpoilerGuard.isTestBlockActive(activeBlockState),
+                            onStartOrNextDrill = viewModel::startOrNextSocraticDrill,
+                            onSelectDrillOption = { letter -> viewModel.selectSocraticDrillOption(letter) },
+                            onAnalyzeCase = viewModel::analyzeTutorCase
                         )
                     }
                     composable(AppDestination.Anki.route) {
@@ -846,7 +862,8 @@ private fun MedMasteryAppShell(
                             searchIndexRebuildState = searchIndexRebuildState,
                             onRebuildSearchIndex = viewModel::rebuildSearchIndex,
                             reviewSchedulerMode = reviewSchedulerMode,
-                            onSelectReviewSchedulerMode = viewModel::setReviewSchedulerMode
+                            onSelectReviewSchedulerMode = viewModel::setReviewSchedulerMode,
+                            qbankMcqSkippedCount = qbankMcqSkippedCount
                         )
                     }
                 }
