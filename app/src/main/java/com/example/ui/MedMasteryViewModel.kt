@@ -74,6 +74,7 @@ import com.example.data.model.AppSearchTarget
 import com.example.data.model.AppSearchUiState
 import com.example.data.model.BlockMode
 import com.example.data.model.ExamTrack
+import com.example.data.model.LabUnitSystem
 import com.example.data.model.IncompleteLibraryImportCheckpoint
 import com.example.data.model.LibraryImportState
 import com.example.data.model.LibrarySearchResult
@@ -224,12 +225,14 @@ class MedMasteryViewModel(
         .map { list -> list.associateBy { it.vignetteId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
-    val includeDraftsInTestMode: StateFlow<Boolean> = studyPrefsStore.includeDraftsInTestMode
+    val qbankMcqSkippedCount: StateFlow<Int> = studyPrefsStore.qbankMcqSkippedCount
 
     private val currentReviewScheduler: ReviewScheduler = CurrentReviewScheduler()
     private val fsrsV6ReviewScheduler: ReviewScheduler = FsrsV6Scheduler()
 
     val reviewSchedulerMode: StateFlow<ReviewSchedulerMode> = studyPrefsStore.reviewSchedulerMode
+
+    val labUnitSystem: StateFlow<LabUnitSystem> = studyPrefsStore.labUnitSystem
 
     val activeReviewScheduler: StateFlow<ReviewScheduler> = reviewSchedulerMode
         .map { mode ->
@@ -501,6 +504,7 @@ class MedMasteryViewModel(
         viewModelScope.launch {
             try {
                 repository.prepareForGuestMode()
+                studyPrefsStore.reloadQBankMcqLoadMeta()
                 repository.getSavedGuestExamTrackOrNull()?.let { savedTrack ->
                     _selectedExamTrack.value = savedTrack
                 }
@@ -518,6 +522,7 @@ class MedMasteryViewModel(
             val isTransitionFromGuest = try {
                 repository.prepareForAuthenticatedUser(uid)
             } finally {
+                studyPrefsStore.reloadQBankMcqLoadMeta()
                 sessionPrepared.complete(Unit)
             }
             val guestSnapshot = if (isTransitionFromGuest) {
@@ -829,15 +834,10 @@ class MedMasteryViewModel(
             timerOption = timerOption,
             specificQuestionIds = specificQuestionIds,
             caseDetailsById = caseDetailsById.value,
-            filterByVerificationStatus = true,
-            includeDraftsInTestMode = includeDraftsInTestMode.value
+            filterByVerificationStatus = false
         )
         if (created == null) {
-            _blockLaunchMessage.value = if (mode == BlockMode.TEST && !includeDraftsInTestMode.value) {
-                "No clinician-verified questions match this block. Switch to Practice mode, verify questions, or enable \"Include drafts in Test mode\" in Settings."
-            } else {
-                "No matching questions found for this block configuration."
-            }
+            _blockLaunchMessage.value = "No matching questions found for this block configuration."
             return false
         }
         _blockLaunchMessage.value = null
@@ -1100,6 +1100,10 @@ class MedMasteryViewModel(
 
     fun setReviewSchedulerMode(mode: ReviewSchedulerMode) {
         studyPrefsStore.setReviewSchedulerMode(mode)
+    }
+
+    fun setLabUnitSystem(unitSystem: LabUnitSystem) {
+        studyPrefsStore.setLabUnitSystem(unitSystem)
     }
 
     fun reviewAnkiCardWithScheduler(
@@ -2561,10 +2565,6 @@ class MedMasteryViewModel(
 
     fun clearQuestionImportReport() {
         _questionImportReport.value = null
-    }
-
-    fun setIncludeDraftsInTestMode(enabled: Boolean) {
-        studyPrefsStore.setIncludeDraftsInTestMode(enabled)
     }
 
     fun markVignetteClinicianVerified(vignetteId: String, verifiedBy: String) {

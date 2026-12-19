@@ -94,6 +94,7 @@ fun SettingsScreen(
     onRebuildSearchIndex: () -> Unit,
     reviewSchedulerMode: ReviewSchedulerMode = ReviewSchedulerMode.CURRENT,
     onSelectReviewSchedulerMode: (ReviewSchedulerMode) -> Unit = {},
+    qbankMcqSkippedCount: Int = 0,
     isDebugBuild: Boolean = BuildConfig.DEBUG,
     modifier: Modifier = Modifier
 ) {
@@ -298,6 +299,18 @@ fun SettingsScreen(
                                     modifier = Modifier.testTag("last_imported_removal_caption")
                                 )
                             }
+
+                            HorizontalDivider()
+
+                            Text(
+                                text = stringResource(
+                                    id = R.string.settings_qbank_mcq_skipped_label,
+                                    qbankMcqSkippedCount
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("settings_qbank_mcq_skipped_count")
+                            )
                         }
                     }
                 }

@@ -144,4 +144,16 @@
     <string name="tutor_case_title">Case-Analysis Mode</string>
     <string name="tutor_case_analyze_button">Analyze case</string>
     <string name="tutor_case_copy_doc">Copy documentation summary</string>
+    <string name="qbank_labs_title">Lab Reference Values</string>
+    <string name="qbank_labs_search_placeholder">Search sodium, ABG, TSH, CSF…</string>
+    <string name="qbank_labs_button">Labs</string>
+    <string name="qbank_highlight_button">Highlight</string>
+    <string name="qbank_highlight_active_hint">Tap any sentence to highlight clues · Tap again to remove</string>
+    <string name="qbank_highlight_clear">Clear highlights</string>
+    <string name="qbank_strike_clear">Clear %1$d crossed</string>
+    <string name="qbank_strike_option_cd">Strike through option %1$s</string>
+    <string name="qbank_unstrike_option_cd">Remove strike-through on option %1$s</string>
+    <string name="qbank_total_count_label">%1$s questions in QBank</string>
+    <string name="qbank_target_progress_label">Target: %1$s / %2$s</string>
+    <string name="settings_qbank_mcq_skipped_label">Bundled QBank skipped items: %1$d</string>
 </resources>

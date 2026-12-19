@@ -292,19 +292,18 @@ object TestSessionEngine {
         }
     }
 
+    fun isConfidenceTagDraft(confidenceTag: String): Boolean =
+        confidenceTag.trim().equals("CHECK", ignoreCase = true)
+
     fun isVignetteEligibleForMode(
         vignetteId: String,
         mode: BlockMode,
         caseDetailsById: Map<String, VignetteCaseDetailEntity>,
-        includeDraftsInTestMode: Boolean
+        includeDraftsInTestMode: Boolean = true,
+        confidenceTag: String = ""
     ): Boolean {
         val status = effectiveVerificationStatus(caseDetailsById[vignetteId])
-        if (status == VignetteCaseDetailStatus.RETIRED) return false
-        return when (mode) {
-            BlockMode.PRACTICE,
-            BlockMode.PROBE -> true
-            BlockMode.TEST -> status == VignetteCaseDetailStatus.CLINICIAN_VERIFIED || includeDraftsInTestMode
-        }
+        return status != VignetteCaseDetailStatus.RETIRED
     }
 
     fun countEligibleVignettes(
@@ -313,7 +312,7 @@ object TestSessionEngine {
         sourceFilter: QBankSourceFilter,
         mode: BlockMode,
         caseDetailsById: Map<String, VignetteCaseDetailEntity>,
-        includeDraftsInTestMode: Boolean
+        includeDraftsInTestMode: Boolean = true
     ): Int {
         return allVignettes.count { v ->
             val matchesSubject = subjectFilter == null || v.subjectTrackId == subjectFilter.id
@@ -322,7 +321,8 @@ object TestSessionEngine {
                 vignetteId = v.id,
                 mode = mode,
                 caseDetailsById = caseDetailsById,
-                includeDraftsInTestMode = includeDraftsInTestMode
+                includeDraftsInTestMode = includeDraftsInTestMode,
+                confidenceTag = v.confidenceTag
             )
         }
     }
@@ -337,7 +337,7 @@ object TestSessionEngine {
         specificQuestionIds: List<String>? = null,
         caseDetailsById: Map<String, VignetteCaseDetailEntity> = emptyMap(),
         filterByVerificationStatus: Boolean = false,
-        includeDraftsInTestMode: Boolean = false,
+        includeDraftsInTestMode: Boolean = true,
         random: Random = Random.Default,
         nowMillis: Long = System.currentTimeMillis()
     ): ActiveTestBlockState? {
@@ -350,17 +350,8 @@ object TestSessionEngine {
             allVignettes.filter { v ->
                 val matchesSubject = subjectFilter == null || v.subjectTrackId == subjectFilter.id
                 val matchesSource = sourceFilter.matches(v.id)
-                val matchesVerification = if (filterByVerificationStatus) {
-                    isVignetteEligibleForMode(
-                        vignetteId = v.id,
-                        mode = mode,
-                        caseDetailsById = caseDetailsById,
-                        includeDraftsInTestMode = includeDraftsInTestMode
-                    )
-                } else {
-                    effectiveVerificationStatus(caseDetailsById[v.id]) != VignetteCaseDetailStatus.RETIRED
-                }
-                matchesSubject && matchesSource && matchesVerification
+                val isNotRetired = effectiveVerificationStatus(caseDetailsById[v.id]) != VignetteCaseDetailStatus.RETIRED
+                matchesSubject && matchesSource && isNotRetired
             }
         }
         if (pool.isEmpty()) return null

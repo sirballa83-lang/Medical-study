@@ -254,6 +254,11 @@ class MedRepository(
                     upsertAnkiCardsInIndex(SeedVignetteAndAnkiData.seedAnkiCards)
                 }
             }
+            BundledQBankLoader.loadBundledQBankIfNeeded(
+                context = context,
+                db = db,
+                prefsStore = StudyPreferencesStore(context)
+            )
         } catch (e: Exception) {
             Log.e(TAG, "Failed to seed local Room database", e)
         }

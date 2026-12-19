@@ -381,6 +381,8 @@ private fun MedMasteryAppShell(
     val questionImportBusy by viewModel.questionImportBusy.collectAsStateWithLifecycle()
     val questionImportReport by viewModel.questionImportReport.collectAsStateWithLifecycle()
     val reviewSchedulerMode by viewModel.reviewSchedulerMode.collectAsStateWithLifecycle()
+    val qbankMcqSkippedCount by viewModel.qbankMcqSkippedCount.collectAsStateWithLifecycle()
+    val labUnitSystem by viewModel.labUnitSystem.collectAsStateWithLifecycle()
     val activeReviewScheduler by viewModel.activeReviewScheduler.collectAsStateWithLifecycle()
     val ankiSrsStatesByCardId by viewModel.ankiSrsStatesByCardId.collectAsStateWithLifecycle()
     val wrongAnswerSrsStatesByVignetteId by viewModel.wrongAnswerSrsStatesByVignetteId.collectAsStateWithLifecycle()
@@ -704,7 +706,9 @@ private fun MedMasteryAppShell(
                             questionImportReport = questionImportReport,
                             onImportQuestionJsonUri = viewModel::importQuestionJsonFromUri,
                             onDismissQuestionImportReport = viewModel::clearQuestionImportReport,
-                            onMarkVignetteClinicianVerified = viewModel::markVignetteClinicianVerified
+                            onMarkVignetteClinicianVerified = viewModel::markVignetteClinicianVerified,
+                            labUnitSystem = labUnitSystem,
+                            onSelectLabUnitSystem = viewModel::setLabUnitSystem
                         )
                     }
                     composable(AppDestination.WrongAnswers.route) {
@@ -858,7 +862,8 @@ private fun MedMasteryAppShell(
                             searchIndexRebuildState = searchIndexRebuildState,
                             onRebuildSearchIndex = viewModel::rebuildSearchIndex,
                             reviewSchedulerMode = reviewSchedulerMode,
-                            onSelectReviewSchedulerMode = viewModel::setReviewSchedulerMode
+                            onSelectReviewSchedulerMode = viewModel::setReviewSchedulerMode,
+                            qbankMcqSkippedCount = qbankMcqSkippedCount
                         )
                     }
                 }
