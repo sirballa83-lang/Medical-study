@@ -2,14 +2,19 @@ package com.example.ui.screens
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Environment
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.URLUtil
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -29,10 +34,12 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -42,6 +49,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.R
+import org.json.JSONTokener
 import java.util.Locale
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -60,14 +69,51 @@ import java.util.Locale
 fun InAppBrowserScreen(
     initialUrl: String,
     onClose: () -> Unit,
+    openInBrowserOnFailure: Boolean = true,
+    onLaunchBrowserFallback: (Context, Uri) -> Boolean = ::launchDefaultBrowserFallback,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val latestOpenInBrowserOnFailure by rememberUpdatedState(openInBrowserOnFailure)
+    val latestLaunchBrowserFallback by rememberUpdatedState(onLaunchBrowserFallback)
+
     var currentUrl by remember(initialUrl) { mutableStateOf(initialUrl) }
     var pageTitle by remember { mutableStateOf("") }
     var progress by remember { mutableIntStateOf(0) }
     var isLoading by remember { mutableStateOf(true) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var showNoBrowserSignInBanner by remember(initialUrl) { mutableStateOf(false) }
+    var hasMainFrameError by remember(initialUrl) { mutableStateOf(false) }
+    var showLoadErrorBanner by remember(initialUrl) { mutableStateOf(false) }
+    var loadErrorUrl by remember(initialUrl) { mutableStateOf<String?>(null) }
+
+    val fallbackController = remember(initialUrl) {
+        InAppBrowserFallbackController(
+            openInBrowserOnFailureProvider = { latestOpenInBrowserOnFailure },
+            launchBrowser = { uri -> latestLaunchBrowserFallback(context, uri) },
+            onShowOpenedToast = {
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.in_app_browser_opened_in_browser_toast),
+                    Toast.LENGTH_SHORT
+                ).show()
+            },
+            onShowInAppError = { targetUrl ->
+                loadErrorUrl = targetUrl
+                showLoadErrorBanner = targetUrl != null
+            },
+            onShowSignInOpenedToast = {
+                Toast.makeText(
+                    context,
+                    "Opened sign-in in your browser.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            },
+            onShowNoBrowserSignInBanner = { show ->
+                showNoBrowserSignInBanner = show
+            }
+        )
+    }
 
     val isHttp = remember(currentUrl) {
         currentUrl.startsWith("http://", ignoreCase = true)
@@ -80,6 +126,9 @@ fun InAppBrowserScreen(
     // Back goes through WebView history before closing
     BackHandler(enabled = true) {
         if (webViewRef?.canGoBack() == true) {
+            hasMainFrameError = false
+            showNoBrowserSignInBanner = false
+            fallbackController.resetForNewNavigation()
             webViewRef?.goBack()
         } else {
             onClose()
@@ -117,6 +166,9 @@ fun InAppBrowserScreen(
                 IconButton(
                     onClick = {
                         if (webViewRef?.canGoBack() == true) {
+                            hasMainFrameError = false
+                            showNoBrowserSignInBanner = false
+                            fallbackController.resetForNewNavigation()
                             webViewRef?.goBack()
                         } else {
                             onClose()
@@ -195,6 +247,123 @@ fun InAppBrowserScreen(
             )
         }
 
+        // Sign-in block banner (shown ONLY when a Google sign-in block is detected and no browser can handle the intent)
+        if (!hasMainFrameError && !showLoadErrorBanner && showNoBrowserSignInBanner) {
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                tonalElevation = 2.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("in_app_browser_signin_banner")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(id = R.string.in_app_browser_no_browser_found),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            val uri = Uri.parse(currentUrl)
+                            if (latestLaunchBrowserFallback(context, uri)) {
+                                Toast.makeText(
+                                    context,
+                                    "Opened sign-in in your browser.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                showNoBrowserSignInBanner = false
+                            }
+                        },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("in_app_browser_signin_open_in_browser_button")
+                    ) {
+                        Text(stringResource(id = R.string.in_app_browser_open_in_browser))
+                    }
+                }
+            }
+        }
+
+        // Load failure banner when automatic browser fallback preference is OFF
+        if (showLoadErrorBanner) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                tonalElevation = 2.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("in_app_browser_load_error_banner")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = stringResource(id = R.string.in_app_browser_page_load_error_message),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val target = loadErrorUrl?.takeIf { it.isNotBlank() } ?: currentUrl
+                                hasMainFrameError = false
+                                showNoBrowserSignInBanner = false
+                                fallbackController.resetForNewNavigation()
+                                isLoading = true
+                                if (webViewRef?.url == target) {
+                                    webViewRef?.reload()
+                                } else {
+                                    webViewRef?.loadUrl(target)
+                                }
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("in_app_browser_retry_button")
+                        ) {
+                            Text("Retry")
+                        }
+                        Button(
+                            onClick = {
+                                val target = loadErrorUrl?.takeIf { it.isNotBlank() } ?: currentUrl
+                                val uri = Uri.parse(target)
+                                if (latestLaunchBrowserFallback(context, uri)) {
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.in_app_browser_opened_in_browser_toast),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("in_app_browser_open_in_browser_button")
+                        ) {
+                            Text(stringResource(id = R.string.in_app_browser_open_in_browser))
+                        }
+                    }
+                }
+            }
+        }
+
         // Full-screen WebView
         AndroidView(
             factory = { ctx ->
@@ -223,6 +392,12 @@ fun InAppBrowserScreen(
                     settings.setSupportMultipleWindows(false)
                     settings.javaScriptCanOpenWindowsAutomatically = false
 
+                    // Route downloads to DownloadManager
+                    setDownloadListener { url, _, contentDisposition, mimetype, _ ->
+                        fallbackController.markDownloadUrl(url)
+                        enqueueDownload(ctx, url, contentDisposition, mimetype)
+                    }
+
                     webChromeClient = object : WebChromeClient() {
                         override fun onProgressChanged(view: WebView?, newProgress: Int) {
                             progress = newProgress
@@ -241,30 +416,139 @@ fun InAppBrowserScreen(
                             if (!url.isNullOrBlank()) {
                                 currentUrl = url
                             }
+                            showNoBrowserSignInBanner = false
                             isLoading = true
                         }
 
                         override fun onPageFinished(view: WebView?, url: String?) {
-                            if (!url.isNullOrBlank()) {
+                            val resolvedUrl = if (!url.isNullOrBlank()) {
                                 currentUrl = url
+                                url
+                            } else {
+                                currentUrl
                             }
                             isLoading = false
                             val t = view?.title
-                            if (!t.isNullOrBlank()) {
+                            if (!t.isNullOrBlank() && t != resolvedUrl) {
                                 pageTitle = t
                             }
+                            if (!hasMainFrameError) {
+                                fallbackController.onPageFinishedCheckGoogleSignInBlock(
+                                    url = resolvedUrl,
+                                    pageText = pageTitle,
+                                    isErrorPage = hasMainFrameError
+                                )
+                                view?.evaluateJavascript(
+                                    "(function() { return document.body ? document.body.innerText : ''; })()"
+                                ) { res ->
+                                    if (!hasMainFrameError && currentUrl == resolvedUrl) {
+                                        val bodyText = decodeJsStringResult(res)
+                                        val combinedText = if (pageTitle.isNotBlank()) {
+                                            "$pageTitle\n$bodyText"
+                                        } else {
+                                            bodyText
+                                        }
+                                        fallbackController.onPageFinishedCheckGoogleSignInBlock(
+                                            url = resolvedUrl,
+                                            pageText = combinedText,
+                                            isErrorPage = hasMainFrameError
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        override fun onReceivedError(
+                            view: WebView?,
+                            request: WebResourceRequest?,
+                            error: WebResourceError?
+                        ) {
+                            val isMain = request?.isForMainFrame == true
+                            val failingUrl = request?.url?.toString() ?: view?.url ?: currentUrl
+                            val code = error?.errorCode ?: WebViewClient.ERROR_UNKNOWN
+                            if (isMain && !isCancelledLoadError(code, error?.description)) {
+                                hasMainFrameError = true
+                                showNoBrowserSignInBanner = false
+                            }
+                            fallbackController.onReceivedError(
+                                isForMainFrame = isMain,
+                                errorCode = code,
+                                description = error?.description,
+                                failingUrl = failingUrl
+                            )
+                        }
+
+                        @Deprecated("Deprecated in Java")
+                        override fun onReceivedError(
+                            view: WebView?,
+                            errorCode: Int,
+                            description: String?,
+                            failingUrl: String?
+                        ) {
+                            if (!isCancelledLoadError(errorCode, description)) {
+                                hasMainFrameError = true
+                                showNoBrowserSignInBanner = false
+                            }
+                            fallbackController.onReceivedError(
+                                isForMainFrame = true,
+                                errorCode = errorCode,
+                                description = description,
+                                failingUrl = failingUrl ?: currentUrl
+                            )
+                        }
+
+                        override fun onReceivedHttpError(
+                            view: WebView?,
+                            request: WebResourceRequest?,
+                            errorResponse: WebResourceResponse?
+                        ) {
+                            val isMain = request?.isForMainFrame == true
+                            val statusCode = errorResponse?.statusCode ?: return
+                            val failingUrl = request?.url?.toString() ?: view?.url ?: currentUrl
+                            if (isMain && statusCode >= 400) {
+                                hasMainFrameError = true
+                                showNoBrowserSignInBanner = false
+                            }
+                            fallbackController.onReceivedHttpError(
+                                isForMainFrame = isMain,
+                                statusCode = statusCode,
+                                failingUrl = failingUrl
+                            )
                         }
 
                         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                             val reqUri = request?.url ?: return false
-                            return handleInAppBrowserUri(ctx, reqUri)
+                            val urlStr = reqUri.toString()
+                            if (isDownloadableUrl(urlStr)) {
+                                fallbackController.markDownloadUrl(urlStr)
+                                enqueueDownload(ctx, urlStr)
+                                return true
+                            }
+                            val handled = handleInAppBrowserUri(ctx, reqUri)
+                            if (!handled && request?.isRedirect == false) {
+                                hasMainFrameError = false
+                                showNoBrowserSignInBanner = false
+                                fallbackController.resetForNewNavigation()
+                            }
+                            return handled
                         }
 
                         @Deprecated("Deprecated in Java")
                         override fun shouldOverrideUrlLoading(view: WebView?, urlString: String?): Boolean {
                             if (urlString.isNullOrBlank()) return false
+                            if (isDownloadableUrl(urlString)) {
+                                fallbackController.markDownloadUrl(urlString)
+                                enqueueDownload(ctx, urlString)
+                                return true
+                            }
                             val reqUri = Uri.parse(urlString)
-                            return handleInAppBrowserUri(ctx, reqUri)
+                            val handled = handleInAppBrowserUri(ctx, reqUri)
+                            if (!handled) {
+                                hasMainFrameError = false
+                                showNoBrowserSignInBanner = false
+                                fallbackController.resetForNewNavigation()
+                            }
+                            return handled
                         }
                     }
 
@@ -280,6 +564,188 @@ fun InAppBrowserScreen(
                 .weight(1f)
                 .testTag("in_app_browser_webview")
         )
+    }
+}
+
+internal class InAppBrowserFallbackController(
+    private val openInBrowserOnFailureProvider: () -> Boolean,
+    private val launchBrowser: (Uri) -> Boolean,
+    private val onShowOpenedToast: () -> Unit,
+    private val onShowInAppError: (String?) -> Unit,
+    private val onShowSignInOpenedToast: () -> Unit = {},
+    private val onShowNoBrowserSignInBanner: (Boolean) -> Unit = {}
+) {
+    private var fallbackHandledForNavigation = false
+    private var googleSignInHandledForNavigation = false
+    private val downloadUrls = mutableSetOf<String>()
+
+    fun resetForNewNavigation() {
+        fallbackHandledForNavigation = false
+        googleSignInHandledForNavigation = false
+        onShowInAppError(null)
+        onShowNoBrowserSignInBanner(false)
+    }
+
+    fun markDownloadUrl(url: String?) {
+        val clean = url?.trim().orEmpty()
+        if (clean.isNotEmpty()) {
+            downloadUrls.add(clean)
+        }
+    }
+
+    fun onPageFinishedCheckGoogleSignInBlock(
+        url: String,
+        pageText: String,
+        isErrorPage: Boolean
+    ): Boolean {
+        if (googleSignInHandledForNavigation) return false
+        if (!shouldShowGoogleSignInBanner(url = url, pageText = pageText, isErrorPage = isErrorPage)) {
+            return false
+        }
+        val uri = runCatching { Uri.parse(url.trim()) }.getOrNull() ?: return false
+        val scheme = uri.scheme?.lowercase(Locale.US).orEmpty()
+        if (scheme != "http" && scheme != "https") return false
+
+        googleSignInHandledForNavigation = true
+        val launched = launchBrowser(uri)
+        if (launched) {
+            onShowNoBrowserSignInBanner(false)
+            onShowSignInOpenedToast()
+        } else {
+            onShowNoBrowserSignInBanner(true)
+        }
+        return launched
+    }
+
+    fun onReceivedError(
+        isForMainFrame: Boolean,
+        errorCode: Int,
+        description: CharSequence?,
+        failingUrl: String?
+    ): Boolean {
+        if (!isForMainFrame) return false
+        if (isCancelledLoadError(errorCode, description)) return false
+        val targetUrl = failingUrl?.trim().orEmpty()
+        if (targetUrl.isNotEmpty() && (targetUrl in downloadUrls || isDownloadableUrl(targetUrl))) {
+            return false
+        }
+        return triggerFallback(targetUrl)
+    }
+
+    fun onReceivedHttpError(
+        isForMainFrame: Boolean,
+        statusCode: Int,
+        failingUrl: String?
+    ): Boolean {
+        if (!isForMainFrame) return false
+        if (statusCode != 401 && statusCode != 403) return false
+        val targetUrl = failingUrl?.trim().orEmpty()
+        if (targetUrl.isNotEmpty() && (targetUrl in downloadUrls || isDownloadableUrl(targetUrl))) {
+            return false
+        }
+        return triggerFallback(targetUrl)
+    }
+
+    private fun triggerFallback(targetUrl: String): Boolean {
+        if (fallbackHandledForNavigation) return false
+        val trimmed = targetUrl.trim()
+        val uri = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return false
+        val scheme = uri.scheme?.lowercase(Locale.US).orEmpty()
+        if (scheme != "http" && scheme != "https") return false
+
+        fallbackHandledForNavigation = true
+        return if (openInBrowserOnFailureProvider()) {
+            val launched = launchBrowser(uri)
+            if (launched) {
+                onShowOpenedToast()
+            }
+            true
+        } else {
+            onShowInAppError(trimmed)
+            false
+        }
+    }
+}
+
+internal fun isCancelledLoadError(errorCode: Int, description: CharSequence?): Boolean {
+    val desc = description?.toString()?.lowercase(Locale.US).orEmpty()
+    return desc.contains("err_aborted") ||
+        desc.contains("abort") ||
+        desc.contains("cancel")
+}
+
+internal fun shouldShowGoogleSignInBanner(
+    url: String,
+    pageText: String,
+    isErrorPage: Boolean = false
+): Boolean {
+    if (isErrorPage) return false
+    val host = runCatching { Uri.parse(url).host }.getOrNull()?.lowercase(Locale.US).orEmpty()
+    if (host != "accounts.google.com") return false
+    val normalized = pageText
+        .replace('\u2019', '\'')
+        .lowercase(Locale.US)
+    return normalized.contains("couldn't sign you in") ||
+        normalized.contains("disallowed")
+}
+
+internal fun decodeJsStringResult(rawResult: String?): String {
+    if (rawResult.isNullOrBlank() || rawResult == "null") return ""
+    return try {
+        (JSONTokener(rawResult).nextValue() as? String).orEmpty()
+    } catch (_: Exception) {
+        rawResult.removeSurrounding("\"")
+    }
+}
+
+internal fun launchDefaultBrowserFallback(context: Context, uri: Uri): Boolean {
+    val scheme = uri.scheme?.lowercase(Locale.US).orEmpty()
+    if (scheme != "http" && scheme != "https") return false
+    return try {
+        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+            if (context !is Activity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+        context.startActivity(intent)
+        true
+    } catch (_: Exception) {
+        Toast.makeText(
+            context,
+            context.getString(R.string.in_app_browser_no_browser_found),
+            Toast.LENGTH_SHORT
+        ).show()
+        false
+    }
+}
+
+internal fun isDownloadableUrl(url: String): Boolean {
+    val cleanUrl = url.substringBefore('?').substringBefore('#').lowercase(Locale.US)
+    return cleanUrl.endsWith(".pdf") || cleanUrl.endsWith(".zip") || cleanUrl.endsWith(".apkg")
+}
+
+internal fun enqueueDownload(
+    context: Context,
+    url: String,
+    contentDisposition: String? = null,
+    mimeType: String? = null
+) {
+    try {
+        val uri = Uri.parse(url)
+        val request = DownloadManager.Request(uri).apply {
+            val guessedFileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
+            setTitle(guessedFileName)
+            setDescription("Downloading file…")
+            setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            runCatching {
+                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, guessedFileName)
+            }
+        }
+        val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+        dm?.enqueue(request)
+        Toast.makeText(context, "Download started.", Toast.LENGTH_SHORT).show()
+    } catch (_: Exception) {
+        Toast.makeText(context, "Download started.", Toast.LENGTH_SHORT).show()
     }
 }
 

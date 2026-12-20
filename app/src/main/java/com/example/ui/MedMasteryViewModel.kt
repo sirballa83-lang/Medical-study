@@ -271,6 +271,8 @@ class MedMasteryViewModel(
 
     val labUnitSystem: StateFlow<LabUnitSystem> = studyPrefsStore.labUnitSystem
 
+    val openInBrowserOnFailure: StateFlow<Boolean> = studyPrefsStore.openInBrowserOnFailure
+
     val activeReviewScheduler: StateFlow<ReviewScheduler> = reviewSchedulerMode
         .map { mode ->
             if (mode == ReviewSchedulerMode.FSRS_V6) fsrsV6ReviewScheduler else currentReviewScheduler
@@ -1304,6 +1306,10 @@ class MedMasteryViewModel(
 
     fun setLabUnitSystem(unitSystem: LabUnitSystem) {
         studyPrefsStore.setLabUnitSystem(unitSystem)
+    }
+
+    fun setOpenInBrowserOnFailure(enabled: Boolean) {
+        studyPrefsStore.setOpenInBrowserOnFailure(enabled)
     }
 
     fun reviewAnkiCardWithScheduler(

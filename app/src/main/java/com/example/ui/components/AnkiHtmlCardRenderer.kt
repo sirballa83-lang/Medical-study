@@ -37,6 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.R
+import com.example.ui.util.ExternalLinkOpener
 import com.example.data.local.AnkiDeckMediaStore
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -522,6 +523,7 @@ fun AnkiHtmlCardWebView(
     minHeightDp: Int = ANKI_CARD_MIN_HEIGHT_DP,
     maxHeightDp: Int = ANKI_CARD_MAX_HEIGHT_DP,
     onCardTap: (() -> Unit)? = null,
+    onOpenUrl: ((String) -> Unit)? = null,
     testTag: String? = null,
     modifier: Modifier = Modifier
 ) {
@@ -531,6 +533,7 @@ fun AnkiHtmlCardWebView(
     val borderColorArgb = MaterialTheme.colorScheme.outlineVariant.toArgb()
     val headerBgArgb = MaterialTheme.colorScheme.surfaceVariant.toArgb()
     val latestOnCardTap by rememberUpdatedState(onCardTap)
+    val latestOnOpenUrl by rememberUpdatedState(onOpenUrl)
     val latestMediaDir by rememberUpdatedState(mediaDir)
     val safeMinHeightDp = minHeightDp.coerceAtLeast(16)
     val safeMaxHeightDp = maxHeightDp.coerceAtLeast(safeMinHeightDp)
@@ -633,10 +636,38 @@ fun AnkiHtmlCardWebView(
                             override fun shouldOverrideUrlLoading(
                                 view: WebView?,
                                 request: WebResourceRequest?
-                            ): Boolean = true
+                            ): Boolean {
+                                val uri = request?.url ?: return true
+                                val scheme = uri.scheme?.lowercase(Locale.US)
+                                if (scheme == "http" || scheme == "https") {
+                                    val urlString = uri.toString()
+                                    val customOpener = latestOnOpenUrl
+                                    if (customOpener != null) {
+                                        customOpener(urlString)
+                                    } else {
+                                        ExternalLinkOpener.open(context, urlString)
+                                    }
+                                    return true
+                                }
+                                return true
+                            }
 
                             @Deprecated("Deprecated in Java")
-                            override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean = true
+                            override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                                if (url.isNullOrBlank()) return true
+                                val uri = Uri.parse(url)
+                                val scheme = uri.scheme?.lowercase(Locale.US)
+                                if (scheme == "http" || scheme == "https") {
+                                    val customOpener = latestOnOpenUrl
+                                    if (customOpener != null) {
+                                        customOpener(url)
+                                    } else {
+                                        ExternalLinkOpener.open(context, url)
+                                    }
+                                    return true
+                                }
+                                return true
+                            }
 
                             override fun shouldInterceptRequest(
                                 view: WebView?,
@@ -708,7 +739,12 @@ fun AnkiHtmlCardWebView(
                                 }
                                 MotionEvent.ACTION_UP -> {
                                     v.parent?.requestDisallowInterceptTouchEvent(false)
-                                    if (!moved) {
+                                    val hr = (v as? WebView)?.hitTestResult
+                                    val isAnchor = hr != null && (
+                                        hr.type == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
+                                        hr.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+                                    )
+                                    if (!moved && !isAnchor) {
                                         latestOnCardTap?.invoke()
                                     }
                                 }

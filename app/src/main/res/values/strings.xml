@@ -182,4 +182,16 @@
     <string name="in_app_browser_unsupported_scheme">This link type can\'t open in the app.</string>
     <string name="in_app_browser_close_cd">Close in-app browser</string>
     <string name="in_app_browser_back_cd">Back in browser history</string>
+    <string name="in_app_browser_signin_block_title">Sign-in blocked</string>
+    <string name="in_app_browser_signin_block_desc">Sign-in requires a secure browser tab.</string>
+    <string name="in_app_browser_open_custom_tab">Open in Chrome</string>
+    <string name="in_app_browser_install_chrome">Install Chrome to sign in to this page.</string>
+    <string name="in_app_browser_download_started">Download started.</string>
+    <string name="settings_links_title">Links</string>
+    <string name="settings_open_in_browser_on_failure_title">Open in browser if the app can\'t load a page</string>
+    <string name="settings_open_in_browser_on_failure_desc">Open failing pages or blocked sign-in in your default browser.</string>
+    <string name="in_app_browser_opened_in_browser_toast">Opened in your browser because the app couldn\'t load this page.</string>
+    <string name="in_app_browser_no_browser_found">No browser found on this device.</string>
+    <string name="in_app_browser_page_load_error_message">This page didn\'t load in the app.</string>
+    <string name="in_app_browser_open_in_browser">Open in browser</string>
 </resources>
