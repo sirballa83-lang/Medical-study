@@ -1,8 +1,8 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -60,20 +60,28 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.local.AiVerificationKeys
 import com.example.data.local.VignetteEntity
@@ -84,8 +92,10 @@ import com.example.data.model.ErrorType
 import com.example.data.model.LabUnitSystem
 import com.example.data.model.QBankSourceFilter
 import com.example.data.model.SendToAiSourceRequest
+import com.example.data.model.ShuffledOption
 import com.example.data.model.SubjectTrack
 import com.example.data.model.TestBlockResults
+import com.example.data.model.TestBlockTimerState
 import com.example.data.model.TestResultItem
 import com.example.data.model.TestSessionEngine
 import com.example.data.model.TimerOption
@@ -96,6 +106,8 @@ import com.example.ui.components.LabReferenceSheet
 import com.example.ui.components.OnCourseExplanationPanel
 import com.example.ui.state.VignetteUiState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
 
 @Composable
@@ -295,6 +307,19 @@ fun TestModeSetupCard(
     }
 }
 
+@Immutable
+private data class StableIntSet(val values: Set<Int> = emptySet())
+
+@Immutable
+private data class StableStringSet(val values: Set<String> = emptySet())
+
+@Immutable
+private data class StableShuffledOptions(val items: List<ShuffledOption> = emptyList())
+
+private val TEST_BLOCK_HEADER_HEIGHT = 88.dp
+private val TEST_BLOCK_TIMER_WIDTH_WITH_COUNTDOWN = 128.dp
+private val TEST_BLOCK_TIMER_WIDTH_ELAPSED_ONLY = 76.dp
+
 @Composable
 fun ActiveTestBlockView(
     blockState: ActiveTestBlockState,
@@ -313,6 +338,8 @@ fun ActiveTestBlockView(
     onNavigateSearch: () -> Unit = {},
     labUnitSystem: LabUnitSystem = LabUnitSystem.CONVENTIONAL,
     onSelectLabUnitSystem: (LabUnitSystem) -> Unit = {},
+    timerStateFlow: StateFlow<TestBlockTimerState>? = null,
+    onQuestionAreaRecomposed: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var showReviewSheet by remember { mutableStateOf(false) }
@@ -323,25 +350,49 @@ fun ActiveTestBlockView(
     var struckByQuestionId by remember(blockState.id) { mutableStateOf<Map<String, Set<String>>>(emptyMap()) }
     var hideSkippedErrorTagger by remember(blockState.currentIndex, blockState.currentQuestionId()) { mutableStateOf(false) }
 
+    val latestOnTickTimer by rememberUpdatedState(onTickTimer)
+    val latestOnPersistBlockNow by rememberUpdatedState(onPersistBlockNow)
+    val latestOnPauseAndExitBlock by rememberUpdatedState(onPauseAndExitBlock)
+
+    val fallbackTimerFlow = remember(blockState.id) {
+        MutableStateFlow(TestBlockTimerState.fromBlockState(blockState))
+    }
+    LaunchedEffect(
+        blockState.id,
+        blockState.currentIndex,
+        blockState.remainingSecondsOnCurrent,
+        blockState.isSubmitted,
+        timerStateFlow
+    ) {
+        if (timerStateFlow == null) {
+            fallbackTimerFlow.value = TestBlockTimerState.fromBlockState(blockState)
+        }
+    }
+    val effectiveTimerFlow = timerStateFlow ?: fallbackTimerFlow
+
     BackHandler {
-        onPersistBlockNow()
-        onPauseAndExitBlock()
+        latestOnPersistBlockNow()
+        latestOnPauseAndExitBlock()
     }
 
     DisposableEffect(blockState.id) {
-        onDispose { onPersistBlockNow() }
+        onDispose { latestOnPersistBlockNow() }
     }
 
     // 1-second timer ticker (tracks elapsed time & countdown timeout when enabled)
     LaunchedEffect(blockState.id, blockState.isSubmitted) {
         while (!blockState.isSubmitted) {
             delay(1000L)
-            onTickTimer()
+            latestOnTickTimer()
         }
     }
 
-    val currentQId = blockState.currentQuestionId()
-    val currentVignette = currentQId?.let { vignettesById[it] }
+    val currentQId by remember(blockState.questionIds, blockState.currentIndex) {
+        derivedStateOf { blockState.currentQuestionId() }
+    }
+    val currentVignette = remember(currentQId, vignettesById) {
+        currentQId?.let { vignettesById[it] }
+    }
     if (currentVignette == null) {
         Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -354,9 +405,12 @@ fun ActiveTestBlockView(
         return
     }
 
-    val shuffledOptions = remember(currentVignette.id, blockState.shuffledOrders[currentVignette.id]) {
-        TestSessionEngine.displayOptionsFor(currentVignette, blockState.shuffledOrders[currentVignette.id])
+    val currentShuffledOrder = blockState.shuffledOrders[currentVignette.id]
+    val shuffledOptions = remember(currentVignette.id, currentShuffledOrder) {
+        TestSessionEngine.displayOptionsFor(currentVignette, currentShuffledOrder)
     }
+    val stableShuffledOptions = remember(shuffledOptions) { StableShuffledOptions(shuffledOptions) }
+
     val selectedOriginalOpt = blockState.selectedOptions[currentVignette.id]
     val hasSelection = !selectedOriginalOpt.isNullOrBlank() && selectedOriginalOpt != TestSessionEngine.UNANSWERED_OPTION
     val initialSelectedIdx = remember(currentVignette.id, selectedOriginalOpt, shuffledOptions) {
@@ -389,554 +443,199 @@ fun ActiveTestBlockView(
             else -> uiState
         }
     }
+
     val effectiveSelectedOriginal = selectedOriginalOpt
         ?.takeIf { it.isNotBlank() && it != TestSessionEngine.UNANSWERED_OPTION }
         ?: uiState.selectedOptionIndex?.let { shuffledOptions.getOrNull(it)?.originalLetter }
     val isOptionsRevealed = uiState.optionsRevealed || hasSelection || blockState.isSubmitted
     val isOptionLocked = uiState.isOptionLocked || blockState.isSubmitted
-    val isFlagged = currentVignette.id in blockState.flaggedIds
+    val isFlagged = remember(blockState.flaggedIds, currentVignette.id) {
+        currentVignette.id in blockState.flaggedIds
+    }
     val revealAnswerAndExplanation = uiState.showRationale || TestSessionEngine.shouldShowExplanationAndAnswer(
         mode = blockState.mode,
         isSubmitted = blockState.isSubmitted,
         hasSelectionForQuestion = hasSelection
     )
     val showProbeCard = blockState.mode != BlockMode.TEST || blockState.isSubmitted
+    val isWrongSelection = effectiveSelectedOriginal != null &&
+        !effectiveSelectedOriginal.equals(currentVignette.correctOption, ignoreCase = true)
+    val showErrorTagger = revealAnswerAndExplanation && isWrongSelection && !hideSkippedErrorTagger
+
     val existingWrongLog = remember(wrongAnswerLogs, currentVignette.id) {
         wrongAnswerLogs.firstOrNull { it.vignetteId == currentVignette.id }
+    }
+    val subjectName = remember(currentVignette.subjectTrackId) {
+        SubjectTrack.entries.find { it.id == currentVignette.subjectTrackId }?.displayName
+            ?: currentVignette.subjectTrackId
+    }
+    val sourceLabel = remember(currentVignette.id) {
+        QBankSourceFilter.fromVignetteId(currentVignette.id).label
+    }
+    val verifyKey = remember(currentVignette.id) {
+        AiVerificationKeys.vignette(currentVignette.id)
+    }
+    val isVignetteVerified = remember(verifiedKeys, verifyKey) {
+        verifyKey in verifiedKeys
+    }
+
+    val currentHighlights = remember(highlightsByQuestionId, currentVignette.id) {
+        highlightsByQuestionId[currentVignette.id].orEmpty()
+    }
+    val stableHighlights = remember(currentHighlights) { StableIntSet(currentHighlights) }
+    val currentStruck = remember(struckByQuestionId, currentVignette.id) {
+        struckByQuestionId[currentVignette.id].orEmpty()
+    }
+    val stableStruck = remember(currentStruck) { StableStringSet(currentStruck) }
+
+    val progressText by remember(blockState.mode, blockState.currentIndex, blockState.questionIds.size) {
+        derivedStateOf {
+            "${blockState.mode.label} · Q ${blockState.currentIndex + 1} / ${blockState.questionIds.size}"
+        }
+    }
+    val progressFraction by remember(blockState.currentIndex, blockState.questionIds.size) {
+        derivedStateOf {
+            (blockState.currentIndex + 1).toFloat() / blockState.questionIds.size.coerceAtLeast(1)
+        }
+    }
+    val flaggedCount = blockState.flaggedIds.size
+    val canGoPrev = blockState.currentIndex > 0
+    val canGoNext = blockState.currentIndex < blockState.questionIds.lastIndex
+
+    // Scroll reset keyed strictly on the current question id (never on timer or whole block state)
+    val questionBodyScrollState = rememberScrollState()
+    LaunchedEffect(currentVignette.id) {
+        questionBodyScrollState.scrollTo(0)
+    }
+
+    val latestHighlights by rememberUpdatedState(currentHighlights)
+    val latestStruck by rememberUpdatedState(currentStruck)
+    val latestUiState by rememberUpdatedState(uiState)
+    val latestMode by rememberUpdatedState(blockState.mode)
+    val latestIsSubmitted by rememberUpdatedState(blockState.isSubmitted)
+    val latestIsOptionLocked by rememberUpdatedState(isOptionLocked)
+    val latestVignette by rememberUpdatedState(currentVignette)
+    val latestOnToggleVerified by rememberUpdatedState(onToggleVerified)
+    val latestOnToggleFlag by rememberUpdatedState(onToggleFlag)
+    val latestOnSelectOption by rememberUpdatedState(onSelectOption)
+
+    val handleToggleHighlight = remember(currentVignette.id) {
+        { idx: Int ->
+            val curr = latestHighlights
+            val nextSet = if (idx in curr) curr - idx else curr + idx
+            highlightsByQuestionId = highlightsByQuestionId + (currentVignette.id to nextSet)
+        }
+    }
+    val handleToggleVerifiedForQuestion = remember(verifyKey) {
+        { verified: Boolean -> latestOnToggleVerified(verifyKey, verified) }
+    }
+    val handleToggleProbe = remember(currentVignette.id) {
+        { uiState = latestUiState.toggleSocraticProbe(latestMode, latestIsSubmitted) }
+    }
+    val handleSkipErrorTagger = remember(currentVignette.id) {
+        { hideSkippedErrorTagger = true }
+    }
+    val handleToggleFlagForQuestion = remember(currentVignette.id) {
+        { latestOnToggleFlag(currentVignette.id) }
+    }
+    val handleOpenReview = remember { { showReviewSheet = true } }
+    val handleRevealOptions = remember(currentVignette.id) {
+        { uiState = latestUiState.revealOptions() }
+    }
+    val handleSelectDisplayOption = remember(currentVignette.id) {
+        { idx: Int, originalLetter: String ->
+            if (!latestIsOptionLocked) {
+                val curr = latestStruck
+                if (originalLetter in curr) {
+                    struckByQuestionId = struckByQuestionId + (currentVignette.id to (curr - originalLetter))
+                }
+                uiState = latestUiState.selectOption(idx, latestMode, latestIsSubmitted)
+                latestOnSelectOption(latestVignette, originalLetter)
+            }
+        }
+    }
+    val handleToggleStrike = remember(currentVignette.id) {
+        { originalLetter: String ->
+            val curr = latestStruck
+            val next = if (originalLetter in curr) curr - originalLetter else curr + originalLetter
+            struckByQuestionId = struckByQuestionId + (currentVignette.id to next)
+        }
     }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .widthIn(max = 840.dp)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        // Top HUD: Progress, Timer, Flag, Review, Submit
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-            shape = MaterialTheme.shapes.medium,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "${blockState.mode.label} · Q ${blockState.currentIndex + 1} / ${blockState.questionIds.size}",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.testTag("active_block_progress")
-                    )
+        // 1. Fixed-height header: block progress, isolated monospaced timer, controls, progress bar
+        TestBlockHeader(
+            progressText = progressText,
+            progressFraction = progressFraction,
+            isFlagged = isFlagged,
+            flaggedCount = flaggedCount,
+            timerStateFlow = effectiveTimerFlow,
+            isTimerEnabledFallback = blockState.isTimerEnabled(),
+            onNavigateSearch = onNavigateSearch,
+            onToggleFlag = handleToggleFlagForQuestion,
+            onOpenReview = handleOpenReview
+        )
 
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (blockState.isTimerEnabled()) {
-                            val urgent = blockState.remainingSecondsOnCurrent <= 10
-                            Surface(
-                                color = if (urgent) {
-                                    MaterialTheme.colorScheme.errorContainer
-                                } else {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                },
-                                shape = MaterialTheme.shapes.small,
-                                modifier = Modifier.testTag("active_block_timer")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Timer,
-                                        contentDescription = "Remaining seconds",
-                                        modifier = Modifier.size(15.dp),
-                                        tint = if (urgent) {
-                                            MaterialTheme.colorScheme.error
-                                        } else {
-                                            MaterialTheme.colorScheme.onPrimaryContainer
-                                        }
-                                    )
-                                    Text(
-                                        text = "${blockState.remainingSecondsOnCurrent}s",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (urgent) {
-                                            MaterialTheme.colorScheme.onErrorContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.onPrimaryContainer
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        IconButton(
-                            onClick = onNavigateSearch,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("test_block_top_search_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Search,
-                                contentDescription = stringResource(id = R.string.cd_search)
-                            )
-                        }
-
-                        IconButton(
-                            onClick = { onToggleFlag(currentVignette.id) },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("flag_question_button")
-                        ) {
-                            Icon(
-                                imageVector = if (isFlagged) Icons.Default.Flag else Icons.Default.OutlinedFlag,
-                                contentDescription = if (isFlagged) "Unmark for review" else "Mark for review",
-                                tint = if (isFlagged) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        OutlinedButton(
-                            onClick = { showReviewSheet = true },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("open_block_review_button")
-                        ) {
-                            Text("Review (${blockState.flaggedIds.size})")
-                        }
-                    }
-                }
-
-                val progress = (blockState.currentIndex + 1).toFloat() / blockState.questionIds.size.coerceAtLeast(1)
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        }
-
-        // Scrollable Question Body (reset to top on Next/Prev question)
-        val questionBodyScrollState = rememberScrollState()
-        LaunchedEffect(blockState.currentIndex, currentVignette.id) {
-            questionBodyScrollState.scrollTo(0)
-        }
-        Column(
+        // 2. Single scrollable question area (exactly one verticalScroll, no LazyColumn/nested scroll/animations)
+        TestBlockQuestionArea(
+            vignette = currentVignette,
+            subjectName = subjectName,
+            sourceLabel = sourceLabel,
+            isFlagged = isFlagged,
+            highlightMode = highlightMode,
+            highlightedIndices = stableHighlights,
+            isVerified = isVignetteVerified,
+            showProbeCard = showProbeCard,
+            socraticProbeVisible = uiState.socraticProbeVisible,
+            revealAnswerAndExplanation = revealAnswerAndExplanation,
+            showErrorTagger = showErrorTagger,
+            existingWrongLog = existingWrongLog,
+            optionCount = shuffledOptions.size,
+            isOptionLocked = isOptionLocked,
+            showLabSheet = showLabSheet,
+            localLabUnitSystemLabel = localLabUnitSystem.shortLabel,
+            hasHighlights = currentHighlights.isNotEmpty(),
+            struckCount = currentStruck.size,
+            scrollState = questionBodyScrollState,
+            onToggleHighlight = handleToggleHighlight,
+            onOpenLabSheet = { showLabSheet = true },
+            onToggleHighlightMode = { highlightMode = !highlightMode },
+            onClearHighlights = { highlightsByQuestionId = highlightsByQuestionId - currentVignette.id },
+            onClearStruck = { struckByQuestionId = struckByQuestionId - currentVignette.id },
+            onToggleVerified = handleToggleVerifiedForQuestion,
+            onToggleProbe = handleToggleProbe,
+            onTagWrongAnswer = onTagWrongAnswer,
+            onSkipErrorTagger = handleSkipErrorTagger,
+            onRecomposed = onQuestionAreaRecomposed,
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(questionBodyScrollState),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            val subjectName = SubjectTrack.entries.find { it.id == currentVignette.subjectTrackId }?.displayName
-                ?: currentVignette.subjectTrackId
-            val sourceLabel = QBankSourceFilter.fromVignetteId(currentVignette.id).label
-
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            shape = MaterialTheme.shapes.extraSmall
-                        ) {
-                            Text(
-                                text = "$subjectName · $sourceLabel",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
-                        if (isFlagged) {
-                            Text(
-                                text = "FLAGGED",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.secondary
-                            )
-                        }
-                    }
-
-                    val currentHighlights = highlightsByQuestionId[currentVignette.id].orEmpty()
-                    val currentStruck = struckByQuestionId[currentVignette.id].orEmpty()
-
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SelectionContainer {
-                            Text(text = currentVignette.title, style = MaterialTheme.typography.titleMedium)
-                        }
-
-                        if (currentVignette.isAiGenerated) {
-                            val vKey = AiVerificationKeys.vignette(currentVignette.id)
-                            AiContentVerificationBar(
-                                isVerified = vKey in verifiedKeys,
-                                onToggleVerified = { onToggleVerified(vKey, it) },
-                                switchTestTag = "verify_block_vignette_${currentVignette.id}"
-                            )
-                        }
-
-                        HighlightableStemText(
-                            stem = currentVignette.clinicalVignette,
-                            highlightMode = highlightMode,
-                            highlightedIndices = currentHighlights,
-                            onToggleHighlight = { idx ->
-                                val nextSet = if (idx in currentHighlights) currentHighlights - idx else currentHighlights + idx
-                                highlightsByQuestionId = highlightsByQuestionId + (currentVignette.id to nextSet)
-                            },
-                            clauseTagPrefix = "block_stem_clause",
-                            modifier = Modifier.testTag("block_stem_text")
-                        )
-                    }
-
-                    // Socratic Probe hint: visible on demand in Practice, visible before options in Probe, hidden in Test until submit
-                    if (showProbeCard) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
-                            shape = MaterialTheme.shapes.small,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("block_probe_card")
-                        ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Lightbulb,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.secondary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Text("Phase 1 · Probe", style = MaterialTheme.typography.titleSmall)
-                                    }
-                                    TextButton(
-                                        onClick = {
-                                            uiState = uiState.toggleSocraticProbe(blockState.mode, blockState.isSubmitted)
-                                        },
-                                        modifier = Modifier.testTag("block_probe_toggle")
-                                    ) {
-                                        Text(if (uiState.socraticProbeVisible) "Hide Hint" else "Show Hint")
-                                    }
-                                }
-                                AnimatedVisibility(visible = uiState.socraticProbeVisible) {
-                                    SelectionContainer {
-                                        Text(
-                                            text = currentVignette.phase1ProbeHint,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            modifier = Modifier
-                                                .padding(top = 4.dp)
-                                                .testTag("block_probe_hint_text")
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Shuffled options (hidden behind Initialize Logic Matrix until tapped; locked in Practice/Probe once chosen)
-                    if (!isOptionsRevealed) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            shape = MaterialTheme.shapes.small,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.qbank_anti_spoiler_hint),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Button(
-                                    onClick = { uiState = uiState.revealOptions() },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("block_init_logic_matrix")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Visibility,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(stringResource(R.string.qbank_initialize_logic_matrix))
-                                }
-                            }
-                        }
-                    } else {
-                        val currentStruckForOpts = struckByQuestionId[currentVignette.id].orEmpty()
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            shuffledOptions.forEachIndexed { idx, opt ->
-                                val isSelected = effectiveSelectedOriginal == opt.originalLetter
-                                val isCorrect = currentVignette.correctOption.equals(opt.originalLetter, ignoreCase = true)
-                                val isStruck = opt.originalLetter in currentStruckForOpts
-
-                                val borderColor = when {
-                                    revealAnswerAndExplanation && isCorrect -> MaterialTheme.colorScheme.tertiary
-                                    revealAnswerAndExplanation && isSelected && !isCorrect -> MaterialTheme.colorScheme.error
-                                    !revealAnswerAndExplanation && isSelected -> MaterialTheme.colorScheme.primary
-                                    isStruck -> MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-                                    else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
-                                }
-                                val containerColor = when {
-                                    revealAnswerAndExplanation && isCorrect ->
-                                        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
-                                    revealAnswerAndExplanation && isSelected && !isCorrect ->
-                                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
-                                    !revealAnswerAndExplanation && isSelected ->
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                                    isStruck ->
-                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                                    else -> MaterialTheme.colorScheme.surface
-                                }
-
-                                Surface(
-                                    shape = MaterialTheme.shapes.small,
-                                    color = containerColor,
-                                    border = BorderStroke(if (isSelected || (revealAnswerAndExplanation && isCorrect)) 1.5.dp else 1.dp, borderColor),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .minimumInteractiveComponentSize()
-                                                .clickable(enabled = !isOptionLocked) {
-                                                    if (!isOptionLocked) {
-                                                        // Selecting an option automatically clears its strike-through
-                                                        if (isStruck) {
-                                                            struckByQuestionId = struckByQuestionId + (currentVignette.id to (currentStruckForOpts - opt.originalLetter))
-                                                        }
-                                                        uiState = uiState.selectOption(idx, blockState.mode, blockState.isSubmitted)
-                                                        onSelectOption(currentVignette, opt.originalLetter)
-                                                    }
-                                                }
-                                                .testTag("block_option_${opt.displayLetter}")
-                                                .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)
-                                                .alpha(if (isStruck && !isSelected) 0.5f else 1f),
-                                            verticalAlignment = Alignment.Top,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            Text(
-                                                text = "${opt.displayLetter}.",
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                textDecoration = if (isStruck && !isSelected) TextDecoration.LineThrough else TextDecoration.None
-                                            )
-                                            Text(
-                                                text = opt.text,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                textDecoration = if (isStruck && !isSelected) TextDecoration.LineThrough else TextDecoration.None,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            if (revealAnswerAndExplanation && isCorrect) {
-                                                Icon(
-                                                    imageVector = Icons.Default.CheckCircle,
-                                                    contentDescription = "Correct option",
-                                                    tint = MaterialTheme.colorScheme.tertiary,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            } else if (revealAnswerAndExplanation && isSelected && !isCorrect) {
-                                                Icon(
-                                                    imageVector = Icons.Default.ErrorOutline,
-                                                    contentDescription = "Incorrect selection",
-                                                    tint = MaterialTheme.colorScheme.error,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-                                        }
-                                        if (!isOptionLocked) {
-                                            IconButton(
-                                                onClick = {
-                                                    val next = if (isStruck) {
-                                                        currentStruckForOpts - opt.originalLetter
-                                                    } else {
-                                                        currentStruckForOpts + opt.originalLetter
-                                                    }
-                                                    struckByQuestionId = struckByQuestionId + (currentVignette.id to next)
-                                                },
-                                                modifier = Modifier
-                                                    .minimumInteractiveComponentSize()
-                                                    .testTag("block_strike_${opt.displayLetter}")
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.StrikethroughS,
-                                                    contentDescription = stringResource(
-                                                        if (isStruck) R.string.qbank_unstrike_option_cd else R.string.qbank_strike_option_cd,
-                                                        opt.displayLetter
-                                                    ),
-                                                    tint = if (isStruck) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Immediate 5-phase explanation + error-tagger in Practice/Probe modes (never Test mode before submit)
-                    if (revealAnswerAndExplanation) {
-                        val isWrongSelection = effectiveSelectedOriginal != null &&
-                            !effectiveSelectedOriginal.equals(currentVignette.correctOption, ignoreCase = true)
-                        if (isWrongSelection && !hideSkippedErrorTagger) {
-                            ErrorTypeTaggerCard(
-                                vignetteId = currentVignette.id,
-                                existingLog = existingWrongLog,
-                                onSaveTagAndNote = onTagWrongAnswer,
-                                onSkip = { hideSkippedErrorTagger = true }
-                            )
-                        }
-                        OnCourseExplanationPanel(
-                            vignette = currentVignette,
-                            optionCount = shuffledOptions.size,
-                            modifier = Modifier.testTag("active_block_explanation")
-                        )
-                    }
-                }
-            }
-        }
-
-        // One-hand Thumb Controls Dock: Utility Strip (Labs, Highlight, Clears) + Navigation Strip
-        val activeHighlights = highlightsByQuestionId[currentVignette.id].orEmpty()
-        val activeStruck = struckByQuestionId[currentVignette.id].orEmpty()
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-            tonalElevation = 2.dp,
-            shape = MaterialTheme.shapes.medium,
-            modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    FilterChip(
-                        selected = showLabSheet,
-                        onClick = { showLabSheet = true },
-                        leadingIcon = {
-                            Icon(Icons.Default.Science, contentDescription = null, modifier = Modifier.size(16.dp))
-                        },
-                        label = { Text("${stringResource(R.string.qbank_labs_button)} · ${localLabUnitSystem.shortLabel}") },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("block_labs_button")
-                    )
-                    FilterChip(
-                        selected = highlightMode,
-                        onClick = { highlightMode = !highlightMode },
-                        leadingIcon = {
-                            Icon(Icons.Default.BorderColor, contentDescription = null, modifier = Modifier.size(16.dp))
-                        },
-                        label = { Text(stringResource(R.string.qbank_highlight_button)) },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("block_highlight_toggle")
-                    )
-                    if (activeHighlights.isNotEmpty()) {
-                        TextButton(
-                            onClick = {
-                                highlightsByQuestionId = highlightsByQuestionId - currentVignette.id
-                            },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("block_highlight_clear")
-                        ) {
-                            Text(stringResource(R.string.qbank_highlight_clear))
-                        }
-                    }
-                    if (activeStruck.isNotEmpty() && !isOptionLocked) {
-                        TextButton(
-                            onClick = {
-                                struckByQuestionId = struckByQuestionId - currentVignette.id
-                            },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("block_strike_clear")
-                        ) {
-                            Text(stringResource(R.string.qbank_strike_clear, activeStruck.size))
-                        }
-                    }
-                }
+        )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(
-                        onClick = { onGoToQuestion(blockState.currentIndex - 1) },
-                        enabled = blockState.currentIndex > 0,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("block_prev_button")
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Prev")
-                    }
-
-                    if (blockState.currentIndex < blockState.questionIds.lastIndex) {
-                        OutlinedButton(
-                            onClick = { onGoToQuestion(blockState.currentIndex + 1) },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("block_next_button")
-                        ) {
-                            Text("Next")
-                            Spacer(Modifier.width(4.dp))
-                            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
-                        }
-                    }
-
-                    Spacer(Modifier.weight(1f))
-
-                    Button(
-                        onClick = onSubmitBlock,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("submit_block_button")
-                    ) {
-                        Text("Submit block")
-                    }
-                }
-            }
-        }
+        // 3. Fixed bottom area (outside scroll area): option list + Prev/Next/Submit bar
+        TestBlockBottomDock(
+            options = stableShuffledOptions,
+            isOptionsRevealed = isOptionsRevealed,
+            isOptionLocked = isOptionLocked,
+            revealAnswerAndExplanation = revealAnswerAndExplanation,
+            correctOptionLetter = currentVignette.correctOption,
+            effectiveSelectedOriginal = effectiveSelectedOriginal,
+            struckOptions = stableStruck,
+            canGoPrev = canGoPrev,
+            canGoNext = canGoNext,
+            onRevealOptions = handleRevealOptions,
+            onSelectOption = handleSelectDisplayOption,
+            onToggleStrike = handleToggleStrike,
+            onPrev = { onGoToQuestion(blockState.currentIndex - 1) },
+            onNext = { onGoToQuestion(blockState.currentIndex + 1) },
+            onSubmitBlock = onSubmitBlock
+        )
     }
 
     if (showLabSheet) {
@@ -965,6 +664,630 @@ fun ActiveTestBlockView(
             onDismiss = { showReviewSheet = false }
         )
     }
+}
+
+@Composable
+private fun TestBlockHeader(
+    progressText: String,
+    progressFraction: Float,
+    isFlagged: Boolean,
+    flaggedCount: Int,
+    timerStateFlow: StateFlow<TestBlockTimerState>,
+    isTimerEnabledFallback: Boolean,
+    onNavigateSearch: () -> Unit,
+    onToggleFlag: () -> Unit,
+    onOpenReview: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+        shape = MaterialTheme.shapes.medium,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(TEST_BLOCK_HEADER_HEIGHT)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(32.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = progressText,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                        .testTag("active_block_progress")
+                )
+
+                TestBlockTimerBadge(
+                    timerStateFlow = timerStateFlow,
+                    reserveCountdownWidth = isTimerEnabledFallback
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                LinearProgressIndicator(
+                    progress = { progressFraction },
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 4.dp)
+                )
+
+                IconButton(
+                    onClick = onNavigateSearch,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("test_block_top_search_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = stringResource(id = R.string.cd_search)
+                    )
+                }
+
+                IconButton(
+                    onClick = onToggleFlag,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("flag_question_button")
+                ) {
+                    Icon(
+                        imageVector = if (isFlagged) Icons.Default.Flag else Icons.Default.OutlinedFlag,
+                        contentDescription = if (isFlagged) "Unmark for review" else "Mark for review",
+                        tint = if (isFlagged) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onOpenReview,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("open_block_review_button")
+                ) {
+                    Text("Review ($flaggedCount)", maxLines = 1, softWrap = false)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TestBlockTimerBadge(
+    timerStateFlow: StateFlow<TestBlockTimerState>,
+    reserveCountdownWidth: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val timerState by timerStateFlow.collectAsStateWithLifecycle()
+    val showCountdown = timerState.isTimerEnabled
+    val urgent = showCountdown && timerState.remainingSeconds <= 10
+    val boxWidth = if (reserveCountdownWidth || showCountdown) {
+        TEST_BLOCK_TIMER_WIDTH_WITH_COUNTDOWN
+    } else {
+        TEST_BLOCK_TIMER_WIDTH_ELAPSED_ONLY
+    }
+    val displayText = if (showCountdown) {
+        "${formatTimerMmSs(timerState.remainingSeconds)} / ${formatTimerMmSs(timerState.elapsedSecondsOnCurrent)}"
+    } else {
+        formatTimerMmSs(timerState.elapsedSecondsOnCurrent)
+    }
+
+    val baseTimerStyle = MaterialTheme.typography.labelLarge
+    val timerTextStyle = remember(baseTimerStyle) {
+        baseTimerStyle.copy(
+            fontFamily = FontFamily.Monospace,
+            fontFeatureSettings = "tnum",
+            fontWeight = FontWeight.Bold
+        )
+    }
+
+    Surface(
+        color = if (urgent) {
+            MaterialTheme.colorScheme.errorContainer
+        } else {
+            MaterialTheme.colorScheme.primaryContainer
+        },
+        shape = MaterialTheme.shapes.small,
+        modifier = modifier
+            .width(boxWidth)
+            .height(28.dp)
+            .testTag("active_block_timer")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Timer,
+                contentDescription = if (showCountdown) "Remaining and elapsed time" else "Elapsed time",
+                modifier = Modifier.size(14.dp),
+                tint = if (urgent) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                }
+            )
+            Text(
+                text = displayText,
+                style = timerTextStyle,
+                color = if (urgent) {
+                    MaterialTheme.colorScheme.onErrorContainer
+                } else {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                },
+                maxLines = 1,
+                softWrap = false,
+                textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun TestBlockQuestionArea(
+    vignette: VignetteEntity,
+    subjectName: String,
+    sourceLabel: String,
+    isFlagged: Boolean,
+    highlightMode: Boolean,
+    highlightedIndices: StableIntSet,
+    isVerified: Boolean,
+    showProbeCard: Boolean,
+    socraticProbeVisible: Boolean,
+    revealAnswerAndExplanation: Boolean,
+    showErrorTagger: Boolean,
+    existingWrongLog: WrongAnswerLogEntity?,
+    optionCount: Int,
+    isOptionLocked: Boolean,
+    showLabSheet: Boolean,
+    localLabUnitSystemLabel: String,
+    hasHighlights: Boolean,
+    struckCount: Int,
+    scrollState: ScrollState,
+    onToggleHighlight: (Int) -> Unit,
+    onOpenLabSheet: () -> Unit,
+    onToggleHighlightMode: () -> Unit,
+    onClearHighlights: () -> Unit,
+    onClearStruck: () -> Unit,
+    onToggleVerified: (Boolean) -> Unit,
+    onToggleProbe: () -> Unit,
+    onTagWrongAnswer: (vignetteId: String, errorType: String, note: String) -> Unit,
+    onSkipErrorTagger: () -> Unit,
+    onRecomposed: (() -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    if (onRecomposed != null) {
+        SideEffect { onRecomposed() }
+    }
+
+    Column(
+        modifier = modifier
+            .verticalScroll(scrollState)
+            .testTag("block_question_scroll_area"),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = MaterialTheme.shapes.extraSmall
+                    ) {
+                        Text(
+                            text = "$subjectName · $sourceLabel",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                    if (isFlagged) {
+                        Text(
+                            text = "FLAGGED",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                }
+
+                SelectionContainer {
+                    Text(text = vignette.title, style = MaterialTheme.typography.titleMedium)
+                }
+
+                if (vignette.isAiGenerated) {
+                    AiContentVerificationBar(
+                        isVerified = isVerified,
+                        onToggleVerified = onToggleVerified,
+                        switchTestTag = "verify_block_vignette_${vignette.id}"
+                    )
+                }
+
+                HighlightableStemText(
+                    stem = vignette.clinicalVignette,
+                    highlightMode = highlightMode,
+                    highlightedIndices = highlightedIndices.values,
+                    onToggleHighlight = onToggleHighlight,
+                    clauseTagPrefix = "block_stem_clause",
+                    modifier = Modifier.testTag("block_stem_text")
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterChip(
+                        selected = showLabSheet,
+                        onClick = onOpenLabSheet,
+                        leadingIcon = {
+                            Icon(Icons.Default.Science, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        label = { Text("${stringResource(R.string.qbank_labs_button)} · $localLabUnitSystemLabel") },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("block_labs_button")
+                    )
+                    FilterChip(
+                        selected = highlightMode,
+                        onClick = onToggleHighlightMode,
+                        leadingIcon = {
+                            Icon(Icons.Default.BorderColor, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        label = { Text(stringResource(R.string.qbank_highlight_button)) },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("block_highlight_toggle")
+                    )
+                    if (hasHighlights) {
+                        TextButton(
+                            onClick = onClearHighlights,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("block_highlight_clear")
+                        ) {
+                            Text(stringResource(R.string.qbank_highlight_clear))
+                        }
+                    }
+                    if (struckCount > 0 && !isOptionLocked) {
+                        TextButton(
+                            onClick = onClearStruck,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("block_strike_clear")
+                        ) {
+                            Text(stringResource(R.string.qbank_strike_clear, struckCount))
+                        }
+                    }
+                }
+
+                // Socratic Probe hint: visible on demand in Practice, visible before options in Probe, hidden in Test until submit
+                if (showProbeCard) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("block_probe_card")
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Lightbulb,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text("Phase 1 · Probe", style = MaterialTheme.typography.titleSmall)
+                                }
+                                TextButton(
+                                    onClick = onToggleProbe,
+                                    modifier = Modifier.testTag("block_probe_toggle")
+                                ) {
+                                    Text(if (socraticProbeVisible) "Hide Hint" else "Show Hint")
+                                }
+                            }
+                            if (socraticProbeVisible) {
+                                SelectionContainer {
+                                    Text(
+                                        text = vignette.phase1ProbeHint,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier
+                                            .padding(top = 4.dp)
+                                            .testTag("block_probe_hint_text")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Immediate 5-phase explanation + error-tagger in Practice/Probe modes (never Test mode before submit)
+                if (revealAnswerAndExplanation) {
+                    if (showErrorTagger) {
+                        ErrorTypeTaggerCard(
+                            vignetteId = vignette.id,
+                            existingLog = existingWrongLog,
+                            onSaveTagAndNote = onTagWrongAnswer,
+                            onSkip = onSkipErrorTagger
+                        )
+                    }
+                    OnCourseExplanationPanel(
+                        vignette = vignette,
+                        optionCount = optionCount,
+                        modifier = Modifier.testTag("active_block_explanation")
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TestBlockBottomDock(
+    options: StableShuffledOptions,
+    isOptionsRevealed: Boolean,
+    isOptionLocked: Boolean,
+    revealAnswerAndExplanation: Boolean,
+    correctOptionLetter: String,
+    effectiveSelectedOriginal: String?,
+    struckOptions: StableStringSet,
+    canGoPrev: Boolean,
+    canGoNext: Boolean,
+    onRevealOptions: () -> Unit,
+    onSelectOption: (Int, String) -> Unit,
+    onToggleStrike: (String) -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onSubmitBlock: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+        tonalElevation = 2.dp,
+        shape = MaterialTheme.shapes.medium,
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .testTag("block_bottom_dock")
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            // Fixed option list (hidden behind Initialize Logic Matrix until tapped; locked in Practice/Probe once chosen)
+            if (!isOptionsRevealed) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.qbank_anti_spoiler_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Button(
+                            onClick = onRevealOptions,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("block_init_logic_matrix")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Visibility,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.qbank_initialize_logic_matrix))
+                        }
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    options.items.forEachIndexed { idx, opt ->
+                        val isSelected = effectiveSelectedOriginal == opt.originalLetter
+                        val isCorrect = correctOptionLetter.equals(opt.originalLetter, ignoreCase = true)
+                        val isStruck = opt.originalLetter in struckOptions.values
+
+                        val borderColor = when {
+                            revealAnswerAndExplanation && isCorrect -> MaterialTheme.colorScheme.tertiary
+                            revealAnswerAndExplanation && isSelected && !isCorrect -> MaterialTheme.colorScheme.error
+                            !revealAnswerAndExplanation && isSelected -> MaterialTheme.colorScheme.primary
+                            isStruck -> MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                            else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
+                        }
+                        val containerColor = when {
+                            revealAnswerAndExplanation && isCorrect ->
+                                MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
+                            revealAnswerAndExplanation && isSelected && !isCorrect ->
+                                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
+                            !revealAnswerAndExplanation && isSelected ->
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                            isStruck ->
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            else -> MaterialTheme.colorScheme.surface
+                        }
+
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = containerColor,
+                            border = BorderStroke(
+                                if (isSelected || (revealAnswerAndExplanation && isCorrect)) 1.5.dp else 1.dp,
+                                borderColor
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .clickable(enabled = !isOptionLocked) {
+                                            onSelectOption(idx, opt.originalLetter)
+                                        }
+                                        .testTag("block_option_${opt.displayLetter}")
+                                        .padding(start = 10.dp, top = 6.dp, bottom = 6.dp, end = 4.dp)
+                                        .alpha(if (isStruck && !isSelected) 0.5f else 1f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "${opt.displayLetter}.",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        textDecoration = if (isStruck && !isSelected) TextDecoration.LineThrough else TextDecoration.None
+                                    )
+                                    Text(
+                                        text = opt.text,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        textDecoration = if (isStruck && !isSelected) TextDecoration.LineThrough else TextDecoration.None,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (revealAnswerAndExplanation && isCorrect) {
+                                        Icon(
+                                            imageVector = Icons.Default.CheckCircle,
+                                            contentDescription = "Correct option",
+                                            tint = MaterialTheme.colorScheme.tertiary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    } else if (revealAnswerAndExplanation && isSelected && !isCorrect) {
+                                        Icon(
+                                            imageVector = Icons.Default.ErrorOutline,
+                                            contentDescription = "Incorrect selection",
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                if (!isOptionLocked) {
+                                    IconButton(
+                                        onClick = { onToggleStrike(opt.originalLetter) },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("block_strike_${opt.displayLetter}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.StrikethroughS,
+                                            contentDescription = stringResource(
+                                                if (isStruck) R.string.qbank_unstrike_option_cd else R.string.qbank_strike_option_cd,
+                                                opt.displayLetter
+                                            ),
+                                            tint = if (isStruck) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider()
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = onPrev,
+                    enabled = canGoPrev,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("block_prev_button")
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Prev")
+                }
+
+                if (canGoNext) {
+                    OutlinedButton(
+                        onClick = onNext,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("block_next_button")
+                    ) {
+                        Text("Next")
+                        Spacer(Modifier.width(4.dp))
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
+                    }
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                Button(
+                    onClick = onSubmitBlock,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("submit_block_button")
+                ) {
+                    Text("Submit block")
+                }
+            }
+        }
+    }
+}
+
+internal fun formatTimerMmSs(totalSeconds: Int): String {
+    val safe = totalSeconds.coerceAtLeast(0)
+    val mins = safe / 60
+    val secs = safe % 60
+    return String.format(Locale.US, "%02d:%02d", mins, secs)
 }
 
 @Composable

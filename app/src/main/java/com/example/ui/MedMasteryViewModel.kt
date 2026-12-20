@@ -27,6 +27,7 @@ import com.example.data.local.IncompleteAnkiImportCheckpoint
 import com.example.data.local.formatSavingAnkiCardsMessage
 import com.example.data.local.AppSearchEngine
 import com.example.data.local.AskQuotaStore
+import com.example.data.local.BatchGeneratorCoordinator
 import com.example.data.local.DocumentBookmarkEntity
 import com.example.data.local.DocumentEntity
 import com.example.data.local.DocumentPageEntity
@@ -58,6 +59,7 @@ import com.example.data.local.SendToAiDispatchResult
 import com.example.data.local.SendToAiUiState
 import com.example.data.local.StudyPreferencesStore
 import com.example.data.local.SummaryQuotaStore
+import com.example.data.local.TopicTreeLoader
 import android.provider.OpenableColumns
 import com.example.data.local.TutorMessageEntity
 import com.example.data.local.TutorStudioCoordinator
@@ -65,8 +67,12 @@ import com.example.data.local.VignetteAttemptEntity
 import com.example.data.local.VignetteCaseDetailEntity
 import com.example.data.local.VignetteCitationAuditEntity
 import com.example.data.local.VignetteEntity
+import com.example.data.local.VignetteLeafEntity
 import com.example.data.local.WrongAnswerLogEntity
 import com.example.data.model.ActiveTestBlockState
+import com.example.data.model.TestBlockTimerState
+import com.example.data.model.BatchGenerationState
+import com.example.data.model.TopicLeaf
 import com.example.data.model.APP_SEARCH_GROUP_PAGE_SIZE
 import com.example.data.model.AnkiCardTrack
 import com.example.data.model.AppSearchGroup
@@ -126,6 +132,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import androidx.paging.PagingData
+import androidx.paging.cachedIn
+import com.example.ui.state.AnkiStudioUiData
+import com.example.ui.state.QBankSummaryStats
+import com.example.ui.state.buildAnkiStudioUiData
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
@@ -133,6 +144,8 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -190,14 +203,30 @@ class MedMasteryViewModel(
     val attempts: StateFlow<List<VignetteAttemptEntity>> = repository.allAttempts
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val attemptsByVignetteId: StateFlow<Map<String, VignetteAttemptEntity>> = attempts
+        .map { list -> list.associateBy { it.vignetteId } }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
     val ankiCards: StateFlow<List<AnkiCardEntity>> = repository.allAnkiCards
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val ankiUiData: StateFlow<AnkiStudioUiData> = combine(ankiCards, importedDeckRecords) { cards, records ->
+        buildAnkiStudioUiData(cards, records)
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AnkiStudioUiData())
 
     val tutorMessages: StateFlow<List<TutorMessageEntity>> = repository.tutorMessages
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val wrongAnswerLogs: StateFlow<List<WrongAnswerLogEntity>> = repository.wrongAnswerLogs
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val wrongLogsByVignetteId: StateFlow<Map<String, WrongAnswerLogEntity>> = wrongAnswerLogs
+        .map { list -> list.associateBy { it.vignetteId } }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     val resumableTestBlock: StateFlow<ActiveTestBlockState?> = repository.unfinishedTestBlock
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -226,6 +255,12 @@ class MedMasteryViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     val qbankMcqSkippedCount: StateFlow<Int> = studyPrefsStore.qbankMcqSkippedCount
+
+    val vignetteLeaves: StateFlow<List<VignetteLeafEntity>> = repository.allVignetteLeaves
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _topicLeaves = MutableStateFlow<List<TopicLeaf>>(emptyList())
+    val topicLeaves: StateFlow<List<TopicLeaf>> = _topicLeaves.asStateFlow()
 
     private val currentReviewScheduler: ReviewScheduler = CurrentReviewScheduler()
     private val fsrsV6ReviewScheduler: ReviewScheduler = FsrsV6Scheduler()
@@ -394,8 +429,20 @@ class MedMasteryViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    private var latestActiveBlockState: ActiveTestBlockState? = null
     private val _activeBlockState = MutableStateFlow<ActiveTestBlockState?>(null)
     val activeBlockState: StateFlow<ActiveTestBlockState?> = _activeBlockState.asStateFlow()
+
+    private val _activeBlockTimerState = MutableStateFlow(TestBlockTimerState())
+    val activeBlockTimerState: StateFlow<TestBlockTimerState> = _activeBlockTimerState.asStateFlow()
+
+    private fun syncActiveBlockTimerState(block: ActiveTestBlockState?) {
+        _activeBlockTimerState.value = if (block == null) {
+            TestBlockTimerState()
+        } else {
+            TestBlockTimerState.fromBlockState(block)
+        }
+    }
 
     private val _lastSubmittedResults = MutableStateFlow<TestBlockResults?>(null)
     val lastSubmittedResults: StateFlow<TestBlockResults?> = _lastSubmittedResults.asStateFlow()
@@ -422,11 +469,91 @@ class MedMasteryViewModel(
     private val _selectedSubjectFilter = MutableStateFlow<SubjectTrack?>(null)
     val selectedSubjectFilter: StateFlow<SubjectTrack?> = _selectedSubjectFilter.asStateFlow()
 
+    private val _qbankSourceFilter = MutableStateFlow(QBankSourceFilter.ALL)
+    val qbankSourceFilter: StateFlow<QBankSourceFilter> = _qbankSourceFilter.asStateFlow()
+
+    private val _qbankSearchQuery = MutableStateFlow("")
+    val qbankSearchQuery: StateFlow<String> = _qbankSearchQuery.asStateFlow()
+
+    private val qbankFilterCriteria = combine(
+        _selectedSubjectFilter,
+        _qbankSourceFilter,
+        _qbankSearchQuery
+    ) { subject, source, query ->
+        Triple(subject?.id, source, query.trim())
+    }.distinctUntilChanged()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val qbankPagedVignettes: Flow<PagingData<VignetteEntity>> = qbankFilterCriteria
+        .flatMapLatest { (subjectId, source, query) ->
+            repository.pagedVignettes(
+                subjectId = subjectId,
+                sourceFilter = source,
+                searchQuery = query
+            )
+        }
+        .cachedIn(viewModelScope)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val qbankSummaryStats: StateFlow<QBankSummaryStats> = combine(
+        repository.observeTotalVignetteCount(),
+        repository.observeSubjectVignetteCounts(),
+        repository.observeSourceVignetteCounts(),
+        qbankFilterCriteria.flatMapLatest { (subjectId, source, query) ->
+            repository.observeFilteredVignetteCount(subjectId, source, query)
+        },
+        qbankFilterCriteria.flatMapLatest { (subjectId, source, query) ->
+            repository.observeFilteredAttemptedCount(subjectId, source, query)
+        }
+    ) { totalCount, subjectCounts, sourceCounts, filteredCount, filteredAttemptedCount ->
+        QBankSummaryStats(
+            totalCount = totalCount,
+            subjectCounts = subjectCounts,
+            sourceCounts = sourceCounts,
+            filteredCount = filteredCount,
+            filteredAttemptedCount = filteredAttemptedCount
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), QBankSummaryStats())
+
     private val _tutorState = MutableStateFlow<AiTaskState>(AiTaskState.Idle)
     val tutorState: StateFlow<AiTaskState> = _tutorState.asStateFlow()
 
     private val _generatorState = MutableStateFlow<AiTaskState>(AiTaskState.Idle)
     val generatorState: StateFlow<AiTaskState> = _generatorState.asStateFlow()
+
+    private val _batchGenerationState = MutableStateFlow<BatchGenerationState>(BatchGenerationState.Idle)
+    val batchGenerationState: StateFlow<BatchGenerationState> = _batchGenerationState.asStateFlow()
+
+    private val _batchRemainingToday = MutableStateFlow(0)
+    val batchRemainingToday: StateFlow<Int> = _batchRemainingToday.asStateFlow()
+
+    private var batchGenerationJob: Job? = null
+
+    private val batchGeneratorCoordinator by lazy {
+        BatchGeneratorCoordinator(
+            quotaStore = askQuotaStore,
+            getAllLeafRows = repository::getAllVignetteLeavesOnce,
+            getSummariesForLeaf = repository::getVignetteSummariesForLeaf,
+            saveBatchVignette = repository::saveBatchVignette,
+            onCloudSave = { vignette ->
+                firestoreRepository?.let { cloudRepo ->
+                    handleWriteResult(cloudRepo.saveCustomVignette(vignette))
+                }
+            },
+            generateItemJson = { slot, existingTitles ->
+                aiService.generateBatchItem(
+                    leafId = slot.leaf.leafId,
+                    leafName = slot.leaf.name,
+                    specialtyTrackId = slot.leaf.specialtyTrack,
+                    examFamilies = slot.leaf.examFamilies,
+                    difficultyTier = slot.difficultyTier,
+                    trapClass = slot.trapClass,
+                    acuity = slot.acuity,
+                    existingTitles = existingTitles
+                )
+            }
+        )
+    }
 
     private val _transcriptState = MutableStateFlow<AiTaskState>(AiTaskState.Idle)
     val transcriptState: StateFlow<AiTaskState> = _transcriptState.asStateFlow()
@@ -486,6 +613,10 @@ class MedMasteryViewModel(
                 uid = currentUserId!!,
                 cloudRepo = firestoreRepository!!
             )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            _topicLeaves.value = TopicTreeLoader.loadOnce(appContext)
+            _batchRemainingToday.value = batchGeneratorCoordinator.getRemainingBatchesToday()
         }
         viewModelScope.launch {
             if (autoResumeIncompleteImportOnLaunch) {
@@ -727,6 +858,20 @@ class MedMasteryViewModel(
         _selectedSubjectFilter.value = subject
     }
 
+    fun setQBankSourceFilter(source: QBankSourceFilter) {
+        _qbankSourceFilter.value = source
+    }
+
+    fun setQBankSearchQuery(query: String) {
+        _qbankSearchQuery.value = query
+    }
+
+    fun resetQBankFilters() {
+        _selectedSubjectFilter.value = null
+        _qbankSourceFilter.value = QBankSourceFilter.ALL
+        _qbankSearchQuery.value = ""
+    }
+
     fun selectPlannerExamTarget(target: PlannerExamTarget) {
         studyPrefsStore.setExamTarget(target)
     }
@@ -842,7 +987,9 @@ class MedMasteryViewModel(
         }
         _blockLaunchMessage.value = null
         _lastSubmittedResults.value = null
+        latestActiveBlockState = created
         _activeBlockState.value = created
+        syncActiveBlockTimerState(created)
         timerTickCounter = 0
         viewModelScope.launch {
             repository.saveActiveTestBlock(created)
@@ -852,13 +999,17 @@ class MedMasteryViewModel(
 
     fun resumeSavedBlock(saved: ActiveTestBlockState) {
         _lastSubmittedResults.value = null
+        latestActiveBlockState = saved
         _activeBlockState.value = saved
+        syncActiveBlockTimerState(saved)
         timerTickCounter = 0
     }
 
     fun pauseActiveBlockToSetup() {
-        val current = _activeBlockState.value ?: return
+        val current = latestActiveBlockState ?: _activeBlockState.value ?: return
+        latestActiveBlockState = null
         _activeBlockState.value = null
+        syncActiveBlockTimerState(null)
         if (!current.isSubmitted) {
             viewModelScope.launch {
                 repository.saveActiveTestBlock(current)
@@ -867,8 +1018,10 @@ class MedMasteryViewModel(
     }
 
     fun discardSavedBlock(blockId: String) {
-        if (_activeBlockState.value?.id == blockId) {
+        if ((latestActiveBlockState ?: _activeBlockState.value)?.id == blockId) {
+            latestActiveBlockState = null
             _activeBlockState.value = null
+            syncActiveBlockTimerState(null)
         }
         viewModelScope.launch {
             repository.deleteTestBlock(blockId)
@@ -876,10 +1029,12 @@ class MedMasteryViewModel(
     }
 
     fun selectOptionInBlock(vignette: VignetteEntity, originalOptionLetter: String) {
-        val current = _activeBlockState.value ?: return
+        val current = latestActiveBlockState ?: _activeBlockState.value ?: return
         val updated = TestSessionEngine.selectOption(current, vignette.id, originalOptionLetter)
         if (updated == current) return
+        latestActiveBlockState = updated
         _activeBlockState.value = updated
+        syncActiveBlockTimerState(updated)
         viewModelScope.launch {
             repository.saveActiveTestBlock(updated)
             if (updated.mode == BlockMode.PRACTICE || updated.mode == BlockMode.PROBE) {
@@ -925,8 +1080,9 @@ class MedMasteryViewModel(
     }
 
     fun toggleFlagInBlock(questionId: String) {
-        val current = _activeBlockState.value ?: return
+        val current = latestActiveBlockState ?: _activeBlockState.value ?: return
         val updated = TestSessionEngine.toggleFlag(current, questionId)
+        latestActiveBlockState = updated
         _activeBlockState.value = updated
         viewModelScope.launch {
             repository.saveActiveTestBlock(updated)
@@ -934,9 +1090,11 @@ class MedMasteryViewModel(
     }
 
     fun goToBlockQuestion(targetIndex: Int) {
-        val current = _activeBlockState.value ?: return
+        val current = latestActiveBlockState ?: _activeBlockState.value ?: return
         val updated = TestSessionEngine.moveToQuestion(current, targetIndex)
+        latestActiveBlockState = updated
         _activeBlockState.value = updated
+        syncActiveBlockTimerState(updated)
         timerTickCounter = 0
         viewModelScope.launch {
             repository.saveActiveTestBlock(updated)
@@ -944,7 +1102,7 @@ class MedMasteryViewModel(
     }
 
     fun tickBlockTimer() {
-        val current = _activeBlockState.value ?: return
+        val current = latestActiveBlockState ?: _activeBlockState.value ?: return
         if (current.isSubmitted) return
         val afterSecond = TestSessionEngine.recordOneSecondElapsed(current)
         if (afterSecond.isTimerEnabled() && afterSecond.remainingSecondsOnCurrent <= 0) {
@@ -952,14 +1110,18 @@ class MedMasteryViewModel(
             if (shouldAutoSubmit) {
                 submitActiveBlock(expiredState)
             } else {
+                latestActiveBlockState = expiredState
                 _activeBlockState.value = expiredState
+                syncActiveBlockTimerState(expiredState)
                 timerTickCounter = 0
                 viewModelScope.launch {
                     repository.saveActiveTestBlock(expiredState)
                 }
             }
         } else {
-            _activeBlockState.value = afterSecond
+            // Only emit to the isolated timer StateFlow so the question area does not recompose.
+            latestActiveBlockState = afterSecond
+            syncActiveBlockTimerState(afterSecond)
             timerTickCounter++
             if (timerTickCounter % 5 == 0) {
                 viewModelScope.launch {
@@ -970,7 +1132,7 @@ class MedMasteryViewModel(
     }
 
     fun persistActiveBlockNow() {
-        val current = _activeBlockState.value ?: return
+        val current = latestActiveBlockState ?: _activeBlockState.value ?: return
         if (current.isSubmitted) return
         viewModelScope.launch {
             repository.saveActiveTestBlock(current)
@@ -978,12 +1140,14 @@ class MedMasteryViewModel(
     }
 
     fun submitActiveBlock(overrideState: ActiveTestBlockState? = null) {
-        val base = overrideState ?: _activeBlockState.value ?: return
+        val base = overrideState ?: latestActiveBlockState ?: _activeBlockState.value ?: return
         val submitted = TestSessionEngine.markSubmitted(base)
         val vignettesById = vignettes.value.associateBy { it.id }
         val results = TestSessionEngine.computeResults(submitted, vignettesById)
 
+        latestActiveBlockState = null
         _activeBlockState.value = null
+        syncActiveBlockTimerState(null)
         _lastSubmittedResults.value = results
 
         val existingLogs = wrongAnswerLogs.value.associateBy { it.vignetteId }
@@ -1361,6 +1525,37 @@ class MedMasteryViewModel(
                 Log.e(TAG, "Vignette generation failed", e)
                 _generatorState.value = AiTaskState.Error(e.localizedMessage ?: "Failed to generate vignette.")
             }
+        }
+    }
+
+    fun startBatchGeneration(specialtyTrackId: String, requestedCount: Int) {
+        if (batchGenerationJob?.isActive == true) return
+        batchGenerationJob = viewModelScope.launch {
+            val leaves = _topicLeaves.value.ifEmpty {
+                withContext(Dispatchers.IO) {
+                    TopicTreeLoader.loadOnce(appContext).also { _topicLeaves.value = it }
+                }
+            }
+            val result = batchGeneratorCoordinator.runBatch(
+                leaves = leaves,
+                specialtyTrack = specialtyTrackId,
+                requestedCount = requestedCount,
+                onProgress = { running ->
+                    _batchGenerationState.value = running
+                }
+            )
+            _batchGenerationState.value = result
+            _batchRemainingToday.value = batchGeneratorCoordinator.getRemainingBatchesToday()
+        }
+    }
+
+    fun cancelBatchGeneration() {
+        batchGenerationJob?.cancel()
+    }
+
+    fun clearBatchGenerationState() {
+        if (_batchGenerationState.value !is BatchGenerationState.Running) {
+            _batchGenerationState.value = BatchGenerationState.Idle
         }
     }
 

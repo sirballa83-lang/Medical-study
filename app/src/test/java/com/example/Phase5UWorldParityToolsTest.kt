@@ -172,6 +172,7 @@ class Phase5UWorldParityToolsTest {
     }
 
     @Test
+    @Config(qualifiers = "w412dp-h915dp-xxhdpi")
     fun activeTestBlock_supportsStrikeThroughHighlightAndLabsWithoutBreakingTestAntiSpoiler() {
         val v = sampleVignette()
         var selectedOptionCalls = 0
@@ -216,13 +217,13 @@ class Phase5UWorldParityToolsTest {
         composeRule.onAllNodesWithTag("block_highlight_clear").assertCountEquals(0)
 
         // Reveal options -> strike through A without selecting A
-        composeRule.onNodeWithTag("block_init_logic_matrix").performScrollTo().performClick()
-        composeRule.onNodeWithTag("block_strike_A").performScrollTo().performClick()
+        composeRule.onNodeWithTag("block_init_logic_matrix").performClick()
+        composeRule.onNodeWithTag("block_strike_A").performClick()
         assertEquals(0, selectedOptionCalls)
         composeRule.onNodeWithTag("block_strike_clear").assertIsDisplayed()
 
         // Selecting A directly records choice and clears strike-through chip
-        composeRule.onNodeWithTag("block_option_A").performScrollTo().performClick()
+        composeRule.onNodeWithTag("block_option_A").performClick()
         assertEquals(1, selectedOptionCalls)
         assertEquals("A", lastChosen)
         composeRule.onAllNodesWithTag("block_strike_clear").assertCountEquals(0)

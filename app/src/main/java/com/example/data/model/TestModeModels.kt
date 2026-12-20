@@ -1,5 +1,6 @@
 package com.example.data.model
 
+import androidx.compose.runtime.Immutable
 import com.example.data.local.TestBlockEntity
 import com.example.data.local.VignetteAttemptEntity
 import com.example.data.local.VignetteCaseDetailEntity
@@ -86,12 +87,34 @@ enum class ErrorType(val tag: String, val description: String) {
     }
 }
 
+@Immutable
 data class ShuffledOption(
     val displayLetter: String,
     val originalLetter: String,
     val text: String
 )
 
+@Immutable
+data class TestBlockTimerState(
+    val remainingSeconds: Int = 0,
+    val elapsedSecondsOnCurrent: Int = 0,
+    val isTimerEnabled: Boolean = false,
+    val isSubmitted: Boolean = false
+) {
+    companion object {
+        fun fromBlockState(blockState: ActiveTestBlockState): TestBlockTimerState {
+            val qId = blockState.currentQuestionId()
+            return TestBlockTimerState(
+                remainingSeconds = blockState.remainingSecondsOnCurrent,
+                elapsedSecondsOnCurrent = if (qId != null) blockState.timeSpentSeconds[qId] ?: 0 else 0,
+                isTimerEnabled = blockState.isTimerEnabled(),
+                isSubmitted = blockState.isSubmitted
+            )
+        }
+    }
+}
+
+@Immutable
 data class ActiveTestBlockState(
     val id: String,
     val subjectFilterId: String,
@@ -208,6 +231,7 @@ data class ActiveTestBlockState(
     }
 }
 
+@Immutable
 data class TestResultItem(
     val index: Int,
     val vignette: VignetteEntity,
@@ -218,6 +242,7 @@ data class TestResultItem(
     val shuffledOrder: List<String>
 )
 
+@Immutable
 data class TestBlockResults(
     val blockId: String,
     val mode: BlockMode,
@@ -231,6 +256,7 @@ data class TestBlockResults(
     val items: List<TestResultItem>
 )
 
+@Immutable
 data class SubjectProgressStat(
     val subject: SubjectTrack,
     val totalBankCount: Int,
@@ -241,6 +267,7 @@ data class SubjectProgressStat(
     val averageTimeSeconds: Float
 )
 
+@Immutable
 data class ErrorTypeStat(
     val errorType: ErrorType,
     val count: Int,

@@ -531,6 +531,130 @@ class MedAiService {
         )
     }
 
+    suspend fun generateBatchItem(
+        leafId: String,
+        leafName: String,
+        specialtyTrackId: String,
+        examFamilies: List<String>,
+        difficultyTier: String,
+        trapClass: String,
+        acuity: String,
+        existingTitles: List<String>
+    ): String {
+        val avoidBlock = if (existingTitles.isEmpty()) {
+            "None yet."
+        } else {
+            existingTitles.takeLast(20).joinToString(separator = "\n") { "- $it" }
+        }
+        val examCsv = examFamilies.joinToString(",").ifBlank { "ERMP_2027,USMLE_3" }
+
+        val prompt = """
+            Generate EXACTLY ONE original third-order board-style clinical MCQ as a single raw JSON object (no markdown fences, no commentary before or after).
+            Do NOT use the Socratic chat format for this response; output ONLY the JSON object below.
+
+            Target leaf: $leafName (leaf_id: $leafId)
+            Specialty track: $specialtyTrackId
+            Exam families: $examCsv
+            Difficulty tier: $difficultyTier
+            Cognitive trap class: $trapClass
+            Acuity: $acuity
+
+            Existing titles already saved for this leaf (DO NOT reuse or closely mimic these scenarios):
+            $avoidBlock
+
+            Diversity rule:
+            - Vary patient age, sex, pregnancy status (when clinically appropriate), setting (rural primary center vs urban tertiary hospital), and resource level.
+
+            Schema rules (strict — must pass automated validator):
+            - Return ONE JSON object with these EXACT keys:
+              {
+                "id": "$leafId-draft",
+                "title": "Short specific scenario title",
+                "subject": "$specialtyTrackId",
+                "exam_tracks": "$examCsv",
+                "confidence_tag": "CHECK",
+                "stem": "Third-order clinical vignette WITHOUT naming the diagnosis. Include age, sex, presentation, vitals, and labs with units (at least 3 numbers with clinical/time/age units). NO buzzwords: never write 'classic', 'classically', 'textbook', or 'pathognomonic'. End with a lead-in question.",
+                "options": [
+                  {"label": "A", "text": "Option A text", "correct": false},
+                  {"label": "B", "text": "Option B text", "correct": true},
+                  {"label": "C", "text": "Option C text", "correct": false},
+                  {"label": "D", "text": "Option D text", "correct": false},
+                  {"label": "E", "text": "Option E text", "correct": false}
+                ],
+                "probe": "Phase 1 Socratic hint before revealing options.",
+                "deductive_chain": [
+                  "Step 1 reasoning",
+                  "Step 2 reasoning",
+                  "Step 3 reasoning"
+                ],
+                "option_analysis": [
+                  {"option_letter": "A", "verdict": "DISTRACTOR", "reason": "Why wrong here", "scenario_where_correct": "Scenario where A would be correct"},
+                  {"option_letter": "B", "verdict": "CORRECT", "reason": "Why B is best", "scenario_where_correct": "Current case"},
+                  {"option_letter": "C", "verdict": "DISTRACTOR", "reason": "Why wrong here", "scenario_where_correct": "Scenario where C would be correct"},
+                  {"option_letter": "D", "verdict": "DISTRACTOR", "reason": "Why wrong here", "scenario_where_correct": "Scenario where D would be correct"},
+                  {"option_letter": "E", "verdict": "DISTRACTOR", "reason": "Why wrong here", "scenario_where_correct": "Scenario where E would be correct"}
+                ],
+                "three_way": {
+                  "initial_step": "Immediate stabilization / initial step",
+                  "next_best_step": "Next best management step",
+                  "confirmatory_test": "Definitive confirmatory test"
+                },
+                "guideline_matrix": [
+                  {
+                    "issue": "Key clinical management or threshold",
+                    "ethiopian_stg_2021": "Ethiopian STG position or 'not verified'",
+                    "international": "Harrison's / WHO / specialty society position or 'not verified'",
+                    "year": "not verified",
+                    "tag": "CHECK"
+                  }
+                ],
+                "dose_monitoring": {
+                  "agent": "Drug or intervention name",
+                  "dose": "Dose tagged [CHECK] or 'not verified'",
+                  "route": "Route",
+                  "duration": "Duration or 'not verified'",
+                  "monitoring": "Monitoring parameter",
+                  "contraindication": "Key contraindication",
+                  "tag": "CHECK"
+                },
+                "transfer_question": "Similar-concept follow-up mini-case and concise answer.",
+                "pearl": "High-yield synapse link / takeaway."
+              }
+            - Exactly 5 non-empty options (A through E) with exactly ONE "correct": true.
+            - deductive_chain must have 3 to 5 non-empty string steps.
+            - option_analysis must contain all 5 letters A, B, C, D, E with non-empty verdict, reason, and scenario_where_correct.
+            - Tagging rule: use [HIGH], [CHECK], or [CONTESTED] appropriately. Write "not verified" where any year, dose, or local guideline detail is uncertain. NEVER invent citations, page numbers, chapter numbers, or dates.
+            - Content rule: write completely from scratch. Do not copy from any book or website. Never mention UpToDate.
+        """.trimIndent()
+
+        val rawReply = runWithFallback(
+            primary = groundedTutorModel,
+            fallback = fallbackTutorModel,
+            primaryTimeoutMs = HIGH_THINKING_TIMEOUT_MS
+        ) { model ->
+            val response = model.generateContent(prompt)
+            response.text.orEmpty()
+        }
+
+        return extractJsonObject(rawReply)
+    }
+
+    private fun extractJsonObject(rawText: String): String {
+        val stripped = rawText.trim()
+            .removePrefix("```json")
+            .removePrefix("```JSON")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+        val firstBrace = stripped.indexOf('{')
+        val lastBrace = stripped.lastIndexOf('}')
+        return if (firstBrace >= 0 && lastBrace > firstBrace) {
+            stripped.substring(firstBrace, lastBrace + 1)
+        } else {
+            stripped
+        }
+    }
+
     suspend fun generateLowLatencyAnkiPair(
         topic: String,
         subjectTrack: SubjectTrack

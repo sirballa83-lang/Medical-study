@@ -405,6 +405,7 @@ class Phase3LAppSearchAndCopyTest {
     }
 
     @Test
+    @Config(qualifiers = "w412dp-h915dp-xxhdpi")
     fun testModeRule_keepsExplanationsHiddenInTestModeAndBlocksOutsideJumps() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = openInMemoryDb(context)

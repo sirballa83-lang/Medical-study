@@ -857,22 +857,42 @@ class Phase3KAnkiDeckImportTest {
             val promotedMediaDir = AnkiDeckMediaStore.getDeckMediaDir(context, secondParsed.deckSlug)
             assertTrue(File(promotedMediaDir, "thyroid.png").exists())
 
-            // Expand/scroll to card, verify front WebView and reveal back WebView
+            // Expand/scroll to card: list row must NOT contain WebViews; tapping opens full-screen WebView dialog
             composeRule.onNodeWithTag("anki_list")
                 .performScrollToNode(hasTestTag("anki_card_import_deck_endocrinology_deck_1"))
             composeRule.onNodeWithTag("anki_card_import_deck_endocrinology_deck_1")
                 .performScrollTo()
                 .assertIsDisplayed()
+            assertEquals(
+                "Anki list row must not embed a WebView",
+                0,
+                composeRule.onAllNodesWithTag(
+                    "anki_card_front_webview_import_deck_endocrinology_deck_1",
+                    useUnmergedTree = true
+                ).fetchSemanticsNodes().size
+            )
+            assertEquals(
+                "Anki list row must not embed a back WebView",
+                0,
+                composeRule.onAllNodesWithTag(
+                    "anki_card_back_webview_import_deck_endocrinology_deck_1",
+                    useUnmergedTree = true
+                ).fetchSemanticsNodes().size
+            )
+            composeRule.onNodeWithTag("anki_card_import_deck_endocrinology_deck_1").performClick()
+            composeRule.waitForIdle()
             composeRule.onNodeWithTag(
                 "anki_card_front_webview_import_deck_endocrinology_deck_1",
                 useUnmergedTree = true
             ).assertIsDisplayed()
-            composeRule.onNodeWithTag("anki_card_import_deck_endocrinology_deck_1").performClick()
+            composeRule.onNodeWithTag("anki_fullscreen_reveal_button").performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag(
                 "anki_card_back_webview_import_deck_endocrinology_deck_1",
                 useUnmergedTree = true
             ).performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("anki_fullscreen_close_button").performClick()
+            composeRule.waitForIdle()
 
             // Delete imported items removes cards AND filesDir/anki_media/<deck-slug> folder while preserving user card
             composeRule.onNodeWithTag("anki_list")

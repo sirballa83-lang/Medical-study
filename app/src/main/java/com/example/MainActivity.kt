@@ -1,6 +1,7 @@
 package com.example
 
 import android.os.Bundle
+import android.os.StrictMode
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -165,6 +166,24 @@ private val railNavItems = listOf(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        if (BuildConfig.DEBUG) {
+            StrictMode.setThreadPolicy(
+                StrictMode.ThreadPolicy.Builder()
+                    .detectDiskReads()
+                    .detectDiskWrites()
+                    .detectNetwork()
+                    .penaltyLog()
+                    .build()
+            )
+            StrictMode.setVmPolicy(
+                StrictMode.VmPolicy.Builder()
+                    .detectActivityLeaks()
+                    .detectLeakedClosableObjects()
+                    .penaltyLog()
+                    .build()
+            )
+        }
 
         // STEP 1: Configure App Check with launch intent before any UI, ViewModels, or Firebase operations
         configureAppCheck(this, intent)
@@ -386,6 +405,16 @@ private fun MedMasteryAppShell(
     val activeReviewScheduler by viewModel.activeReviewScheduler.collectAsStateWithLifecycle()
     val ankiSrsStatesByCardId by viewModel.ankiSrsStatesByCardId.collectAsStateWithLifecycle()
     val wrongAnswerSrsStatesByVignetteId by viewModel.wrongAnswerSrsStatesByVignetteId.collectAsStateWithLifecycle()
+    val topicLeaves by viewModel.topicLeaves.collectAsStateWithLifecycle()
+    val vignetteLeaves by viewModel.vignetteLeaves.collectAsStateWithLifecycle()
+    val batchGenerationState by viewModel.batchGenerationState.collectAsStateWithLifecycle()
+    val batchRemainingToday by viewModel.batchRemainingToday.collectAsStateWithLifecycle()
+    val qbankSummaryStats by viewModel.qbankSummaryStats.collectAsStateWithLifecycle()
+    val attemptsByVignetteId by viewModel.attemptsByVignetteId.collectAsStateWithLifecycle()
+    val wrongLogsByVignetteId by viewModel.wrongLogsByVignetteId.collectAsStateWithLifecycle()
+    val qbankSearchQuery by viewModel.qbankSearchQuery.collectAsStateWithLifecycle()
+    val qbankSourceFilter by viewModel.qbankSourceFilter.collectAsStateWithLifecycle()
+    val ankiUiData by viewModel.ankiUiData.collectAsStateWithLifecycle()
 
     val navigateTo: (String) -> Unit = { route ->
         navController.navigate(route) {
@@ -672,6 +701,7 @@ private fun MedMasteryAppShell(
                             selectedExamTrack = selectedExamTrack,
                             generatorState = generatorState,
                             activeBlockState = activeBlockState,
+                            activeBlockTimerState = viewModel.activeBlockTimerState,
                             resumableTestBlock = resumableTestBlock,
                             lastSubmittedResults = lastSubmittedResults,
                             blockLaunchMessage = blockLaunchMessage,
@@ -708,7 +738,23 @@ private fun MedMasteryAppShell(
                             onDismissQuestionImportReport = viewModel::clearQuestionImportReport,
                             onMarkVignetteClinicianVerified = viewModel::markVignetteClinicianVerified,
                             labUnitSystem = labUnitSystem,
-                            onSelectLabUnitSystem = viewModel::setLabUnitSystem
+                            onSelectLabUnitSystem = viewModel::setLabUnitSystem,
+                            topicLeaves = topicLeaves,
+                            vignetteLeaves = vignetteLeaves,
+                            batchGenerationState = batchGenerationState,
+                            batchRemainingToday = batchRemainingToday,
+                            onStartBatchGeneration = viewModel::startBatchGeneration,
+                            onCancelBatchGeneration = viewModel::cancelBatchGeneration,
+                            onDismissBatchGenerationState = viewModel::clearBatchGenerationState,
+                            pagedVignettes = viewModel.qbankPagedVignettes,
+                            qbankSummaryStats = qbankSummaryStats,
+                            attemptsByVignetteId = attemptsByVignetteId,
+                            wrongLogsByVignetteId = wrongLogsByVignetteId,
+                            qbankSearchQuery = qbankSearchQuery,
+                            qbankSourceFilter = qbankSourceFilter,
+                            onQBankSearchQueryChange = viewModel::setQBankSearchQuery,
+                            onQBankSourceFilterChange = viewModel::setQBankSourceFilter,
+                            onResetQBankFilters = viewModel::resetQBankFilters
                         )
                     }
                     composable(AppDestination.WrongAnswers.route) {
@@ -838,7 +884,8 @@ private fun MedMasteryAppShell(
                             onTargetCardHandled = viewModel::clearPendingAnkiTarget,
                             reviewScheduler = activeReviewScheduler,
                             srsStatesByCardId = ankiSrsStatesByCardId,
-                            onReviewCardWithScheduler = viewModel::reviewAnkiCardWithScheduler
+                            onReviewCardWithScheduler = viewModel::reviewAnkiCardWithScheduler,
+                            uiData = ankiUiData
                         )
                     }
                     composable(AppDestination.Settings.route) {

@@ -194,14 +194,14 @@ class Phase3SAntiSpoilerQBankTest {
 
         // Q1: options hidden initially until Initialize Logic Matrix is tapped
         composeRule.onNodeWithText("Acute Decompensated HF").assertIsDisplayed()
-        composeRule.onNodeWithTag("block_init_logic_matrix").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("block_init_logic_matrix").assertIsDisplayed()
         composeRule.onAllNodesWithTag("block_option_A").assertCountEquals(0)
 
-        composeRule.onNodeWithTag("block_init_logic_matrix").performScrollTo().performClick()
-        composeRule.onNodeWithTag("block_option_A").performScrollTo().assertIsEnabled()
+        composeRule.onNodeWithTag("block_init_logic_matrix").performClick()
+        composeRule.onNodeWithTag("block_option_A").assertIsEnabled()
 
         // Selecting option A in Practice mode locks options and reveals rationale
-        composeRule.onNodeWithTag("block_option_A").performScrollTo().performClick()
+        composeRule.onNodeWithTag("block_option_A").performClick()
         assertEquals(1, selectionCount)
         composeRule.onNodeWithTag("active_block_explanation").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("block_option_A").assertIsNotEnabled()
@@ -212,7 +212,7 @@ class Phase3SAntiSpoilerQBankTest {
         // Navigating Next resets optionsRevealed to false for Q2
         composeRule.onNodeWithTag("block_next_button").performClick()
         composeRule.onNodeWithText("DKA Potassium Threshold").assertIsDisplayed()
-        composeRule.onNodeWithTag("block_init_logic_matrix").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("block_init_logic_matrix").assertIsDisplayed()
         composeRule.onAllNodesWithTag("block_option_A").assertCountEquals(0)
         composeRule.onAllNodesWithTag("active_block_explanation").assertCountEquals(0)
     }
@@ -264,14 +264,14 @@ class Phase3SAntiSpoilerQBankTest {
             }
         }
 
-        composeRule.onNodeWithTag("block_init_logic_matrix").performScrollTo().performClick()
-        composeRule.onNodeWithTag("block_option_A").performScrollTo().performClick()
+        composeRule.onNodeWithTag("block_init_logic_matrix").performClick()
+        composeRule.onNodeWithTag("block_option_A").performClick()
         assertEquals("A", lastChosen)
         composeRule.onAllNodesWithTag("active_block_explanation").assertCountEquals(0)
 
         // In Test mode (unsubmitted), options stay enabled so answer can still be changed
         composeRule.onNodeWithTag("block_option_B").assertIsEnabled()
-        composeRule.onNodeWithTag("block_option_B").performScrollTo().performClick()
+        composeRule.onNodeWithTag("block_option_B").performClick()
         assertEquals("B", lastChosen)
         composeRule.onAllNodesWithTag("active_block_explanation").assertCountEquals(0)
     }

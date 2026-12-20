@@ -280,7 +280,8 @@ class Phase4ChangeControlImportAndMigrationTest {
             .addMigrations(
                 MedMasteryDatabase.MIGRATION_6_7,
                 MedMasteryDatabase.MIGRATION_7_8,
-                MedMasteryDatabase.MIGRATION_8_9
+                MedMasteryDatabase.MIGRATION_8_9,
+                MedMasteryDatabase.MIGRATION_9_10
             )
             .allowMainThreadQueries()
             .build()
@@ -467,7 +468,8 @@ class Phase4ChangeControlImportAndMigrationTest {
         val migratedDb = Room.databaseBuilder(context, MedMasteryDatabase::class.java, dbName)
             .addMigrations(
                 MedMasteryDatabase.MIGRATION_7_8,
-                MedMasteryDatabase.MIGRATION_8_9
+                MedMasteryDatabase.MIGRATION_8_9,
+                MedMasteryDatabase.MIGRATION_9_10
             )
             .allowMainThreadQueries()
             .build()

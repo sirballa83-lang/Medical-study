@@ -57,6 +57,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -70,14 +71,21 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.paging.LoadState
+import androidx.paging.PagingData
+import androidx.paging.compose.collectAsLazyPagingItems
+import androidx.paging.compose.itemContentType
+import androidx.paging.compose.itemKey
 import com.example.R
 import com.example.data.local.AiVerificationKeys
 import com.example.data.local.VignetteAttemptEntity
 import com.example.data.local.VignetteCaseDetailEntity
 import com.example.data.local.VignetteCitationAuditEntity
 import com.example.data.local.VignetteEntity
+import com.example.data.local.VignetteLeafEntity
 import com.example.data.local.WrongAnswerLogEntity
 import com.example.data.model.ActiveTestBlockState
+import com.example.data.model.BatchGenerationState
 import com.example.data.model.BlockMode
 import com.example.data.model.ExamTrack
 import com.example.data.model.LabUnitSystem
@@ -88,17 +96,23 @@ import com.example.data.model.SendToAiSourceRequest
 import com.example.data.model.StudyMode
 import com.example.data.model.SubjectTrack
 import com.example.data.model.TestBlockResults
+import com.example.data.model.TestBlockTimerState
 import com.example.data.model.TimerOption
+import com.example.data.model.TopicLeaf
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import java.text.NumberFormat
 import java.util.Locale
 import com.example.ui.AiTaskState
 import com.example.ui.components.AiContentVerificationBar
+import com.example.ui.components.BatchGeneratorCard
 import com.example.ui.components.ErrorTypeTaggerCard
 import com.example.ui.components.LabReferenceSheet
 import com.example.ui.components.MarkVignetteVerifiedDialog
 import com.example.ui.components.OnCourseExplanationPanel
 import com.example.ui.components.QuestionBatchImportReportDialog
 import com.example.ui.components.VignetteGovernanceBanner
+import com.example.ui.state.QBankSummaryStats
 import com.example.ui.state.VignetteUiState
 
 @Composable
@@ -146,6 +160,23 @@ fun VignetteEngineScreen(
     onMarkVignetteClinicianVerified: ((String, String) -> Unit)? = null,
     labUnitSystem: LabUnitSystem = LabUnitSystem.CONVENTIONAL,
     onSelectLabUnitSystem: (LabUnitSystem) -> Unit = {},
+    topicLeaves: List<TopicLeaf> = emptyList(),
+    vignetteLeaves: List<VignetteLeafEntity> = emptyList(),
+    batchGenerationState: BatchGenerationState = BatchGenerationState.Idle,
+    batchRemainingToday: Int = 0,
+    onStartBatchGeneration: ((String, Int) -> Unit)? = null,
+    onCancelBatchGeneration: () -> Unit = {},
+    onDismissBatchGenerationState: () -> Unit = {},
+    activeBlockTimerState: StateFlow<TestBlockTimerState>? = null,
+    pagedVignettes: Flow<PagingData<VignetteEntity>>? = null,
+    qbankSummaryStats: QBankSummaryStats? = null,
+    attemptsByVignetteId: Map<String, VignetteAttemptEntity>? = null,
+    wrongLogsByVignetteId: Map<String, WrongAnswerLogEntity>? = null,
+    qbankSearchQuery: String? = null,
+    qbankSourceFilter: QBankSourceFilter? = null,
+    onQBankSearchQueryChange: ((String) -> Unit)? = null,
+    onQBankSourceFilterChange: ((QBankSourceFilter) -> Unit)? = null,
+    onResetQBankFilters: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val vignettesById = remember(vignettes) { vignettes.associateBy { it.id } }
@@ -168,7 +199,8 @@ fun VignetteEngineScreen(
                 onToggleVerified = onToggleVerified,
                 onNavigateSearch = onNavigateSearch,
                 labUnitSystem = labUnitSystem,
-                onSelectLabUnitSystem = onSelectLabUnitSystem
+                onSelectLabUnitSystem = onSelectLabUnitSystem,
+                timerStateFlow = activeBlockTimerState
             )
         }
         return
@@ -187,11 +219,12 @@ fun VignetteEngineScreen(
     }
 
     var showGenerator by remember { mutableStateOf(false) }
+    var showBatchGenerator by remember { mutableStateOf(false) }
     var showTestSetup by remember { mutableStateOf(true) }
     var topicInput by remember { mutableStateOf("") }
     var useHighThinking by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
-    var sourceFilter by remember { mutableStateOf(QBankSourceFilter.ALL) }
+    var localSearchQuery by remember { mutableStateOf("") }
+    var localSourceFilter by remember { mutableStateOf(QBankSourceFilter.ALL) }
     var visibleLimit by remember { mutableIntStateOf(30) }
     var verifyTargetVignette by remember { mutableStateOf<VignetteEntity?>(null) }
     var showLabSheet by remember { mutableStateOf(false) }
@@ -204,47 +237,94 @@ fun VignetteEngineScreen(
         }
     }
 
-    LaunchedEffect(selectedSubject, searchQuery, sourceFilter) {
+    val usePaging = pagedVignettes != null
+    val effectiveSearchQuery = qbankSearchQuery ?: localSearchQuery
+    val effectiveSourceFilter = qbankSourceFilter ?: localSourceFilter
+    val updateSearchQuery: (String) -> Unit = onQBankSearchQueryChange ?: { localSearchQuery = it }
+    val updateSourceFilter: (QBankSourceFilter) -> Unit = onQBankSourceFilterChange ?: { localSourceFilter = it }
+    val resetFilters: () -> Unit = onResetQBankFilters ?: {
+        onSelectSubject(null)
+        localSourceFilter = QBankSourceFilter.ALL
+        localSearchQuery = ""
+    }
+
+    val lazyPagingItems = pagedVignettes?.collectAsLazyPagingItems()
+
+    LaunchedEffect(selectedSubject, effectiveSearchQuery, effectiveSourceFilter) {
         visibleLimit = 30
     }
 
-    val subjectCounts = remember(vignettes) {
-        vignettes.groupingBy { it.subjectTrackId }.eachCount()
+    val fallbackSubjectCounts = remember(usePaging, vignettes) {
+        if (usePaging) emptyMap() else vignettes.groupingBy { it.subjectTrackId }.eachCount()
     }
-    val sourceCounts = remember(vignettes) {
-        QBankSourceFilter.entries.associateWith { src ->
-            vignettes.count { src.matches(it.id) }
+    val fallbackSourceCounts = remember(usePaging, vignettes) {
+        if (usePaging) {
+            emptyMap()
+        } else {
+            QBankSourceFilter.entries.associateWith { src ->
+                vignettes.count { src.matches(it.id) }
+            }
         }
     }
+    val totalDbCount = qbankSummaryStats?.totalCount ?: vignettes.size
+    val subjectCounts = qbankSummaryStats?.subjectCounts ?: fallbackSubjectCounts
+    val sourceCounts = qbankSummaryStats?.sourceCounts ?: fallbackSourceCounts
 
-    val filteredVignettes = remember(vignettes, selectedSubject, searchQuery, sourceFilter) {
-        val query = searchQuery.trim().lowercase()
-        vignettes.filter { v ->
-            val matchesSubject = selectedSubject == null || v.subjectTrackId == selectedSubject.id
-            val matchesSource = sourceFilter.matches(v.id)
-            val matchesQuery = query.isEmpty() ||
-                v.title.lowercase().contains(query) ||
-                v.clinicalVignette.lowercase().contains(query) ||
-                v.examTracksCsv.lowercase().contains(query) ||
-                v.id.lowercase().contains(query)
-            matchesSubject && matchesSource && matchesQuery
+    val fallbackFilteredVignettes = remember(usePaging, vignettes, selectedSubject, effectiveSearchQuery, effectiveSourceFilter) {
+        if (usePaging) {
+            emptyList()
+        } else {
+            val query = effectiveSearchQuery.trim().lowercase()
+            vignettes.filter { v ->
+                val matchesSubject = selectedSubject == null || v.subjectTrackId == selectedSubject.id
+                val matchesSource = effectiveSourceFilter.matches(v.id)
+                val matchesQuery = query.isEmpty() ||
+                    v.title.lowercase().contains(query) ||
+                    v.clinicalVignette.lowercase().contains(query) ||
+                    v.examTracksCsv.lowercase().contains(query) ||
+                    v.id.lowercase().contains(query)
+                matchesSubject && matchesSource && matchesQuery
+            }
         }
     }
-    val visibleVignettes = remember(filteredVignettes, visibleLimit) {
-        filteredVignettes.take(visibleLimit)
+    val fallbackVisibleVignettes = remember(fallbackFilteredVignettes, visibleLimit) {
+        fallbackFilteredVignettes.take(visibleLimit)
     }
     val listState = rememberLazyListState()
-    val attemptsMap = remember(attempts) { attempts.associateBy { it.vignetteId } }
-    val wrongLogsMap = remember(wrongAnswerLogs) { wrongAnswerLogs.associateBy { it.vignetteId } }
+    val attemptsMap = attemptsByVignetteId ?: remember(attempts) { attempts.associateBy { it.vignetteId } }
+    val wrongLogsMap = wrongLogsByVignetteId ?: remember(wrongAnswerLogs) { wrongAnswerLogs.associateBy { it.vignetteId } }
+    val hasActiveFilters by remember(selectedSubject, effectiveSourceFilter, effectiveSearchQuery) {
+        derivedStateOf {
+            selectedSubject != null || effectiveSourceFilter != QBankSourceFilter.ALL || effectiveSearchQuery.isNotBlank()
+        }
+    }
+    val filteredCount = qbankSummaryStats?.filteredCount ?: fallbackFilteredVignettes.size
+    val solvedCount = qbankSummaryStats?.filteredAttemptedCount ?: remember(fallbackFilteredVignettes, attemptsMap) {
+        fallbackFilteredVignettes.count { attemptsMap.containsKey(it.id) }
+    }
+    val displayedCount = lazyPagingItems?.itemCount ?: fallbackVisibleVignettes.size
 
-    LaunchedEffect(targetVignetteId, filteredVignettes, resumableTestBlock) {
+    LaunchedEffect(targetVignetteId, fallbackFilteredVignettes, lazyPagingItems?.itemCount, resumableTestBlock) {
         val targetId = targetVignetteId ?: return@LaunchedEffect
-        val idx = filteredVignettes.indexOfFirst { it.id == targetId }
+        val headerCount = 7 + (if (resumableTestBlock != null) 1 else 0)
+        if (usePaging && lazyPagingItems != null) {
+            val loadedIdx = lazyPagingItems.itemSnapshotList.items.indexOfFirst { it.id == targetId }
+            if (loadedIdx >= 0) {
+                listState.scrollToItem(headerCount + loadedIdx)
+                onTargetVignetteHandled()
+            } else if (hasActiveFilters) {
+                resetFilters()
+            } else if (lazyPagingItems.loadState.refresh is LoadState.NotLoading &&
+                lazyPagingItems.loadState.append.endOfPaginationReached
+            ) {
+                onTargetVignetteHandled()
+            }
+            return@LaunchedEffect
+        }
+        val idx = fallbackFilteredVignettes.indexOfFirst { it.id == targetId }
         if (idx < 0) {
             if (vignettes.any { it.id == targetId }) {
-                sourceFilter = QBankSourceFilter.ALL
-                searchQuery = ""
-                onSelectSubject(null)
+                resetFilters()
             } else {
                 onTargetVignetteHandled()
             }
@@ -254,7 +334,6 @@ fun VignetteEngineScreen(
             visibleLimit = idx + 10
             return@LaunchedEffect
         }
-        val headerCount = 6 + (if (resumableTestBlock != null) 1 else 0)
         listState.scrollToItem(headerCount + idx)
         onTargetVignetteHandled()
     }
@@ -269,7 +348,7 @@ fun VignetteEngineScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item {
+            item(key = "qbank_header", contentType = "header") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -278,7 +357,7 @@ fun VignetteEngineScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             val numberFormat = remember { NumberFormat.getIntegerInstance(Locale.US) }
-                            val totalFormatted = remember(vignettes.size) { numberFormat.format(vignettes.size) }
+                            val totalFormatted = remember(totalDbCount) { numberFormat.format(totalDbCount) }
                             val targetFormatted = remember { numberFormat.format(QBANK_PROGRESS_TARGET) }
                             Text(
                                 text = "OnCourse 5-Phase QBank",
@@ -349,6 +428,18 @@ fun VignetteEngineScreen(
                         ) {
                             Text(if (showTestSetup) "Hide Test Setup" else "Test Mode Setup")
                         }
+                        if (onStartBatchGeneration != null) {
+                            OutlinedButton(
+                                onClick = { showBatchGenerator = !showBatchGenerator },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("toggle_batch_generator_button")
+                            ) {
+                                Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(stringResource(R.string.batch_gen_button))
+                            }
+                        }
                         OutlinedButton(
                             onClick = { showLabSheet = true },
                             modifier = Modifier
@@ -409,7 +500,7 @@ fun VignetteEngineScreen(
 
             // Resume Unfinished Test/Practice Block Banner
             if (resumableTestBlock != null) {
-                item {
+                item(key = "qbank_resume_block", contentType = "banner") {
                     ElevatedCard(
                         colors = CardDefaults.elevatedCardColors(
                             containerColor = MaterialTheme.colorScheme.secondaryContainer
@@ -462,7 +553,7 @@ fun VignetteEngineScreen(
             }
 
             // Test / Practice Mode Setup Card
-            item {
+            item(key = "qbank_test_setup", contentType = "setup") {
                 AnimatedVisibility(visible = showTestSetup) {
                     TestModeSetupCard(
                         vignettes = vignettes,
@@ -474,7 +565,7 @@ fun VignetteEngineScreen(
             }
 
             // AI 3rd-Order Vignette Generator Drawer
-            item {
+            item(key = "qbank_ai_generator", contentType = "generator") {
                 AnimatedVisibility(visible = showGenerator) {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)),
@@ -565,17 +656,37 @@ fun VignetteEngineScreen(
                 }
             }
 
+            // Generate batch section (topic_tree.json + vignette_leaf)
+            item(key = "qbank_batch_generator", contentType = "generator") {
+                AnimatedVisibility(visible = showBatchGenerator && onStartBatchGeneration != null) {
+                    BatchGeneratorCard(
+                        topicLeaves = topicLeaves,
+                        vignetteLeaves = vignetteLeaves,
+                        batchState = batchGenerationState,
+                        remainingToday = batchRemainingToday,
+                        onStartBatch = { trackId, count ->
+                            onStartBatchGeneration?.invoke(trackId, count)
+                        },
+                        onCancelBatch = onCancelBatchGeneration,
+                        onDismissSummary = onDismissBatchGenerationState
+                    )
+                }
+            }
+
             // Search + Exam Source Chips
-            item {
+            item(key = "qbank_search_sources", contentType = "filters") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
+                        value = effectiveSearchQuery,
+                        onValueChange = updateSearchQuery,
                         placeholder = { Text("Search topic, drug, ERMP year, or symptom...") },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                         trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { searchQuery = "" }) {
+                            if (effectiveSearchQuery.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { updateSearchQuery("") },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
                                     Icon(Icons.Default.Close, contentDescription = "Clear search")
                                 }
                             }
@@ -596,8 +707,8 @@ fun VignetteEngineScreen(
                             val chipName = if (src == QBankSourceFilter.ALL) "All Sources" else src.label
                             val srcCount = sourceCounts[src] ?: 0
                             FilterChip(
-                                selected = sourceFilter == src,
-                                onClick = { sourceFilter = src },
+                                selected = effectiveSourceFilter == src,
+                                onClick = { updateSourceFilter(src) },
                                 label = { Text("$chipName ($srcCount)") },
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
@@ -609,7 +720,7 @@ fun VignetteEngineScreen(
             }
 
             // 10 Subject Track Filter Chips with Counts
-            item {
+            item(key = "qbank_subject_chips", contentType = "filters") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -619,7 +730,7 @@ fun VignetteEngineScreen(
                     FilterChip(
                         selected = selectedSubject == null,
                         onClick = { onSelectSubject(null) },
-                        label = { Text("All Tracks (${vignettes.size})") },
+                        label = { Text("All Tracks ($totalDbCount)") },
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("qbank_filter_all")
@@ -639,28 +750,23 @@ fun VignetteEngineScreen(
             }
 
             // Active filter count bar
-            item {
-                val solvedCount = remember(filteredVignettes, attemptsMap) {
-                    filteredVignettes.count { attemptsMap.containsKey(it.id) }
-                }
+            item(key = "qbank_filter_summary", contentType = "summary") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Showing ${visibleVignettes.size} of ${filteredVignettes.size} cases · $solvedCount attempted",
+                        text = "Showing $displayedCount of $filteredCount cases · $solvedCount attempted",
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("qbank_filter_count_label")
                     )
-                    if (selectedSubject != null || sourceFilter != QBankSourceFilter.ALL || searchQuery.isNotBlank()) {
+                    if (hasActiveFilters) {
                         TextButton(
-                            onClick = {
-                                onSelectSubject(null)
-                                sourceFilter = QBankSourceFilter.ALL
-                                searchQuery = ""
-                            },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                            onClick = resetFilters,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
                             Text("Reset")
                         }
@@ -668,8 +774,120 @@ fun VignetteEngineScreen(
                 }
             }
 
-            if (visibleVignettes.isEmpty()) {
-                item {
+            if (usePaging && lazyPagingItems != null) {
+                val refreshState = lazyPagingItems.loadState.refresh
+                if (refreshState is LoadState.Loading && lazyPagingItems.itemCount == 0) {
+                    item(key = "qbank_paging_refresh_loading", contentType = "paging_status") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator()
+                        }
+                    }
+                } else if (refreshState is LoadState.Error && lazyPagingItems.itemCount == 0) {
+                    item(key = "qbank_paging_refresh_error", contentType = "paging_status") {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("Could not load QBank cases", style = MaterialTheme.typography.titleSmall)
+                                OutlinedButton(
+                                    onClick = { lazyPagingItems.retry() },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Text("Retry")
+                                }
+                            }
+                        }
+                    }
+                } else if (lazyPagingItems.itemCount == 0 && refreshState is LoadState.NotLoading) {
+                    item(key = "qbank_empty_state", contentType = "empty") {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("No vignettes match current filters", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Try clearing your search or switching exam source chips.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    items(
+                        count = lazyPagingItems.itemCount,
+                        key = lazyPagingItems.itemKey { it.id },
+                        contentType = lazyPagingItems.itemContentType { "vignette_card" }
+                    ) { index ->
+                        val vignette = lazyPagingItems[index] ?: return@items
+                        val verifyKey = AiVerificationKeys.vignette(vignette.id)
+                        OnCourseVignetteCard(
+                            vignette = vignette,
+                            attempt = attemptsMap[vignette.id],
+                            wrongLog = wrongLogsMap[vignette.id],
+                            detail = caseDetailsById[vignette.id],
+                            citationAudit = citationAuditsById[vignette.id],
+                            isVerified = verifyKey in verifiedKeys,
+                            onToggleVerified = { checked -> onToggleVerified(verifyKey, checked) },
+                            onMarkClinicianVerifiedClick = if (onMarkVignetteClinicianVerified != null) {
+                                { verifyTargetVignette = vignette }
+                            } else {
+                                null
+                            },
+                            onSelectOption = { opt -> onSelectOption(vignette, opt) },
+                            onTagWrongAnswer = onTagWrongAnswer
+                        )
+                    }
+
+                    when (lazyPagingItems.loadState.append) {
+                        is LoadState.Loading -> {
+                            item(key = "qbank_paging_append_loading", contentType = "paging_status") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                                }
+                            }
+                        }
+                        is LoadState.Error -> {
+                            item(key = "qbank_paging_append_error", contentType = "paging_status") {
+                                OutlinedButton(
+                                    onClick = { lazyPagingItems.retry() },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                ) {
+                                    Text("Failed to load more — Retry")
+                                }
+                            }
+                        }
+                        else -> Unit
+                    }
+                }
+            } else if (fallbackVisibleVignettes.isEmpty()) {
+                item(key = "qbank_empty_state", contentType = "empty") {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
                         modifier = Modifier.fillMaxWidth()
@@ -691,7 +909,11 @@ fun VignetteEngineScreen(
                     }
                 }
             } else {
-                items(visibleVignettes, key = { it.id }) { vignette ->
+                items(
+                    items = fallbackVisibleVignettes,
+                    key = { it.id },
+                    contentType = { "vignette_card" }
+                ) { vignette ->
                     val verifyKey = AiVerificationKeys.vignette(vignette.id)
                     OnCourseVignetteCard(
                         vignette = vignette,
@@ -711,9 +933,9 @@ fun VignetteEngineScreen(
                     )
                 }
 
-                if (visibleVignettes.size < filteredVignettes.size) {
-                    item {
-                        val remaining = filteredVignettes.size - visibleVignettes.size
+                if (fallbackVisibleVignettes.size < fallbackFilteredVignettes.size) {
+                    item(key = "qbank_load_more_footer", contentType = "paging_status") {
+                        val remaining = fallbackFilteredVignettes.size - fallbackVisibleVignettes.size
                         OutlinedButton(
                             onClick = { visibleLimit += 30 },
                             modifier = Modifier

@@ -1,5 +1,6 @@
 package com.example.data.local
 
+import androidx.compose.runtime.Immutable
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
@@ -29,6 +30,7 @@ data class NotebookNoteEntity(
     val userComment: String = ""
 )
 
+@Immutable
 @Entity(tableName = "vignettes")
 data class VignetteEntity(
     @PrimaryKey val id: String,
@@ -90,6 +92,7 @@ data class TestBlockEntity(
     val updatedAt: Long = System.currentTimeMillis()
 )
 
+@Immutable
 @Entity(tableName = "wrong_answer_logs")
 data class WrongAnswerLogEntity(
     @PrimaryKey val vignetteId: String,
@@ -308,5 +311,28 @@ data class SrsStateV6Entity(
     val lastGrade: Int = 3
 )
 
+object VignetteLeafSource {
+    const val BATCH = "batch"
+    const val BUNDLED = "bundled"
+}
 
-
+@Entity(tableName = "vignette_leaf")
+data class VignetteLeafEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "vignette_id")
+    val vignetteId: String,
+    @ColumnInfo(name = "leaf_id")
+    val leafId: String,
+    @ColumnInfo(name = "difficulty_tier")
+    val difficultyTier: String,
+    @ColumnInfo(name = "trap_class")
+    val trapClass: String,
+    @ColumnInfo(name = "acuity")
+    val acuity: String,
+    @ColumnInfo(name = "exam_families")
+    val examFamilies: String,
+    @ColumnInfo(name = "source")
+    val source: String,
+    @ColumnInfo(name = "created_at")
+    val createdAt: Long
+)

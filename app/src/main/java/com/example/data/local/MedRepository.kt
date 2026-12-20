@@ -3,6 +3,9 @@ package com.example.data.local
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import androidx.paging.Pager
+import androidx.paging.PagingConfig
+import androidx.paging.PagingData
 import androidx.room.withTransaction
 import com.example.data.model.ActiveTestBlockState
 import com.example.data.model.APP_SEARCH_GROUP_PAGE_SIZE
@@ -43,6 +46,8 @@ private const val TAG = "MedRepository"
 private const val EXPECTED_BASE_VIGNETTE_COUNT = 1417 // 10 Step 3 + 599 ERMP 2019-2021 + 140 ERMP 2022 + 668 EMLE 2021
 private const val CURRENT_QBANK_CONTENT_VERSION = 4
 private const val PREFS_SYNC_META = "med_mastery_sync_meta"
+const val QBANK_PAGE_SIZE = 30
+const val QBANK_PREFETCH_DISTANCE = 10
 private const val KEY_LAST_UID = "last_synced_uid"
 private const val KEY_GUEST_EXAM_TRACK = "guest_exam_track"
 private const val KEY_QBANK_CONTENT_VERSION = "qbank_content_version"
@@ -90,6 +95,82 @@ class MedRepository(
     val allCaseDetails: Flow<List<VignetteCaseDetailEntity>> = db.vignetteCaseDetailDao().observeAll()
     val allCitationAudits: Flow<List<VignetteCitationAuditEntity>> = db.vignetteCitationAuditDao().observeAll()
     val allSrsStatesV6: Flow<List<SrsStateV6Entity>> = db.srsStateV6Dao().observeAll()
+    val allVignetteLeaves: Flow<List<VignetteLeafEntity>> = db.vignetteLeafDao().observeAll()
+
+    fun pagedVignettes(
+        subjectId: String?,
+        sourceFilter: QBankSourceFilter,
+        searchQuery: String
+    ): Flow<PagingData<VignetteEntity>> {
+        val trimmedQuery = searchQuery.trim()
+        return Pager(
+            config = PagingConfig(
+                pageSize = QBANK_PAGE_SIZE,
+                initialLoadSize = QBANK_PAGE_SIZE,
+                prefetchDistance = QBANK_PREFETCH_DISTANCE,
+                enablePlaceholders = false
+            ),
+            pagingSourceFactory = {
+                db.vignetteDao().pagingVignettesFiltered(
+                    subjectId = subjectId,
+                    sourceKey = sourceFilter.name,
+                    searchQuery = trimmedQuery
+                )
+            }
+        ).flow
+    }
+
+    suspend fun queryVignettesFilteredOnce(
+        subjectId: String?,
+        sourceFilter: QBankSourceFilter,
+        searchQuery: String
+    ): List<VignetteEntity> = withContext(Dispatchers.IO) {
+        db.vignetteDao().queryVignettesFilteredOnce(
+            subjectId = subjectId,
+            sourceKey = sourceFilter.name,
+            searchQuery = searchQuery.trim()
+        )
+    }
+
+    fun observeTotalVignetteCount(): Flow<Int> = db.vignetteDao().observeTotalCount()
+
+    fun observeSubjectVignetteCounts(): Flow<Map<String, Int>> =
+        db.vignetteDao().observeSubjectCounts().map { rows ->
+            rows.associate { it.subjectTrackId to it.total }
+        }
+
+    fun observeSourceVignetteCounts(): Flow<Map<QBankSourceFilter, Int>> =
+        db.vignetteDao().observeSourceCounts().map { row ->
+            mapOf(
+                QBankSourceFilter.ALL to row.allCount,
+                QBankSourceFilter.STEP_3 to row.step3Count,
+                QBankSourceFilter.ERMP_2022 to row.ermp2022Count,
+                QBankSourceFilter.ERMP_2021 to row.ermp2021Count,
+                QBankSourceFilter.ERMP_2020 to row.ermp2020Count,
+                QBankSourceFilter.ERMP_2019 to row.ermp2019Count,
+                QBankSourceFilter.EMLE_2021 to row.emle2021Count
+            )
+        }
+
+    fun observeFilteredVignetteCount(
+        subjectId: String?,
+        sourceFilter: QBankSourceFilter,
+        searchQuery: String
+    ): Flow<Int> = db.vignetteDao().observeFilteredCount(
+        subjectId = subjectId,
+        sourceKey = sourceFilter.name,
+        searchQuery = searchQuery.trim()
+    )
+
+    fun observeFilteredAttemptedCount(
+        subjectId: String?,
+        sourceFilter: QBankSourceFilter,
+        searchQuery: String
+    ): Flow<Int> = db.vignetteDao().observeFilteredAttemptedCount(
+        subjectId = subjectId,
+        sourceKey = sourceFilter.name,
+        searchQuery = searchQuery.trim()
+    )
 
     fun observeDocumentPages(documentId: String): Flow<List<DocumentPageEntity>> =
         db.documentDao().observePagesForDocument(documentId)
@@ -595,6 +676,36 @@ class MedRepository(
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to save vignettes batch", e)
+        }
+    }
+
+    suspend fun getAllVignetteLeavesOnce(): List<VignetteLeafEntity> = withContext(Dispatchers.IO) {
+        try {
+            db.vignetteLeafDao().getAllOnce()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to load vignette leaves", e)
+            emptyList()
+        }
+    }
+
+    suspend fun getVignetteSummariesForLeaf(leafId: String): List<LeafVignetteSummary> =
+        withContext(Dispatchers.IO) {
+            try {
+                db.vignetteLeafDao().getVignetteSummariesForLeaf(leafId)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to load vignette summaries for leaf $leafId", e)
+                emptyList()
+            }
+        }
+
+    suspend fun saveBatchVignette(
+        vignette: VignetteEntity,
+        leafRow: VignetteLeafEntity
+    ) = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            db.vignetteDao().insert(vignette)
+            upsertVignettesInIndex(listOf(vignette))
+            db.vignetteLeafDao().insert(leafRow)
         }
     }
 
