@@ -158,6 +158,7 @@ fun LibrarySummaryFlowDialog(
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier
                                     .weight(1f)
+                                    .bringIntoViewOnFocus()
                                     .testTag("summary_start_page_input")
                             )
                             OutlinedTextField(
@@ -176,6 +177,7 @@ fun LibrarySummaryFlowDialog(
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier
                                     .weight(1f)
+                                    .bringIntoViewOnFocus()
                                     .testTag("summary_end_page_input")
                             )
                         }

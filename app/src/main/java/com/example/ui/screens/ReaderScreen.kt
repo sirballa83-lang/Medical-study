@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -102,6 +103,7 @@ import com.example.ui.components.PlainTextDocumentReader
 import com.example.ui.components.ReaderCopyTextBottomSheet
 import com.example.ui.components.ReaderNotesBottomSheet
 import com.example.ui.components.SaveLibraryNoteDialog
+import com.example.ui.components.bringIntoViewOnFocus
 import com.example.ui.components.searchStoredDocumentPages
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -414,7 +416,11 @@ private fun UnifiedPdfReaderContent(
     val pageAspectRatios by (pageCache?.pageAspectRatios ?: remember { MutableStateFlow(emptyMap()) })
         .collectAsState()
 
-    Column(modifier = modifier.fillMaxSize()) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .imePadding()
+    ) {
         // Unified Top Bar: Back, Title, fading Page indicator, Search, Copy text, Notes, Go to page, Fit/zoom
         Surface(
             color = MaterialTheme.colorScheme.surface,
@@ -761,6 +767,7 @@ private fun UnifiedPdfReaderContent(
                     keyboardActions = KeyboardActions(onGo = { confirmJump() }),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .bringIntoViewOnFocus()
                         .testTag("reader_go_to_page_input")
                 )
             },

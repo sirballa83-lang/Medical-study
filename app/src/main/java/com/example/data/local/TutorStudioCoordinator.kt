@@ -37,6 +37,7 @@ class TutorStudioCoordinator(
         examTrack: ExamTrack
     ) -> CaseAnalysisReport,
     private val onLogWrongAnswer: suspend (WrongAnswerLogEntity) -> Unit = {},
+    private val onSaveTutorCase: suspend (TutorCaseEntity) -> Unit = {},
     private val activeBlockProvider: () -> ActiveTestBlockState? = { null },
     private val vignettesByIdProvider: () -> Map<String, VignetteEntity> = { emptyMap() }
 ) {
@@ -126,6 +127,12 @@ class TutorStudioCoordinator(
                 QUOTA_KEY_SOCRATIC_DRILL,
                 DAILY_SOCRATIC_DRILL_LIMIT,
                 nowMillis
+            )
+            onSaveTutorCase(
+                TutorCaseCodec.fromDrillCase(
+                    drillCase = sanitizedCase,
+                    createdAt = nowMillis
+                )
             )
             _drillState.value = SocraticDrillUiState.Presenting(
                 drillCase = sanitizedCase,
@@ -244,6 +251,15 @@ class TutorStudioCoordinator(
                 QUOTA_KEY_CASE_ANALYSIS,
                 DAILY_CASE_ANALYSIS_LIMIT,
                 nowMillis
+            )
+            onSaveTutorCase(
+                TutorCaseCodec.fromCaseAnalysis(
+                    caseText = cleanText,
+                    report = sanitized,
+                    subjectTrack = subjectTrack,
+                    examTrack = examTrack,
+                    createdAt = nowMillis
+                )
             )
             _caseAnalysisState.value = CaseAnalysisUiState.Result(sanitized)
         } catch (e: CancellationException) {

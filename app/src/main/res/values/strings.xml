@@ -171,4 +171,15 @@
     <string name="batch_gen_cd_decrease_count">Decrease batch item count</string>
     <string name="batch_gen_cd_increase_count">Increase batch item count</string>
     <string name="batch_gen_cd_dismiss">Dismiss batch summary</string>
+    <string name="tutor_cases_title">Tutor cases</string>
+    <string name="tutor_cases_search_placeholder">Search saved drills &amp; cases…</string>
+    <string name="tutor_cases_empty">No saved drills or case analyses yet. Completed drills and case analyses are kept here.</string>
+    <string name="tutor_cases_no_matches">No matching tutor cases</string>
+    <string name="tutor_cases_save_to_qbank">Save to QBank</string>
+    <string name="tutor_cases_saved_to_qbank">Saved to QBank</string>
+    <string name="tutor_cases_delete_cd">Delete tutor case</string>
+    <string name="in_app_browser_not_secure">Not secure (http)</string>
+    <string name="in_app_browser_unsupported_scheme">This link type can\'t open in the app.</string>
+    <string name="in_app_browser_close_cd">Close in-app browser</string>
+    <string name="in_app_browser_back_cd">Back in browser history</string>
 </resources>

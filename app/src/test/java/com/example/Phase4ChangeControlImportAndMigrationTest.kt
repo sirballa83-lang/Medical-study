@@ -281,7 +281,8 @@ class Phase4ChangeControlImportAndMigrationTest {
                 MedMasteryDatabase.MIGRATION_6_7,
                 MedMasteryDatabase.MIGRATION_7_8,
                 MedMasteryDatabase.MIGRATION_8_9,
-                MedMasteryDatabase.MIGRATION_9_10
+                MedMasteryDatabase.MIGRATION_9_10,
+                MedMasteryDatabase.MIGRATION_10_11
             )
             .allowMainThreadQueries()
             .build()
@@ -469,7 +470,8 @@ class Phase4ChangeControlImportAndMigrationTest {
             .addMigrations(
                 MedMasteryDatabase.MIGRATION_7_8,
                 MedMasteryDatabase.MIGRATION_8_9,
-                MedMasteryDatabase.MIGRATION_9_10
+                MedMasteryDatabase.MIGRATION_9_10,
+                MedMasteryDatabase.MIGRATION_10_11
             )
             .allowMainThreadQueries()
             .build()

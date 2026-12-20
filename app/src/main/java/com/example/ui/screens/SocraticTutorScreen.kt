@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,10 +36,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -56,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.AiVerificationKeys
+import com.example.data.local.TutorCaseEntity
 import com.example.data.local.TutorMessageEntity
 import com.example.data.model.CaseAnalysisUiState
 import com.example.data.model.DAILY_CASE_ANALYSIS_LIMIT
@@ -66,9 +68,11 @@ import com.example.data.model.SubjectTrack
 import com.example.data.model.TutorPanelMode
 import com.example.ui.AiTaskState
 import com.example.ui.components.AiContentVerificationBar
+import com.example.ui.components.bringIntoViewOnFocus
 import com.example.ui.components.CaseAnalysisPanel
 import com.example.ui.components.SocraticDrillPanel
 import com.example.ui.components.TestBlockAntiSpoilerBanner
+import com.example.ui.components.TutorCasesPanel
 import com.example.ui.util.ExternalLinkOpener
 
 @Composable
@@ -91,6 +95,13 @@ fun SocraticTutorScreen(
     onStartOrNextDrill: (topic: String, subject: SubjectTrack) -> Unit = { _, _ -> },
     onSelectDrillOption: (letter: String) -> Unit = {},
     onAnalyzeCase: (caseText: String, subject: SubjectTrack) -> Unit = { _, _ -> },
+    tutorCases: List<TutorCaseEntity> = emptyList(),
+    tutorCasesSearchQuery: String = "",
+    tutorCaseSaveErrors: Map<String, String> = emptyMap(),
+    savingTutorCaseIds: Set<String> = emptySet(),
+    onTutorCasesSearchQueryChange: (String) -> Unit = {},
+    onSaveTutorCaseToQBank: (String) -> Unit = {},
+    onDeleteTutorCase: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var panelMode by remember { mutableStateOf(TutorPanelMode.CHAT) }
@@ -128,7 +139,12 @@ fun SocraticTutorScreen(
         )
     }
 
-    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .imePadding(),
+        contentAlignment = Alignment.TopCenter
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -248,8 +264,9 @@ fun SocraticTutorScreen(
                         }
                     }
 
-                    TabRow(
+                    ScrollableTabRow(
                         selectedTabIndex = TutorPanelMode.entries.indexOf(panelMode),
+                        edgePadding = 12.dp,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("tutor_mode_tabs")
@@ -288,6 +305,20 @@ fun SocraticTutorScreen(
                         activeSubject = activeSubject,
                         isTestBlockActive = isTestBlockActive,
                         onAnalyzeCase = { caseText -> onAnalyzeCase(caseText, activeSubject) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                TutorPanelMode.CASES -> {
+                    TutorCasesPanel(
+                        cases = tutorCases,
+                        searchQuery = tutorCasesSearchQuery,
+                        saveErrorsById = tutorCaseSaveErrors,
+                        savingCaseIds = savingTutorCaseIds,
+                        isTestBlockActive = isTestBlockActive,
+                        onSearchQueryChange = onTutorCasesSearchQueryChange,
+                        onSaveToQBank = onSaveTutorCaseToQBank,
+                        onDeleteCase = onDeleteTutorCase,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -502,6 +533,7 @@ fun SocraticTutorScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .bringIntoViewOnFocus()
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)

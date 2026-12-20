@@ -25,9 +25,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         VignetteCaseDetailEntity::class,
         VignetteCitationAuditEntity::class,
         SrsStateV6Entity::class,
-        VignetteLeafEntity::class
+        VignetteLeafEntity::class,
+        TutorCaseEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 @TypeConverters(CaseDetailTypeConverters::class)
@@ -47,6 +48,7 @@ abstract class MedMasteryDatabase : RoomDatabase() {
     abstract fun searchIndexDao(): SearchIndexDao
     abstract fun srsStateV6Dao(): SrsStateV6Dao
     abstract fun vignetteLeafDao(): VignetteLeafDao
+    abstract fun tutorCaseDao(): TutorCaseDao
 
     companion object {
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
@@ -337,6 +339,27 @@ abstract class MedMasteryDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11: Migration = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `tutor_case` (
+                        `id` TEXT NOT NULL,
+                        `mode` TEXT NOT NULL,
+                        `topic` TEXT NOT NULL,
+                        `stem_or_case` TEXT NOT NULL,
+                        `options_json` TEXT NOT NULL,
+                        `answer_letter` TEXT NOT NULL,
+                        `full_response_json` TEXT NOT NULL,
+                        `created_at` INTEGER NOT NULL,
+                        `saved_to_qbank` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: MedMasteryDatabase? = null
 
@@ -356,7 +379,8 @@ abstract class MedMasteryDatabase : RoomDatabase() {
                         MIGRATION_6_7,
                         MIGRATION_7_8,
                         MIGRATION_8_9,
-                        MIGRATION_9_10
+                        MIGRATION_9_10,
+                        MIGRATION_10_11
                     )
                     .build()
                     .also { INSTANCE = it }

@@ -180,6 +180,7 @@ fun PdfPageSearchTopSection(
                     keyboardActions = KeyboardActions(onSearch = { onSubmitSearch() }),
                     modifier = Modifier
                         .weight(1f)
+                        .bringIntoViewOnFocus()
                         .testTag("reader_pdf_search_input")
                 )
                 IconButton(

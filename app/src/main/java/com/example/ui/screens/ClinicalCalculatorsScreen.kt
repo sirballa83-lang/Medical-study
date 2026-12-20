@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -65,6 +66,7 @@ import com.example.calc.ParklandFormulaResult
 import com.example.calc.PritchardRegimenResult
 import com.example.calc.ScoredCriteriaResult
 import com.example.calc.WintersFormulaResult
+import com.example.ui.components.bringIntoViewOnFocus
 
 private enum class ClinicalCalculatorKind(
     val id: String,
@@ -469,7 +471,9 @@ fun ClinicalCalculatorsScreen(
     }
 
     Box(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .imePadding(),
         contentAlignment = Alignment.TopCenter
     ) {
         Column(
@@ -795,6 +799,7 @@ fun ClinicalCalculatorsScreen(
                                     singleLine = true,
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .bringIntoViewOnFocus()
                                         .testTag("calc_input_pritchard_protocol")
                                 )
                             }
@@ -957,6 +962,7 @@ private fun CalcNumberField(
         ),
         modifier = modifier
             .fillMaxWidth()
+            .bringIntoViewOnFocus()
             .testTag(testTag)
     )
 }

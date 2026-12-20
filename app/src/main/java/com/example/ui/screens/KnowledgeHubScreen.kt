@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -92,6 +93,7 @@ import com.example.ui.components.AiContentVerificationBar
 import com.example.ui.components.DeleteImportedItemsDialog
 import com.example.ui.components.KnowledgeImportReviewDialog
 import com.example.ui.components.MoveImportedNoteNotebookDialog
+import com.example.ui.components.bringIntoViewOnFocus
 import com.example.ui.util.ExternalLinkOpener
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -201,7 +203,12 @@ fun KnowledgeHubScreen(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .imePadding(),
+        contentAlignment = Alignment.TopCenter
+    ) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -248,6 +255,7 @@ fun KnowledgeHubScreen(
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .bringIntoViewOnFocus()
                             .testTag("notebook_search_input")
                     )
                     Button(
@@ -510,7 +518,9 @@ fun KnowledgeHubScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .bringIntoViewOnFocus(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -1022,7 +1032,12 @@ private fun TranscriptCleanerStudio(
     val selectedSpec = SeedNotebookData.notebookSpecs.find { it.id == selectedId }
         ?: SeedNotebookData.notebookSpecs.first()
 
-    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .imePadding(),
+        contentAlignment = Alignment.TopCenter
+    ) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -1080,7 +1095,9 @@ private fun TranscriptCleanerStudio(
                     onValueChange = { examFocus = it },
                     label = { Text("Exam Focus") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bringIntoViewOnFocus()
                 )
             }
 
@@ -1094,6 +1111,7 @@ private fun TranscriptCleanerStudio(
                     maxLines = 14,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .bringIntoViewOnFocus()
                         .testTag("transcript_raw_input")
                 )
             }

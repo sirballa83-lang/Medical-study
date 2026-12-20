@@ -419,7 +419,8 @@ class Phase3ALibraryAndMigrationTest {
                 MedMasteryDatabase.MIGRATION_6_7,
                 MedMasteryDatabase.MIGRATION_7_8,
                 MedMasteryDatabase.MIGRATION_8_9,
-                MedMasteryDatabase.MIGRATION_9_10
+                MedMasteryDatabase.MIGRATION_9_10,
+                MedMasteryDatabase.MIGRATION_10_11
             )
             .allowMainThreadQueries()
             .build()

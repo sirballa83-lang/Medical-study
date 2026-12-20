@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,6 +53,7 @@ import com.example.data.local.AppSearchEngine
 import com.example.data.model.AppSearchGroup
 import com.example.data.model.AppSearchResultItem
 import com.example.data.model.AppSearchUiState
+import com.example.ui.components.bringIntoViewOnFocus
 import com.example.ui.components.buildBoldMatchSnippet
 
 @Composable
@@ -68,7 +70,12 @@ fun SearchScreen(
 ) {
     val cleanQuery = AppSearchEngine.normalizeQuery(uiState.query)
 
-    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .imePadding(),
+        contentAlignment = Alignment.TopCenter
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -137,6 +144,7 @@ fun SearchScreen(
                         keyboardActions = KeyboardActions(onSearch = { onSubmitSearch() }),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .bringIntoViewOnFocus()
                             .testTag("app_search_input")
                     )
 

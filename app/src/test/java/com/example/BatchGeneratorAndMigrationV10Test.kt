@@ -551,7 +551,10 @@ class BatchGeneratorAndMigrationV10Test {
         helper.close()
 
         val migratedDb = Room.databaseBuilder(context, MedMasteryDatabase::class.java, dbName)
-            .addMigrations(MedMasteryDatabase.MIGRATION_9_10)
+            .addMigrations(
+                MedMasteryDatabase.MIGRATION_9_10,
+                MedMasteryDatabase.MIGRATION_10_11
+            )
             .allowMainThreadQueries()
             .build()
 
