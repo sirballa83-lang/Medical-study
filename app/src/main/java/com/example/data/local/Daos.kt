@@ -1,5 +1,6 @@
 package com.example.data.local
 
+import androidx.paging.PagingSource
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -117,10 +118,161 @@ data class NotebookNoteSearchRow(
     val sourcePage: Int
 )
 
+data class SubjectVignetteCount(
+    val subjectTrackId: String,
+    val total: Int
+)
+
+data class SourceVignetteCounts(
+    val allCount: Int,
+    val step3Count: Int,
+    val ermp2022Count: Int,
+    val ermp2021Count: Int,
+    val ermp2020Count: Int,
+    val ermp2019Count: Int,
+    val emle2021Count: Int
+)
+
 @Dao
 interface VignetteDao {
-    @Query("SELECT * FROM vignettes ORDER BY createdAt DESC")
+    @Query("SELECT * FROM vignettes ORDER BY createdAt DESC, id ASC")
     fun observeAllVignettes(): Flow<List<VignetteEntity>>
+
+    @Query(
+        """
+        SELECT * FROM vignettes
+        WHERE (:subjectId IS NULL OR subjectTrackId = :subjectId)
+          AND (
+              :sourceKey = 'ALL'
+              OR (:sourceKey = 'STEP_3' AND INSTR(id, 'ermp_') != 1 AND INSTR(id, 'emle_2021_') != 1)
+              OR (:sourceKey = 'ERMP_2022' AND INSTR(id, 'ermp_2022_') = 1)
+              OR (:sourceKey = 'ERMP_2021' AND INSTR(id, 'ermp_2021_') = 1)
+              OR (:sourceKey = 'ERMP_2020' AND INSTR(id, 'ermp_2020_') = 1)
+              OR (:sourceKey = 'ERMP_2019' AND INSTR(id, 'ermp_2019_') = 1)
+              OR (:sourceKey = 'EMLE_2021' AND INSTR(id, 'emle_2021_') = 1)
+          )
+          AND (
+              :searchQuery = ''
+              OR INSTR(LOWER(title), LOWER(:searchQuery)) > 0
+              OR INSTR(LOWER(clinicalVignette), LOWER(:searchQuery)) > 0
+              OR INSTR(LOWER(examTracksCsv), LOWER(:searchQuery)) > 0
+              OR INSTR(LOWER(id), LOWER(:searchQuery)) > 0
+          )
+        ORDER BY createdAt DESC, id ASC
+        """
+    )
+    fun pagingVignettesFiltered(
+        subjectId: String?,
+        sourceKey: String,
+        searchQuery: String
+    ): PagingSource<Int, VignetteEntity>
+
+    @Query(
+        """
+        SELECT * FROM vignettes
+        WHERE (:subjectId IS NULL OR subjectTrackId = :subjectId)
+          AND (
+              :sourceKey = 'ALL'
+              OR (:sourceKey = 'STEP_3' AND INSTR(id, 'ermp_') != 1 AND INSTR(id, 'emle_2021_') != 1)
+              OR (:sourceKey = 'ERMP_2022' AND INSTR(id, 'ermp_2022_') = 1)
+              OR (:sourceKey = 'ERMP_2021' AND INSTR(id, 'ermp_2021_') = 1)
+              OR (:sourceKey = 'ERMP_2020' AND INSTR(id, 'ermp_2020_') = 1)
+              OR (:sourceKey = 'ERMP_2019' AND INSTR(id, 'ermp_2019_') = 1)
+              OR (:sourceKey = 'EMLE_2021' AND INSTR(id, 'emle_2021_') = 1)
+          )
+          AND (
+              :searchQuery = ''
+              OR INSTR(LOWER(title), LOWER(:searchQuery)) > 0
+              OR INSTR(LOWER(clinicalVignette), LOWER(:searchQuery)) > 0
+              OR INSTR(LOWER(examTracksCsv), LOWER(:searchQuery)) > 0
+              OR INSTR(LOWER(id), LOWER(:searchQuery)) > 0
+          )
+        ORDER BY createdAt DESC, id ASC
+        """
+    )
+    suspend fun queryVignettesFilteredOnce(
+        subjectId: String?,
+        sourceKey: String,
+        searchQuery: String
+    ): List<VignetteEntity>
+
+    @Query("SELECT COUNT(*) FROM vignettes")
+    fun observeTotalCount(): Flow<Int>
+
+    @Query("SELECT subjectTrackId, COUNT(*) AS total FROM vignettes GROUP BY subjectTrackId")
+    fun observeSubjectCounts(): Flow<List<SubjectVignetteCount>>
+
+    @Query(
+        """
+        SELECT
+            COUNT(*) AS allCount,
+            COALESCE(SUM(CASE WHEN INSTR(id, 'ermp_') != 1 AND INSTR(id, 'emle_2021_') != 1 THEN 1 ELSE 0 END), 0) AS step3Count,
+            COALESCE(SUM(CASE WHEN INSTR(id, 'ermp_2022_') = 1 THEN 1 ELSE 0 END), 0) AS ermp2022Count,
+            COALESCE(SUM(CASE WHEN INSTR(id, 'ermp_2021_') = 1 THEN 1 ELSE 0 END), 0) AS ermp2021Count,
+            COALESCE(SUM(CASE WHEN INSTR(id, 'ermp_2020_') = 1 THEN 1 ELSE 0 END), 0) AS ermp2020Count,
+            COALESCE(SUM(CASE WHEN INSTR(id, 'ermp_2019_') = 1 THEN 1 ELSE 0 END), 0) AS ermp2019Count,
+            COALESCE(SUM(CASE WHEN INSTR(id, 'emle_2021_') = 1 THEN 1 ELSE 0 END), 0) AS emle2021Count
+        FROM vignettes
+        """
+    )
+    fun observeSourceCounts(): Flow<SourceVignetteCounts>
+
+    @Query(
+        """
+        SELECT COUNT(*) FROM vignettes
+        WHERE (:subjectId IS NULL OR subjectTrackId = :subjectId)
+          AND (
+              :sourceKey = 'ALL'
+              OR (:sourceKey = 'STEP_3' AND INSTR(id, 'ermp_') != 1 AND INSTR(id, 'emle_2021_') != 1)
+              OR (:sourceKey = 'ERMP_2022' AND INSTR(id, 'ermp_2022_') = 1)
+              OR (:sourceKey = 'ERMP_2021' AND INSTR(id, 'ermp_2021_') = 1)
+              OR (:sourceKey = 'ERMP_2020' AND INSTR(id, 'ermp_2020_') = 1)
+              OR (:sourceKey = 'ERMP_2019' AND INSTR(id, 'ermp_2019_') = 1)
+              OR (:sourceKey = 'EMLE_2021' AND INSTR(id, 'emle_2021_') = 1)
+          )
+          AND (
+              :searchQuery = ''
+              OR INSTR(LOWER(title), LOWER(:searchQuery)) > 0
+              OR INSTR(LOWER(clinicalVignette), LOWER(:searchQuery)) > 0
+              OR INSTR(LOWER(examTracksCsv), LOWER(:searchQuery)) > 0
+              OR INSTR(LOWER(id), LOWER(:searchQuery)) > 0
+          )
+        """
+    )
+    fun observeFilteredCount(
+        subjectId: String?,
+        sourceKey: String,
+        searchQuery: String
+    ): Flow<Int>
+
+    @Query(
+        """
+        SELECT COUNT(DISTINCT v.id) FROM vignettes v
+        INNER JOIN vignette_attempts a ON a.vignetteId = v.id
+        WHERE (:subjectId IS NULL OR v.subjectTrackId = :subjectId)
+          AND (
+              :sourceKey = 'ALL'
+              OR (:sourceKey = 'STEP_3' AND INSTR(v.id, 'ermp_') != 1 AND INSTR(v.id, 'emle_2021_') != 1)
+              OR (:sourceKey = 'ERMP_2022' AND INSTR(v.id, 'ermp_2022_') = 1)
+              OR (:sourceKey = 'ERMP_2021' AND INSTR(v.id, 'ermp_2021_') = 1)
+              OR (:sourceKey = 'ERMP_2020' AND INSTR(v.id, 'ermp_2020_') = 1)
+              OR (:sourceKey = 'ERMP_2019' AND INSTR(v.id, 'ermp_2019_') = 1)
+              OR (:sourceKey = 'EMLE_2021' AND INSTR(v.id, 'emle_2021_') = 1)
+          )
+          AND (
+              :searchQuery = ''
+              OR INSTR(LOWER(v.title), LOWER(:searchQuery)) > 0
+              OR INSTR(LOWER(v.clinicalVignette), LOWER(:searchQuery)) > 0
+              OR INSTR(LOWER(v.examTracksCsv), LOWER(:searchQuery)) > 0
+              OR INSTR(LOWER(v.id), LOWER(:searchQuery)) > 0
+          )
+        """
+    )
+    fun observeFilteredAttemptedCount(
+        subjectId: String?,
+        sourceKey: String,
+        searchQuery: String
+    ): Flow<Int>
 
     @Query("SELECT * FROM vignettes")
     suspend fun getAllOnce(): List<VignetteEntity>
@@ -802,5 +954,40 @@ interface SrsStateV6Dao {
     suspend fun deleteByKey(itemType: String, itemId: String)
 }
 
+@Dao
+interface VignetteLeafDao {
+    @Query("SELECT * FROM vignette_leaf")
+    fun observeAll(): Flow<List<VignetteLeafEntity>>
 
+    @Query("SELECT * FROM vignette_leaf")
+    suspend fun getAllOnce(): List<VignetteLeafEntity>
+
+    @Query("SELECT * FROM vignette_leaf WHERE leaf_id = :leafId")
+    suspend fun getByLeafId(leafId: String): List<VignetteLeafEntity>
+
+    @Query("SELECT vignette_id FROM vignette_leaf WHERE leaf_id = :leafId")
+    suspend fun getVignetteIdsForLeaf(leafId: String): List<String>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(entity: VignetteLeafEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAll(entities: List<VignetteLeafEntity>)
+
+    @Query(
+        """
+        SELECT v.id AS vignetteId, v.title AS title, v.clinicalVignette AS clinicalVignette
+        FROM vignettes v
+        INNER JOIN vignette_leaf vl ON vl.vignette_id = v.id
+        WHERE vl.leaf_id = :leafId
+        """
+    )
+    suspend fun getVignetteSummariesForLeaf(leafId: String): List<LeafVignetteSummary>
+}
+
+data class LeafVignetteSummary(
+    val vignetteId: String,
+    val title: String,
+    val clinicalVignette: String
+)
 

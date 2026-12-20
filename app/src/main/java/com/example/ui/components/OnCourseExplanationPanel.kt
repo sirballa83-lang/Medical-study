@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -185,7 +184,7 @@ fun OnCourseExplanationPanel(
                 ) {
                     Text(if (showSimilarFollowup) "Hide Similar Concept" else "Test Similar Concept Follow-up")
                 }
-                AnimatedVisibility(visible = showSimilarFollowup) {
+                if (showSimilarFollowup) {
                     SelectionContainer {
                         Text(
                             text = vignette.similarConceptFollowup,

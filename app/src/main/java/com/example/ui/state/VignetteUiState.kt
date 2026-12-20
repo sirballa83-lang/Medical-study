@@ -1,10 +1,12 @@
 package com.example.ui.state
 
+import androidx.compose.runtime.Immutable
 import com.example.data.model.StudyMode
 
 /**
  * UI state for a single clinical vignette / QBank question card.
  */
+@Immutable
 data class VignetteUiState(
     val optionsRevealed: Boolean = false,
     val socraticProbeVisible: Boolean = false,

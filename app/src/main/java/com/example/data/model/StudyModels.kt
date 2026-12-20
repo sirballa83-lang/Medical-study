@@ -228,6 +228,7 @@ object ResourceHubCatalog {
         HubResourceItem("s_uptodate", "UpToDate", ResourceCategory.SUBSCRIPTION_TOOLS, "Evidence-based point-of-care clinical resource", "https://www.uptodate.com/", requiresLogin = true),
         HubResourceItem("s_amboss", "AMBOSS", ResourceCategory.SUBSCRIPTION_TOOLS, "Medical knowledge library & QBank portal", "https://www.amboss.com/", requiresLogin = true),
         HubResourceItem("s_notebooklm", "NotebookLM", ResourceCategory.SUBSCRIPTION_TOOLS, "Your grounded personal study notebooks", "https://notebooklm.google.com/", requiresLogin = true, usesGoogleSignIn = true),
+        HubResourceItem("s_neus_medical", "Neus Medical", ResourceCategory.SUBSCRIPTION_TOOLS, "Subscription medical learning portal", "https://www.neusmedical.com", requiresLogin = true),
 
         // Community (3)
         HubResourceItem("c_step2", "r/Step2", ResourceCategory.COMMUNITY, "USMLE Step 2 CK exam discussions & experiences", "https://www.reddit.com/r/Step2/"),

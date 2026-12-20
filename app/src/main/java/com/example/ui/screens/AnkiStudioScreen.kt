@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -62,6 +61,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -104,9 +104,12 @@ import com.example.ui.components.AiContentVerificationBar
 import com.example.ui.components.AnkiDeckImportErrorDialog
 import com.example.ui.components.AnkiDeckImportOptionsDialog
 import com.example.ui.components.AnkiDeckImportPreviewDialog
-import com.example.ui.components.AnkiHtmlCardWebView
+import com.example.ui.components.AnkiFullScreenCardDialog
+import com.example.ui.components.AnkiPlainTextFormatter
 import com.example.ui.components.DeleteImportedItemsDialog
 import com.example.ui.components.SkippedMediaDetailRow
+import com.example.ui.state.AnkiStudioUiData
+import com.example.ui.state.buildAnkiStudioUiData
 import kotlinx.coroutines.yield
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -150,6 +153,7 @@ fun AnkiStudioScreen(
     reviewScheduler: ReviewScheduler = CurrentReviewScheduler(),
     srsStatesByCardId: Map<String, SrsStateV6Entity> = emptyMap(),
     onReviewCardWithScheduler: (cardId: String, grade: ReviewGrade) -> Unit = { _, _ -> },
+    uiData: AnkiStudioUiData? = null,
     modifier: Modifier = Modifier
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -157,6 +161,9 @@ fun AnkiStudioScreen(
     var selectedSubject by remember { mutableStateOf(SubjectTrack.INTERNAL_MEDICINE) }
     var collapsedDeckSlugs by remember { mutableStateOf(setOf<String>()) }
     var pendingDeckDelete by remember { mutableStateOf<PendingAnkiDeckDelete?>(null) }
+    var fullScreenCard by remember { mutableStateOf<AnkiCardEntity?>(null) }
+    var fullScreenCardBadge by remember { mutableStateOf("") }
+    var fullScreenCardSourceLabel by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
@@ -169,73 +176,74 @@ fun AnkiStudioScreen(
         }
     }
 
-    val importedDeckGroups = remember(cards) {
-        cards
-            .filter { it.id.startsWith("import_deck_") }
-            .groupBy { it.subjectTrackId.ifBlank { "Imported Deck" } }
-            .entries
-            .map { (deckName, deckCards) -> deckName to deckCards }
+    // Use ViewModel-computed StateFlow when supplied; fallback only for standalone Compose tests.
+    val resolvedUiData = uiData ?: remember(cards, importedDeckRecords) {
+        buildAnkiStudioUiData(cards, importedDeckRecords)
     }
-
+    val importedDeckGroups = resolvedUiData.importedDeckGroups
     val activeTrack = if (selectedTab == 0) AnkiCardTrack.CLOZE_TSV else AnkiCardTrack.VIGNETTE_BASIC_HTML
-    val standardCards = remember(cards) {
-        cards.filterNot { it.id.startsWith("import_deck_") }
-    }
-    val trackCards = remember(standardCards, activeTrack) {
-        standardCards.filter { it.track == activeTrack.name }
-    }
+    val trackCards = if (selectedTab == 0) resolvedUiData.clozeTrackCards else resolvedUiData.vignetteTrackCards
+    val clozeTabCount = resolvedUiData.clozeTrackCards.size
+    val vignetteTabCount = resolvedUiData.vignetteTrackCards.size
 
-    val exportPayload = remember(trackCards, activeTrack, documentsById) {
-        if (activeTrack == AnkiCardTrack.CLOZE_TSV) {
-            trackCards.joinToString("\n") { card ->
-                val cleanFront = card.front.replace("\t", " ").replace("\n", " ")
-                val resolvedExtra = if (card.sourceDocumentId.isNotBlank()) {
-                    formatLibrarySourceLabel(
-                        activeDocumentTitle = documentsById[card.sourceDocumentId]?.title,
-                        fallbackDocumentTitle = card.extra,
-                        page = card.sourcePage
-                    )
-                } else card.extra
-                val cleanExtra = "${card.back} | $resolvedExtra".replace("\t", " ").replace("\n", " ")
-                "$cleanFront\t$cleanExtra"
-            }
-        } else {
-            trackCards.joinToString("\n") { card ->
-                val cleanFront = card.front.replace("|", "/").replace("\n", "<br>")
-                val resolvedExtra = if (card.sourceDocumentId.isNotBlank()) {
-                    formatLibrarySourceLabel(
-                        activeDocumentTitle = documentsById[card.sourceDocumentId]?.title,
-                        fallbackDocumentTitle = card.extra,
-                        page = card.sourcePage
-                    )
-                } else card.extra
-                val cleanBack = "${card.back}<br><br><i>$resolvedExtra</i>".replace("|", "/").replace("\n", "<br>")
-                "$cleanFront | $cleanBack"
+    val exportPayload by remember(trackCards, activeTrack, documentsById) {
+        derivedStateOf {
+            if (activeTrack == AnkiCardTrack.CLOZE_TSV) {
+                trackCards.joinToString("\n") { card ->
+                    val cleanFront = card.front.replace("\t", " ").replace("\n", " ")
+                    val resolvedExtra = if (card.sourceDocumentId.isNotBlank()) {
+                        formatLibrarySourceLabel(
+                            activeDocumentTitle = documentsById[card.sourceDocumentId]?.title,
+                            fallbackDocumentTitle = card.extra,
+                            page = card.sourcePage
+                        )
+                    } else card.extra
+                    val cleanExtra = "${card.back} | $resolvedExtra".replace("\t", " ").replace("\n", " ")
+                    "$cleanFront\t$cleanExtra"
+                }
+            } else {
+                trackCards.joinToString("\n") { card ->
+                    val cleanFront = card.front.replace("|", "/").replace("\n", "<br>")
+                    val resolvedExtra = if (card.sourceDocumentId.isNotBlank()) {
+                        formatLibrarySourceLabel(
+                            activeDocumentTitle = documentsById[card.sourceDocumentId]?.title,
+                            fallbackDocumentTitle = card.extra,
+                            page = card.sourcePage
+                        )
+                    } else card.extra
+                    val cleanBack = "${card.back}<br><br><i>$resolvedExtra</i>".replace("|", "/").replace("\n", "<br>")
+                    "$cleanFront | $cleanBack"
+                }
             }
         }
     }
 
-    LaunchedEffect(targetCard, cards) {
+    val savedSkippedMediaCount = if (deckImportState is AnkiDeckImportUiState.Saved) {
+        deckImportState.summary.skippedMediaDetails.size
+    } else {
+        0
+    }
+
+    LaunchedEffect(targetCard, resolvedUiData, savedSkippedMediaCount) {
         val target = targetCard ?: return@LaunchedEffect
         if (target.isImportedDeck) {
             if (target.deckSlug in collapsedDeckSlugs) {
                 collapsedDeckSlugs = collapsedDeckSlugs - target.deckSlug
                 yield()
             }
-            var offset = 1 // top header item
+            var offset = 1 + savedSkippedMediaCount // top header + flattened skipped media items
             if (importedDeckGroups.isNotEmpty()) {
                 offset += 1 // "Imported Decks" header
                 var foundIdx = -1
-                for ((deckName, deckCards) in importedDeckGroups) {
-                    val slug = AnkiDeckImporter.toDeckSlug(deckName)
+                for (group in importedDeckGroups) {
                     offset += 1 // deck header
-                    val idxInDeck = deckCards.indexOfFirst { it.id == target.cardId }
+                    val idxInDeck = group.cards.indexOfFirst { it.id == target.cardId }
                     if (idxInDeck >= 0) {
                         foundIdx = offset + idxInDeck
                         break
                     }
-                    if (slug !in collapsedDeckSlugs) {
-                        offset += deckCards.size
+                    if (group.deckSlug !in collapsedDeckSlugs) {
+                        offset += group.cards.size
                     }
                 }
                 if (foundIdx >= 0) {
@@ -249,29 +257,27 @@ fun AnkiStudioScreen(
                 selectedTab = targetTab
                 yield()
             }
-            val targetTrackName = if (targetTab == 0) {
-                AnkiCardTrack.CLOZE_TSV.name
+            val targetTrackCards = if (targetTab == 0) {
+                resolvedUiData.clozeTrackCards
             } else {
-                AnkiCardTrack.VIGNETTE_BASIC_HTML.name
+                resolvedUiData.vignetteTrackCards
             }
-            val targetTrackCards = standardCards.filter { it.track == targetTrackName }
             val idxInTrack = targetTrackCards.indexOfFirst { it.id == target.cardId }
             if (idxInTrack >= 0) {
-                var offset = 1 // top header item
+                var offset = 1 + savedSkippedMediaCount // top header + flattened skipped media items
                 if (importedDeckGroups.isNotEmpty()) {
                     offset += 1 // "Imported Decks" header
-                    importedDeckGroups.forEach { (deckName, deckCards) ->
-                        val slug = AnkiDeckImporter.toDeckSlug(deckName)
+                    importedDeckGroups.forEach { group ->
                         offset += 1 // deck header
-                        if (slug !in collapsedDeckSlugs) {
-                            offset += deckCards.size
+                        if (group.deckSlug !in collapsedDeckSlugs) {
+                            offset += group.cards.size
                         }
                     }
                 }
                 offset += 3 // TabRow + Generator card + Export row
                 listState.scrollToItem(offset + idxInTrack)
                 onTargetCardHandled()
-            } else if (cards.isNotEmpty()) {
+            } else if (cards.isNotEmpty() || uiData != null) {
                 onTargetCardHandled()
             }
         }
@@ -287,7 +293,7 @@ fun AnkiStudioScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item {
+            item(key = "anki_header", contentType = "header") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -483,25 +489,7 @@ fun AnkiStudioScreen(
                                             )
                                         }
                                     }
-                                    if (summary.skippedMediaDetails.isNotEmpty()) {
-                                        LazyColumn(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .heightIn(max = 150.dp)
-                                                .testTag("anki_deck_saved_skipped_media_list"),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            itemsIndexed(
-                                                items = summary.skippedMediaDetails,
-                                                key = { index, detail -> "saved_${index}_${detail.fileName}" }
-                                            ) { index, detail ->
-                                                SkippedMediaDetailRow(
-                                                    detail = detail,
-                                                    testTag = "anki_deck_saved_skipped_media_item_$index"
-                                                )
-                                            }
-                                        }
-                                    }
+                                    // Skipped media rows are flattened directly into the parent LazyColumn below.
                                 }
                             }
                         }
@@ -608,8 +596,21 @@ fun AnkiStudioScreen(
                 }
             }
 
+            if (deckImportState is AnkiDeckImportUiState.Saved && deckImportState.summary.skippedMediaDetails.isNotEmpty()) {
+                itemsIndexed(
+                    items = deckImportState.summary.skippedMediaDetails,
+                    key = { index, detail -> "saved_${index}_${detail.fileName}" },
+                    contentType = { _, _ -> "skipped_media" }
+                ) { index, detail ->
+                    SkippedMediaDetailRow(
+                        detail = detail,
+                        testTag = "anki_deck_saved_skipped_media_item_$index"
+                    )
+                }
+            }
+
             if (importedDeckGroups.isNotEmpty()) {
-                item {
+                item(key = "anki_imported_decks_header", contentType = "section_header") {
                     Text(
                         text = "Imported Decks",
                         style = MaterialTheme.typography.titleMedium,
@@ -617,23 +618,16 @@ fun AnkiStudioScreen(
                     )
                 }
 
-                importedDeckGroups.forEach { (deckName, deckCards) ->
-                    val deckSlug = AnkiDeckImporter.toDeckSlug(deckName)
+                importedDeckGroups.forEach { group ->
+                    val deckName = group.deckName
+                    val deckCards = group.cards
+                    val deckSlug = group.deckSlug
                     val isCollapsed = deckSlug in collapsedDeckSlugs
-                    val masteredCount = deckCards.count { it.isMastered }
-                    val deckRecord = importedDeckRecords[deckSlug]
-                    val resolvedSourceFormat = deckRecord?.sourceFormat ?: inferDeckSourceFormatFromCards(deckCards)
-                    val hasClozeInDeck = deckRecord?.hasClozeCards ?: deckCards.any { AnkiCardTrack.isClozeTrack(it.track) }
-                    val hasBasicInDeck = deckRecord?.hasBasicCards ?: deckCards.any { !AnkiCardTrack.isClozeTrack(it.track) }
-                    val deckNoteTypeLabel = when {
-                        hasClozeInDeck && hasBasicInDeck -> "CLOZE & BASIC"
-                        hasClozeInDeck -> "CLOZE"
-                        hasBasicInDeck -> "BASIC"
-                        else -> "CARDS"
-                    }
-                    val deckSourceBadge = "${resolvedSourceFormat.label} · $deckNoteTypeLabel"
+                    val masteredCount = group.masteredCount
+                    val resolvedSourceFormat = group.sourceFormat
+                    val deckSourceBadge = group.sourceBadge
 
-                    item(key = "deck_header_$deckSlug") {
+                    item(key = "deck_header_$deckSlug", contentType = "deck_header") {
                         Card(
                             onClick = {
                                 collapsedDeckSlugs = if (isCollapsed) {
@@ -728,17 +722,33 @@ fun AnkiStudioScreen(
                     }
 
                     if (!isCollapsed) {
-                        items(deckCards, key = { it.id }) { card ->
+                        items(
+                            items = deckCards,
+                            key = { it.id },
+                            contentType = { "anki_card" }
+                        ) { card ->
                             val verifyKey = AiVerificationKeys.ankiCard(card.id)
+                            val parsedTrack = AnkiCardTrack.fromName(card.track)
+                            val isCloze = AnkiCardTrack.isClozeTrack(card.track)
+                            val badge = if (parsedTrack != null && parsedTrack.isDeckImportTrack) {
+                                parsedTrack.shortBadge
+                            } else {
+                                AnkiCardTrack.forDeckImport(source = resolvedSourceFormat, isCloze = isCloze).shortBadge
+                            }
                             AnkiStudyCardItem(
                                 card = card,
                                 documentsById = documentsById,
-                                isCloze = AnkiCardTrack.isClozeTrack(card.track),
+                                isCloze = isCloze,
                                 deckSourceFormat = resolvedSourceFormat,
                                 isVerified = verifyKey in verifiedKeys,
                                 onToggleVerified = { checked -> onToggleVerified(verifyKey, checked) },
                                 onToggleMastered = { onToggleMastered(card) },
                                 onDelete = { onDeleteCard(card.id) },
+                                onOpenFullScreen = {
+                                    fullScreenCard = card
+                                    fullScreenCardBadge = badge
+                                    fullScreenCardSourceLabel = deckName
+                                },
                                 onSendToAi = {
                                     val cleanFront = AppSearchEngine.cleanAnkiMarkup(card.front, preserveNewlines = true)
                                     val cleanBack = AppSearchEngine.cleanAnkiMarkup(card.back, preserveNewlines = true)
@@ -772,25 +782,25 @@ fun AnkiStudioScreen(
             }
 
             // Track Tabs
-            item {
+            item(key = "anki_track_tabs", contentType = "tabs") {
                 TabRow(selectedTabIndex = selectedTab) {
                     Tab(
                         selected = selectedTab == 0,
                         onClick = { selectedTab = 0 },
-                        text = { Text("Cloze TSV (${standardCards.count { it.track == AnkiCardTrack.CLOZE_TSV.name }})") },
+                        text = { Text("Cloze TSV ($clozeTabCount)") },
                         modifier = Modifier.testTag("anki_tab_cloze")
                     )
                     Tab(
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
-                        text = { Text("Vignette HTML (${standardCards.count { it.track == AnkiCardTrack.VIGNETTE_BASIC_HTML.name }})") },
+                        text = { Text("Vignette HTML ($vignetteTabCount)") },
                         modifier = Modifier.testTag("anki_tab_vignette")
                     )
                 }
             }
 
             // Fast Low-Latency Generator (Gemini 3.1 Flash-Lite)
-            item {
+            item(key = "anki_generator_card", contentType = "generator") {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     modifier = Modifier.fillMaxWidth()
@@ -873,7 +883,7 @@ fun AnkiStudioScreen(
             }
 
             // Export Controls
-            item {
+            item(key = "anki_export_controls", contentType = "export") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -917,8 +927,14 @@ fun AnkiStudioScreen(
                 }
             }
 
-            items(trackCards, key = { it.id }) { card ->
+            items(
+                items = trackCards,
+                key = { it.id },
+                contentType = { "anki_card" }
+            ) { card ->
                 val verifyKey = AiVerificationKeys.ankiCard(card.id)
+                val subjectLabel = SubjectTrack.entries.find { it.id == card.subjectTrackId }?.shortName ?: card.subjectTrackId
+                val badge = "$subjectLabel · ${if (selectedTab == 0) "CLOZE TSV" else "BASIC HTML"}"
                 AnkiStudyCardItem(
                     card = card,
                     documentsById = documentsById,
@@ -927,6 +943,11 @@ fun AnkiStudioScreen(
                     onToggleVerified = { checked -> onToggleVerified(verifyKey, checked) },
                     onToggleMastered = { onToggleMastered(card) },
                     onDelete = { onDeleteCard(card.id) },
+                    onOpenFullScreen = {
+                        fullScreenCard = card
+                        fullScreenCardBadge = badge
+                        fullScreenCardSourceLabel = null
+                    },
                     onSendToAi = {
                         val cleanFront = AppSearchEngine.cleanAnkiMarkup(card.front, preserveNewlines = true)
                         val cleanBack = AppSearchEngine.cleanAnkiMarkup(card.back, preserveNewlines = true)
@@ -963,7 +984,7 @@ fun AnkiStudioScreen(
                 )
             }
 
-            item {
+            item(key = "anki_delete_imported_footer", contentType = "footer") {
                 OutlinedButton(
                     onClick = onOpenDeleteImportedItems,
                     colors = ButtonDefaults.outlinedButtonColors(
@@ -1062,18 +1083,69 @@ fun AnkiStudioScreen(
             onDismiss = onDismissDeleteImportedItems
         )
     }
-}
-
-private fun inferDeckSourceFormatFromCards(cards: List<AnkiCardEntity>): AnkiDeckSourceFormat {
-    val tracks = cards.mapNotNull { AnkiCardTrack.fromName(it.track) }
-    return when {
-        tracks.any { it == AnkiCardTrack.APKG_CLOZE || it == AnkiCardTrack.APKG_BASIC } ->
-            AnkiDeckSourceFormat.APKG
-        tracks.any { it == AnkiCardTrack.TSV_CLOZE || it == AnkiCardTrack.TSV_BASIC } ->
-            AnkiDeckSourceFormat.TSV
-        tracks.any { it == AnkiCardTrack.CSV_CLOZE || it == AnkiCardTrack.CSV_BASIC } ->
-            AnkiDeckSourceFormat.CSV
-        else -> AnkiDeckSourceFormat.APKG
+    val openedCard = fullScreenCard?.let { selected ->
+        cards.firstOrNull { it.id == selected.id } ?: selected
+    }
+    if (openedCard != null) {
+        val verifyKey = AiVerificationKeys.ankiCard(openedCard.id)
+        val deckMediaDir = remember(openedCard.id, openedCard.subjectTrackId) {
+            if (openedCard.id.startsWith("import_deck_")) {
+                AnkiDeckMediaStore.getDeckMediaDir(context, AnkiDeckImporter.toDeckSlug(openedCard.subjectTrackId))
+            } else {
+                null
+            }
+        }
+        AnkiFullScreenCardDialog(
+            card = openedCard,
+            trackBadgeText = fullScreenCardBadge,
+            documentsById = documentsById,
+            mediaDir = deckMediaDir,
+            isVerified = verifyKey in verifiedKeys,
+            reviewScheduler = reviewScheduler,
+            srsState = srsStatesByCardId[openedCard.id],
+            onToggleVerified = { checked -> onToggleVerified(verifyKey, checked) },
+            onToggleMastered = { onToggleMastered(openedCard) },
+            onDelete = { onDeleteCard(openedCard.id) },
+            onCopy = {
+                val payload = AppSearchEngine.buildWholeAnkiCardCopyText(openedCard, documentsById)
+                clipboard.setText(AnnotatedString(payload))
+                Toast.makeText(context, "Copied card", Toast.LENGTH_SHORT).show()
+            },
+            onSendToAi = {
+                val cleanFront = AppSearchEngine.cleanAnkiMarkup(openedCard.front, preserveNewlines = true)
+                val cleanBack = AppSearchEngine.cleanAnkiMarkup(openedCard.back, preserveNewlines = true)
+                val sourceLabel = fullScreenCardSourceLabel ?: if (openedCard.sourceDocumentId.isNotBlank()) {
+                    formatLibrarySourceLabel(
+                        activeDocumentTitle = documentsById[openedCard.sourceDocumentId]?.title,
+                        fallbackDocumentTitle = openedCard.extra,
+                        page = openedCard.sourcePage
+                    )
+                } else {
+                    null
+                }
+                val bodyText = buildString {
+                    append("Front: ")
+                    append(cleanFront)
+                    if (cleanBack.isNotBlank()) {
+                        append("\n\nBack: ")
+                        append(cleanBack)
+                    }
+                    if (openedCard.extra.isNotBlank() && (openedCard.id.startsWith("import_deck_") || openedCard.sourceDocumentId.isBlank())) {
+                        append(if (openedCard.id.startsWith("import_deck_")) "\n\nTags: " else "\n\nPearl: ")
+                        append(AppSearchEngine.cleanAnkiMarkup(openedCard.extra, preserveNewlines = true))
+                    }
+                }
+                onSendToAi(
+                    SendToAiSourceRequest(
+                        contentTitle = "Anki Card",
+                        bodyText = bodyText,
+                        sourceLabel = sourceLabel
+                    )
+                )
+            },
+            onRateWithScheduler = { grade -> onReviewCardWithScheduler(openedCard.id, grade) },
+            onDismiss = { fullScreenCard = null }
+        )
     }
 }
 
@@ -1087,6 +1159,7 @@ private fun AnkiStudyCardItem(
     onToggleVerified: (Boolean) -> Unit,
     onToggleMastered: () -> Unit,
     onDelete: () -> Unit,
+    onOpenFullScreen: () -> Unit,
     onSendToAi: () -> Unit,
     reviewScheduler: ReviewScheduler = CurrentReviewScheduler(),
     srsState: SrsStateV6Entity? = null,
@@ -1105,22 +1178,16 @@ private fun AnkiStudyCardItem(
         }
         else -> "$subjectLabel · ${if (isCloze) "CLOZE TSV" else "BASIC HTML"}"
     }
-    val deckMediaDir = remember(card.id, card.subjectTrackId) {
-        if (card.id.startsWith("import_deck_")) {
-            AnkiDeckMediaStore.getDeckMediaDir(context, AnkiDeckImporter.toDeckSlug(card.subjectTrackId))
-        } else {
-            null
-        }
+    val plainFrontText = remember(card.front, isCloze) {
+        val shouldMaskCloze = isCloze || AnkiPlainTextFormatter.containsCloze(card.front)
+        AnkiPlainTextFormatter.formatFrontPlainText(card.front, maskCloze = shouldMaskCloze)
     }
-    val frontFontSizeSp = MaterialTheme.typography.bodyLarge.fontSize.let {
-        if (it.isSp) it.value else 16f
-    }
-    val backFontSizeSp = MaterialTheme.typography.bodyMedium.fontSize.let {
-        if (it.isSp) it.value else 14f
+    val plainBackText = remember(card.back) {
+        AnkiPlainTextFormatter.formatBackPlainText(card.back)
     }
 
     Card(
-        onClick = { revealed = !revealed },
+        onClick = onOpenFullScreen,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = Modifier
             .fillMaxWidth()
@@ -1168,12 +1235,10 @@ private fun AnkiStudyCardItem(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                AnkiHtmlCardWebView(
-                    html = card.front,
-                    mediaDir = deckMediaDir,
-                    baseFontSizeSp = frontFontSizeSp,
-                    onCardTap = { revealed = !revealed },
-                    testTag = "anki_card_front_webview_${card.id}"
+                Text(
+                    text = plainFrontText.ifBlank { "(Empty card)" },
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.testTag("anki_card_front_text_${card.id}")
                 )
 
                 if (card.sourceDocumentId.isNotBlank()) {
@@ -1211,19 +1276,20 @@ private fun AnkiStudyCardItem(
                         modifier = Modifier.padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        if (card.back.isNotBlank()) {
-                            AnkiHtmlCardWebView(
-                                html = card.back,
-                                mediaDir = deckMediaDir,
-                                baseFontSizeSp = backFontSizeSp,
-                                testTag = "anki_card_back_webview_${card.id}"
-                            )
+                        if (plainBackText.isNotBlank()) {
+                            SelectionContainer {
+                                Text(
+                                    text = plainBackText,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.testTag("anki_card_back_text_${card.id}")
+                                )
+                            }
                         }
                         if (card.sourceDocumentId.isBlank() && card.extra.isNotBlank()) {
                             val extraPrefix = if (card.id.startsWith("import_deck_")) "Tags" else "Pearl"
                             SelectionContainer {
                                 Text(
-                                    text = "$extraPrefix: ${card.extra}",
+                                    text = "$extraPrefix: ${AnkiPlainTextFormatter.formatBackPlainText(card.extra)}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.primary
                                 )

@@ -3,10 +3,14 @@ package com.example
 import android.content.Context
 import android.content.Intent
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -40,18 +44,18 @@ class Phase3QExternalPortalsAndCustomTabsTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun `catalog contains 48 unique links, excludes OpenEvidence, and marks login and Google sign-in correctly`() {
+    fun `catalog contains 49 unique links, excludes OpenEvidence, and marks login and Google sign-in correctly`() {
         val items = ResourceHubCatalog.items
-        assertEquals(48, items.size)
+        assertEquals(49, items.size)
 
         val normalizedUrls = items.map { it.url.trim().lowercase() }
-        assertEquals(48, normalizedUrls.toSet().size)
+        assertEquals(49, normalizedUrls.toSet().size)
 
         assertFalse(items.any { it.title.contains("OpenEvidence", ignoreCase = true) })
         assertFalse(items.any { it.url.contains("openevidence", ignoreCase = true) })
 
         val subscriptionItems = items.filter { it.category == ResourceCategory.SUBSCRIPTION_TOOLS }
-        assertEquals(listOf("UpToDate", "AMBOSS", "NotebookLM"), subscriptionItems.map { it.title })
+        assertEquals(listOf("UpToDate", "AMBOSS", "NotebookLM", "Neus Medical"), subscriptionItems.map { it.title })
         assertTrue(subscriptionItems.all { it.requiresLogin })
 
         val googleSignInIds = items.filter { it.usesGoogleSignIn }.map { it.id }.toSet()
@@ -132,7 +136,7 @@ class Phase3QExternalPortalsAndCustomTabsTest {
     }
 
     @Test
-    fun `resources screen shows search, all 48 unique links, login badges, footer, and no read or verified labels`() {
+    fun `resources screen shows search, all 49 unique links, login badges, footer, and no read or verified labels`() {
         composeRule.setContent {
             MedMasteryTheme {
                 ResourcesScreen()
@@ -140,10 +144,11 @@ class Phase3QExternalPortalsAndCustomTabsTest {
         }
 
         composeRule.onNodeWithTag("resources_search_input").assertIsDisplayed()
-        composeRule.onNodeWithText("All (48)").assertIsDisplayed()
+        composeRule.onNodeWithText("All (49)").assertIsDisplayed()
         composeRule.onNode(hasText("Mark as read", substring = true)).assertDoesNotExist()
         composeRule.onNode(hasText("/25 read", substring = true)).assertDoesNotExist()
         composeRule.onNode(hasText("/48 read", substring = true)).assertDoesNotExist()
+        composeRule.onNode(hasText("/49 read", substring = true)).assertDoesNotExist()
         composeRule.onNode(hasText("Verified", ignoreCase = true, substring = true)).assertDoesNotExist()
 
         // Scroll to footer and confirm required notice
@@ -220,5 +225,66 @@ class Phase3QExternalPortalsAndCustomTabsTest {
         assertEquals(Intent.ACTION_VIEW, launched.action)
         assertEquals("https://notebooklm.google.com/", launched.dataString)
         assertTrue(launched.hasExtra(CustomTabsIntent.EXTRA_SESSION))
+    }
+
+    @Test
+    fun `neus medical link appears once in subscription tools with requires your login label`() {
+        val matches = ResourceHubCatalog.items.filter {
+            it.id == "s_neus_medical" ||
+                it.title.equals("Neus Medical", ignoreCase = true) ||
+                it.url.contains("neusmedical.com", ignoreCase = true)
+        }
+        assertEquals(1, matches.size)
+        val item = matches.single()
+        assertEquals("s_neus_medical", item.id)
+        assertEquals("Neus Medical", item.title)
+        assertEquals(ResourceCategory.SUBSCRIPTION_TOOLS, item.category)
+        assertEquals("Subscription medical learning portal", item.subtitle)
+        assertEquals("https://www.neusmedical.com", item.url)
+        assertTrue(item.requiresLogin)
+        assertFalse(item.usesGoogleSignIn)
+
+        composeRule.setContent {
+            MedMasteryTheme {
+                ResourcesScreen(initialCategory = ResourceCategory.SUBSCRIPTION_TOOLS)
+            }
+        }
+
+        composeRule.onNodeWithTag("resources_list")
+            .performScrollToNode(hasTestTag("resource_card_s_neus_medical"))
+        composeRule.onNodeWithTag("resource_card_s_neus_medical").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Neus Medical", useUnmergedTree = true).assertCountEquals(1)
+        composeRule.onNodeWithTag("resource_badge_login_s_neus_medical", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assert(hasAnyDescendant(hasText("Requires your login")))
+    }
+
+    @Test
+    fun `home screen shows neus medical link in subscription tools with requires your login label`() {
+        composeRule.setContent {
+            MedMasteryTheme {
+                CommandHubScreen(
+                    selectedExamTrack = ExamTrack.ERMP_2027,
+                    plannerState = StudyPlannerState(isExamDateSet = false),
+                    vignettes = emptyList(),
+                    attempts = emptyList(),
+                    ankiCards = emptyList(),
+                    onSelectExamTrack = {},
+                    onOpenSubjectQBank = {},
+                    onNavigateTutor = {},
+                    onNavigatePlanner = {},
+                    onNavigateSearch = {},
+                    onSeeAllResources = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("command_hub_list")
+            .performScrollToNode(hasTestTag("external_link_s_neus_medical"))
+        composeRule.onNodeWithTag("external_link_s_neus_medical").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Neus Medical", useUnmergedTree = true).assertCountEquals(1)
+        composeRule.onNodeWithTag("link_badge_login_s_neus_medical", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assert(hasAnyDescendant(hasText("Requires your login")))
     }
 }

@@ -165,7 +165,8 @@ class Phase2TestModeAndMigrationTest {
                 MedMasteryDatabase.MIGRATION_5_6,
                 MedMasteryDatabase.MIGRATION_6_7,
                 MedMasteryDatabase.MIGRATION_7_8,
-                MedMasteryDatabase.MIGRATION_8_9
+                MedMasteryDatabase.MIGRATION_8_9,
+                MedMasteryDatabase.MIGRATION_9_10
             )
             .allowMainThreadQueries()
             .build()

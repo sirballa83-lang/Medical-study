@@ -153,6 +153,7 @@ class VignetteUiStateTest {
     }
 
     @Test
+    @Config(qualifiers = "w412dp-h915dp-xxhdpi")
     fun probeModeActiveBlock_showsProbeBeforeOptions_locksAndResetsOnNext_andSupportsPrev() {
         val v1 = sampleVignette("im_p1", "Acute HF Probe Case")
         val v2 = sampleVignette("im_p2", "DKA Probe Case")
@@ -212,13 +213,13 @@ class VignetteUiStateTest {
         // Q1 Probe Mode: probe hint visible before options; options gated behind Initialize Logic Matrix
         composeRule.onNodeWithTag("block_probe_hint_text").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Probe hint for im_p1").assertIsDisplayed()
-        composeRule.onNodeWithTag("block_init_logic_matrix").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("block_init_logic_matrix").assertIsDisplayed()
         composeRule.onAllNodesWithTag("block_option_A").assertCountEquals(0)
 
         // Reveal options and select A -> locks all options and reveals 5-phase rationale
-        composeRule.onNodeWithTag("block_init_logic_matrix").performScrollTo().performClick()
+        composeRule.onNodeWithTag("block_init_logic_matrix").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("block_option_A").performScrollTo().assertIsEnabled().performClick()
+        composeRule.onNodeWithTag("block_option_A").assertIsEnabled().performClick()
         composeRule.waitForIdle()
         assertEquals(1, selectionCalls)
         composeRule.onNodeWithTag("active_block_explanation").performScrollTo().assertIsDisplayed()
@@ -231,7 +232,7 @@ class VignetteUiStateTest {
         composeRule.onNodeWithText("DKA Probe Case").assertIsDisplayed()
         composeRule.onNodeWithTag("block_probe_hint_text").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Probe hint for im_p2").assertIsDisplayed()
-        composeRule.onNodeWithTag("block_init_logic_matrix").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("block_init_logic_matrix").assertIsDisplayed()
         composeRule.onAllNodesWithTag("block_option_A").assertCountEquals(0)
         composeRule.onAllNodesWithTag("active_block_explanation").assertCountEquals(0)
 
@@ -297,13 +298,13 @@ class VignetteUiStateTest {
         composeRule.onAllNodesWithTag("active_block_explanation").assertCountEquals(0)
 
         // Reveal options and change selection freely
-        composeRule.onNodeWithTag("block_init_logic_matrix").performScrollTo().performClick()
+        composeRule.onNodeWithTag("block_init_logic_matrix").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("block_option_A").performScrollTo().performClick()
+        composeRule.onNodeWithTag("block_option_A").performClick()
         composeRule.waitForIdle()
         assertEquals("A", lastChosen)
 
-        composeRule.onNodeWithTag("block_option_B").assertIsEnabled().performScrollTo().performClick()
+        composeRule.onNodeWithTag("block_option_B").assertIsEnabled().performClick()
         composeRule.waitForIdle()
         assertEquals("B", lastChosen)
         composeRule.onAllNodesWithTag("block_probe_card").assertCountEquals(0)
