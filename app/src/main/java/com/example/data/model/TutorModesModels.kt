@@ -38,7 +38,8 @@ private val STOP_WORDS = setOf(
 enum class TutorPanelMode(val label: String) {
     CHAT("Chat"),
     DRILL("Socratic drill"),
-    CASE_ANALYSIS("Case analysis")
+    CASE_ANALYSIS("Case analysis"),
+    CASES("Tutor cases")
 }
 
 data class SocraticDrillOption(

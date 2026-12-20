@@ -15,6 +15,7 @@ import com.example.data.model.AppSearchGroup
 import com.example.data.model.AppSearchGroupState
 import com.example.data.model.CaseDetailJsonCodec
 import com.example.data.model.CitationWarningItem
+import com.example.data.model.ConfidenceTag
 import com.example.data.model.ExamTrack
 import com.example.data.model.IncompleteLibraryImportCheckpoint
 import com.example.data.model.LIBRARY_NOTES_NOTEBOOK_ID
@@ -76,6 +77,13 @@ data class ImportedKnowledgeRemovalResult(
     val totalRemoved: Int get() = notesRemoved + cardsRemoved
 }
 
+sealed interface SaveTutorCaseToQBankResult {
+    data class Saved(val vignette: VignetteEntity) : SaveTutorCaseToQBankResult
+    data object AlreadySaved : SaveTutorCaseToQBankResult
+    data class Rejected(val reason: String) : SaveTutorCaseToQBankResult
+    data class NotFound(val id: String) : SaveTutorCaseToQBankResult
+}
+
 class MedRepository(
     private val db: MedMasteryDatabase,
     private val context: Context
@@ -96,6 +104,7 @@ class MedRepository(
     val allCitationAudits: Flow<List<VignetteCitationAuditEntity>> = db.vignetteCitationAuditDao().observeAll()
     val allSrsStatesV6: Flow<List<SrsStateV6Entity>> = db.srsStateV6Dao().observeAll()
     val allVignetteLeaves: Flow<List<VignetteLeafEntity>> = db.vignetteLeafDao().observeAll()
+    val allTutorCases: Flow<List<TutorCaseEntity>> = db.tutorCaseDao().observeAll()
 
     fun pagedVignettes(
         subjectId: String?,
@@ -891,6 +900,82 @@ class MedRepository(
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to clear tutor history", e)
+        }
+    }
+
+    suspend fun saveTutorCase(tutorCase: TutorCaseEntity) = withContext(Dispatchers.IO) {
+        try {
+            db.tutorCaseDao().upsert(tutorCase)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to save tutor case", e)
+        }
+    }
+
+    suspend fun deleteTutorCase(id: String) = withContext(Dispatchers.IO) {
+        try {
+            db.tutorCaseDao().deleteById(id)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to delete tutor case", e)
+        }
+    }
+
+    suspend fun saveTutorCaseToQBank(
+        tutorCaseId: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): SaveTutorCaseToQBankResult = withContext(Dispatchers.IO) {
+        val current = db.tutorCaseDao().getById(tutorCaseId)
+            ?: return@withContext SaveTutorCaseToQBankResult.NotFound(tutorCaseId)
+        if (current.savedToQbank) {
+            return@withContext SaveTutorCaseToQBankResult.AlreadySaved
+        }
+
+        val rawBatchJson = TutorCaseCodec.toAdapterBatchJson(current)
+        val parseResult = QuestionJsonImporter.parseAndValidateBatch(
+            fileName = "tutor",
+            rawJson = rawBatchJson,
+            nowMillis = nowMillis
+        )
+        if (parseResult.fatalError != null) {
+            return@withContext SaveTutorCaseToQBankResult.Rejected(parseResult.fatalError)
+        }
+        val acceptedItem = parseResult.accepted.firstOrNull()
+        if (acceptedItem == null) {
+            val reasons = parseResult.rejected.firstOrNull()?.reasons
+                ?.filter { it.isNotBlank() }
+                .orEmpty()
+            val message = if (reasons.isNotEmpty()) {
+                reasons.joinToString("\n")
+            } else {
+                "Could not convert this tutor case into a valid QBank vignette."
+            }
+            return@withContext SaveTutorCaseToQBankResult.Rejected(message)
+        }
+
+        val finalVignette = acceptedItem.vignette.copy(
+            confidenceTag = ConfidenceTag.CHECK.name,
+            isAiGenerated = true
+        )
+        val finalDetail = acceptedItem.detail.copy(sourceFile = "tutor")
+
+        db.withTransaction {
+            val latest = db.tutorCaseDao().getById(tutorCaseId)
+                ?: return@withTransaction SaveTutorCaseToQBankResult.NotFound(tutorCaseId)
+            if (latest.savedToQbank) {
+                return@withTransaction SaveTutorCaseToQBankResult.AlreadySaved
+            }
+            if (db.vignetteDao().getById(finalVignette.id) != null) {
+                db.tutorCaseDao().markSavedToQbank(tutorCaseId)
+                return@withTransaction SaveTutorCaseToQBankResult.AlreadySaved
+            }
+
+            db.vignetteDao().insert(finalVignette)
+            db.vignetteCaseDetailDao().upsert(finalDetail)
+            acceptedItem.citationAudit?.let { audit ->
+                db.vignetteCitationAuditDao().upsert(audit)
+            }
+            upsertVignettesInIndex(listOf(finalVignette))
+            db.tutorCaseDao().markSavedToQbank(tutorCaseId)
+            SaveTutorCaseToQBankResult.Saved(finalVignette)
         }
     }
 

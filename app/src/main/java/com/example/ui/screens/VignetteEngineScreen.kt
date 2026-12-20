@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -112,6 +113,7 @@ import com.example.ui.components.MarkVignetteVerifiedDialog
 import com.example.ui.components.OnCourseExplanationPanel
 import com.example.ui.components.QuestionBatchImportReportDialog
 import com.example.ui.components.VignetteGovernanceBanner
+import com.example.ui.components.bringIntoViewOnFocus
 import com.example.ui.state.QBankSummaryStats
 import com.example.ui.state.VignetteUiState
 
@@ -338,7 +340,12 @@ fun VignetteEngineScreen(
         onTargetVignetteHandled()
     }
 
-    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .imePadding(),
+        contentAlignment = Alignment.TopCenter
+    ) {
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -572,7 +579,9 @@ fun VignetteEngineScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(14.dp),
+                            modifier = Modifier
+                                .bringIntoViewOnFocus()
+                                .padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
@@ -694,6 +703,7 @@ fun VignetteEngineScreen(
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .bringIntoViewOnFocus()
                             .testTag("qbank_search_input")
                     )
 

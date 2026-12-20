@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,6 +53,7 @@ import com.example.R
 import com.example.data.model.HubResourceItem
 import com.example.data.model.ResourceCategory
 import com.example.data.model.ResourceHubCatalog
+import com.example.ui.components.bringIntoViewOnFocus
 import com.example.ui.util.ExternalLinkOpener
 
 @Composable
@@ -88,7 +90,12 @@ fun ResourcesScreen(
         baseCats.filter { cat -> matchingItems.any { it.category == cat } }
     }
 
-    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .imePadding(),
+        contentAlignment = Alignment.TopCenter
+    ) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -149,6 +156,7 @@ fun ResourcesScreen(
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .bringIntoViewOnFocus()
                             .testTag("resources_search_input")
                     )
                 }

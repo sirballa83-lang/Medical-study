@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -102,6 +103,7 @@ import com.example.ui.components.LibrarySummaryFlowDialog
 import com.example.ui.components.PdfConversionSummaryBlock
 import com.example.ui.components.PdfImportOptionsDialog
 import com.example.ui.components.PdfSplitDialog
+import com.example.ui.components.bringIntoViewOnFocus
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -189,7 +191,12 @@ fun LibraryScreen(
         importState is LibraryImportState.Extracting ||
         importState is LibraryImportState.Converting
 
-    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .imePadding(),
+        contentAlignment = Alignment.TopCenter
+    ) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -337,6 +344,7 @@ fun LibraryScreen(
                     placeholder = { Text("Search across all extracted library pages...") },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .bringIntoViewOnFocus()
                         .testTag("library_search_input")
                 )
             }
@@ -482,6 +490,7 @@ fun LibraryScreen(
                     label = { Text("Title") },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .bringIntoViewOnFocus()
                         .testTag("library_rename_input")
                 )
             },

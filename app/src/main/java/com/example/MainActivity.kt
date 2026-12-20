@@ -10,8 +10,11 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -89,6 +92,7 @@ import com.example.data.model.TimerOption
 import com.example.ui.MedMasteryViewModel
 import com.example.ui.components.LibraryAskBottomSheet
 import com.example.ui.components.SendToAiBottomSheet
+import com.example.ui.components.isImeVisible
 import com.example.ui.screens.AnkiStudioScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ClinicalCalculatorsScreen
@@ -106,7 +110,12 @@ import com.example.ui.screens.SocraticTutorScreen
 import com.example.ui.screens.VignetteEngineScreen
 import com.example.ui.screens.WrongAnswersScreen
 import com.example.ui.screens.signOutWithCleanup
+import android.content.Intent
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import com.example.ui.screens.InAppBrowserScreen
 import com.example.ui.theme.MedMasteryTheme
+import com.example.ui.util.ExternalLinkOpener
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
@@ -194,6 +203,11 @@ class MainActivity : ComponentActivity() {
                 MedMasteryRoot()
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
     }
 }
 
@@ -415,6 +429,10 @@ private fun MedMasteryAppShell(
     val qbankSearchQuery by viewModel.qbankSearchQuery.collectAsStateWithLifecycle()
     val qbankSourceFilter by viewModel.qbankSourceFilter.collectAsStateWithLifecycle()
     val ankiUiData by viewModel.ankiUiData.collectAsStateWithLifecycle()
+    val tutorCases by viewModel.filteredTutorCases.collectAsStateWithLifecycle()
+    val tutorCasesSearchQuery by viewModel.tutorCasesSearchQuery.collectAsStateWithLifecycle()
+    val tutorCaseSaveErrors by viewModel.tutorCaseSaveErrors.collectAsStateWithLifecycle()
+    val savingTutorCaseIds by viewModel.savingTutorCaseIds.collectAsStateWithLifecycle()
 
     val navigateTo: (String) -> Unit = { route ->
         navController.navigate(route) {
@@ -439,14 +457,40 @@ private fun MedMasteryAppShell(
             launchSingleTop = true
         }
     }
+    val openInAppBrowser: (String) -> Unit = { url ->
+        val encodedUrl = Uri.encode(url)
+        navController.navigate("inAppBrowser/$encodedUrl") {
+            launchSingleTop = true
+        }
+    }
+
+    DisposableEffect(navController) {
+        ExternalLinkOpener.setNavigator(openInAppBrowser)
+        onDispose {
+            ExternalLinkOpener.setNavigator(null)
+        }
+    }
+
+    val activity = LocalContext.current as? ComponentActivity
+    val currentIntent = activity?.intent
+    LaunchedEffect(currentIntent) {
+        val pendingUrl = currentIntent?.getStringExtra(ExternalLinkOpener.EXTRA_IN_APP_BROWSER_URL)
+        if (!pendingUrl.isNullOrBlank()) {
+            currentIntent.removeExtra(ExternalLinkOpener.EXTRA_IN_APP_BROWSER_URL)
+            openInAppBrowser(pendingUrl)
+        }
+    }
+
+    val isBrowserRoute = currentRoute.startsWith("inAppBrowser")
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
+        val imeVisible = isImeVisible()
 
         Scaffold(
-            contentWindowInsets = WindowInsets.safeDrawing,
+            contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.ime),
             topBar = {
-                if (!useRail) {
+                if (!useRail && !isBrowserRoute) {
                     MedMasteryPhoneTopBar(
                         currentRoute = currentRoute,
                         onNavigate = navigateTo
@@ -454,7 +498,7 @@ private fun MedMasteryAppShell(
                 }
             },
             bottomBar = {
-                if (!useRail) {
+                if (!useRail && !imeVisible && !isBrowserRoute) {
                     MedMasteryPhoneBottomBar(
                         currentRoute = currentRoute,
                         onNavigate = navigateTo
@@ -467,7 +511,7 @@ private fun MedMasteryAppShell(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (useRail) {
+                if (useRail && !isBrowserRoute) {
                     NavigationRail {
                         railNavItems.forEach { dest ->
                             NavigationRailItem(
@@ -848,7 +892,14 @@ private fun MedMasteryAppShell(
                             isTestBlockActive = com.example.data.model.TutorAntiSpoilerGuard.isTestBlockActive(activeBlockState),
                             onStartOrNextDrill = viewModel::startOrNextSocraticDrill,
                             onSelectDrillOption = { letter -> viewModel.selectSocraticDrillOption(letter) },
-                            onAnalyzeCase = viewModel::analyzeTutorCase
+                            onAnalyzeCase = viewModel::analyzeTutorCase,
+                            tutorCases = tutorCases,
+                            tutorCasesSearchQuery = tutorCasesSearchQuery,
+                            tutorCaseSaveErrors = tutorCaseSaveErrors,
+                            savingTutorCaseIds = savingTutorCaseIds,
+                            onTutorCasesSearchQueryChange = viewModel::updateTutorCasesSearchQuery,
+                            onSaveTutorCaseToQBank = viewModel::saveTutorCaseToQBank,
+                            onDeleteTutorCase = viewModel::deleteTutorCase
                         )
                     }
                     composable(AppDestination.Anki.route) {
@@ -911,6 +962,35 @@ private fun MedMasteryAppShell(
                             reviewSchedulerMode = reviewSchedulerMode,
                             onSelectReviewSchedulerMode = viewModel::setReviewSchedulerMode,
                             qbankMcqSkippedCount = qbankMcqSkippedCount
+                        )
+                    }
+                    composable(
+                        route = "inAppBrowser/{url}",
+                        arguments = listOf(
+                            navArgument("url") { type = NavType.StringType }
+                        )
+                    ) { entry ->
+                        val rawUrl = entry.arguments?.getString("url").orEmpty()
+                        val decodedUrl = Uri.decode(rawUrl)
+                        InAppBrowserScreen(
+                            initialUrl = decodedUrl,
+                            onClose = { navController.popBackStack() }
+                        )
+                    }
+                    composable(
+                        route = "inAppBrowser?url={url}",
+                        arguments = listOf(
+                            navArgument("url") {
+                                type = NavType.StringType
+                                defaultValue = ""
+                            }
+                        )
+                    ) { entry ->
+                        val rawUrl = entry.arguments?.getString("url").orEmpty()
+                        val decodedUrl = Uri.decode(rawUrl)
+                        InAppBrowserScreen(
+                            initialUrl = decodedUrl,
+                            onClose = { navController.popBackStack() }
                         )
                     }
                 }
@@ -1019,9 +1099,14 @@ fun MedMasteryPhoneTopBar(
 @Composable
 fun MedMasteryPhoneBottomBar(
     currentRoute: String?,
-    onNavigate: (String) -> Unit
+    onNavigate: (String) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    NavigationBar(modifier = Modifier.testTag("phone_bottom_bar")) {
+    NavigationBar(
+        modifier = modifier
+            .imePadding()
+            .testTag("phone_bottom_bar")
+    ) {
         bottomNavItems.forEach { dest ->
             NavigationBarItem(
                 selected = currentRoute == dest.route,

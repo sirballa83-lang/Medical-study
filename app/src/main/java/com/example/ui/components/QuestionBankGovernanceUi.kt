@@ -383,7 +383,12 @@ fun MarkVignetteVerifiedDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 if (vignetteTitle.isNotBlank()) {
                     Text(
                         text = vignetteTitle,
@@ -404,6 +409,7 @@ fun MarkVignetteVerifiedDialog(
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .bringIntoViewOnFocus()
                         .testTag("mark_verified_name_input")
                 )
             }

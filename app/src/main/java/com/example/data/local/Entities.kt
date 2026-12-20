@@ -336,3 +336,32 @@ data class VignetteLeafEntity(
     @ColumnInfo(name = "created_at")
     val createdAt: Long
 )
+
+object TutorCaseMode {
+    const val DRILL = "DRILL"
+    const val CASE = "CASE"
+}
+
+@Immutable
+@Entity(tableName = "tutor_case")
+data class TutorCaseEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "id")
+    val id: String,
+    @ColumnInfo(name = "mode")
+    val mode: String,
+    @ColumnInfo(name = "topic")
+    val topic: String,
+    @ColumnInfo(name = "stem_or_case")
+    val stemOrCase: String,
+    @ColumnInfo(name = "options_json")
+    val optionsJson: String,
+    @ColumnInfo(name = "answer_letter")
+    val answerLetter: String,
+    @ColumnInfo(name = "full_response_json")
+    val fullResponseJson: String,
+    @ColumnInfo(name = "created_at")
+    val createdAt: Long,
+    @ColumnInfo(name = "saved_to_qbank")
+    val savedToQbank: Boolean = false
+)

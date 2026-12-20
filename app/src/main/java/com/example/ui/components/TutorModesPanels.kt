@@ -135,6 +135,7 @@ fun SocraticDrillPanel(
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .bringIntoViewOnFocus()
                             .testTag("tutor_drill_topic_input")
                     )
 
@@ -481,6 +482,7 @@ fun CaseAnalysisPanel(
                         maxLines = 8,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .bringIntoViewOnFocus()
                             .testTag("tutor_case_input")
                     )
 

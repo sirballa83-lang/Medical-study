@@ -76,6 +76,10 @@ import java.util.concurrent.TimeUnit
 @Config(sdk = [34])
 class Phase3NLargePdfImportTest {
 
+    private companion object {
+        const val CURRENT_DB_VERSION = 11
+    }
+
     @get:Rule
     val composeRule = createComposeRule()
 
@@ -414,7 +418,7 @@ class Phase3NLargePdfImportTest {
             assertEquals(3, hits.first().pageNumber)
 
             // Existing data and Room version remain untouched
-            assertEquals(9, db.openHelper.readableDatabase.version)
+            assertEquals(CURRENT_DB_VERSION, db.openHelper.readableDatabase.version)
             assertNotNull(db.documentDao().getDocumentById(existingDoc.id))
             assertEquals(1, db.documentBookmarkDao().getBookmarksForDocumentOnce(existingDoc.id).size)
             assertNotNull(db.notebookNoteDao().getById("note_keep_me"))

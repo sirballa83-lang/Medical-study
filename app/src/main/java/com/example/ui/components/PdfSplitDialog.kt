@@ -242,6 +242,7 @@ fun PdfSplitDialog(
                         label = { Text(stringResource(id = R.string.library_split_pdf_title_label)) },
                         modifier = Modifier
                             .fillMaxWidth()
+                            .bringIntoViewOnFocus()
                             .testTag("pdf_split_title_input")
                     )
 
@@ -263,6 +264,7 @@ fun PdfSplitDialog(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
+                            .bringIntoViewOnFocus()
                             .testTag("pdf_split_range_input")
                     )
 

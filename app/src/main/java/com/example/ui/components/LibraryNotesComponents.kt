@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
@@ -282,7 +283,12 @@ fun SaveLibraryNoteDialog(
         onDismissRequest = onDismiss,
         title = { Text("Save as note") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
                     text = "From: $documentTitle, p. $page",
                     style = MaterialTheme.typography.labelMedium,
@@ -298,6 +304,7 @@ fun SaveLibraryNoteDialog(
                     maxLines = 6,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .bringIntoViewOnFocus()
                         .testTag("save_note_excerpt_input")
                 )
                 OutlinedTextField(
@@ -309,6 +316,7 @@ fun SaveLibraryNoteDialog(
                     maxLines = 4,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .bringIntoViewOnFocus()
                         .testTag("save_note_comment_input")
                 )
             }
@@ -349,7 +357,12 @@ fun EditLibraryNoteDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit note") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
                     text = sourceLabel,
                     style = MaterialTheme.typography.labelMedium,
@@ -363,6 +376,7 @@ fun EditLibraryNoteDialog(
                     maxLines = 6,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .bringIntoViewOnFocus()
                         .testTag("edit_note_excerpt_input")
                 )
                 OutlinedTextField(
@@ -373,6 +387,7 @@ fun EditLibraryNoteDialog(
                     maxLines = 4,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .bringIntoViewOnFocus()
                         .testTag("edit_note_comment_input")
                 )
             }
@@ -418,7 +433,12 @@ fun MakeAnkiCardFromNoteDialog(
         onDismissRequest = onDismiss,
         title = { Text("Make Anki card") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
                     text = sourceLabel,
                     style = MaterialTheme.typography.labelMedium,
@@ -460,6 +480,7 @@ fun MakeAnkiCardFromNoteDialog(
                     maxLines = 4,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .bringIntoViewOnFocus()
                         .testTag("make_anki_front_input")
                 )
                 OutlinedTextField(
@@ -471,6 +492,7 @@ fun MakeAnkiCardFromNoteDialog(
                     maxLines = 4,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .bringIntoViewOnFocus()
                         .testTag("make_anki_back_input")
                 )
             }

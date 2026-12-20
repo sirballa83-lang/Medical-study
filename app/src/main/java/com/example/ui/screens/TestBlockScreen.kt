@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -565,6 +566,7 @@ fun ActiveTestBlockView(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .imePadding()
             .widthIn(max = 840.dp)
             .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -1417,7 +1419,12 @@ fun TestResultsScreen(
     var reviewingItem by remember { mutableStateOf<TestResultItem?>(null) }
     val logsById = remember(wrongAnswerLogs) { wrongAnswerLogs.associateBy { it.vignetteId } }
 
-    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .imePadding(),
+        contentAlignment = Alignment.TopCenter
+    ) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()

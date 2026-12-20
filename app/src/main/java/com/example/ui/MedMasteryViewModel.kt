@@ -53,6 +53,7 @@ import com.example.data.local.PdfSplitStage
 import com.example.data.local.PdfSplitUiState
 import com.example.data.local.RemoveImportedKnowledgeCoordinator
 import com.example.data.local.RemoveImportedKnowledgeDialogState
+import com.example.data.local.SaveTutorCaseToQBankResult
 import com.example.data.local.SeedNotebookData
 import com.example.data.local.SendToAiCoordinator
 import com.example.data.local.SendToAiDispatchResult
@@ -61,6 +62,7 @@ import com.example.data.local.StudyPreferencesStore
 import com.example.data.local.SummaryQuotaStore
 import com.example.data.local.TopicTreeLoader
 import android.provider.OpenableColumns
+import com.example.data.local.TutorCaseEntity
 import com.example.data.local.TutorMessageEntity
 import com.example.data.local.TutorStudioCoordinator
 import com.example.data.local.VignetteAttemptEntity
@@ -348,6 +350,9 @@ class MedMasteryViewModel(
                     syncPhase2PayloadIfSignedIn()
                 }
             },
+            onSaveTutorCase = { tutorCase ->
+                repository.saveTutorCase(tutorCase)
+            },
             activeBlockProvider = { _activeBlockState.value },
             vignettesByIdProvider = { vignettes.value.associateBy { it.id } }
         )
@@ -364,6 +369,37 @@ class MedMasteryViewModel(
 
     val tutorCaseRemainingToday: StateFlow<Int>
         get() = tutorStudioCoordinator.caseRemainingToday
+
+    val tutorCases: StateFlow<List<TutorCaseEntity>> = repository.allTutorCases
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _tutorCasesSearchQuery = MutableStateFlow("")
+    val tutorCasesSearchQuery: StateFlow<String> = _tutorCasesSearchQuery.asStateFlow()
+
+    val filteredTutorCases: StateFlow<List<TutorCaseEntity>> = combine(
+        tutorCases,
+        _tutorCasesSearchQuery
+    ) { cases, query ->
+        val clean = query.trim().lowercase()
+        if (clean.isEmpty()) {
+            cases
+        } else {
+            cases.filter { item ->
+                item.topic.lowercase().contains(clean) ||
+                    item.stemOrCase.lowercase().contains(clean) ||
+                    item.mode.lowercase().contains(clean) ||
+                    item.fullResponseJson.lowercase().contains(clean)
+            }
+        }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _tutorCaseSaveErrors = MutableStateFlow<Map<String, String>>(emptyMap())
+    val tutorCaseSaveErrors: StateFlow<Map<String, String>> = _tutorCaseSaveErrors.asStateFlow()
+
+    private val _savingTutorCaseIds = MutableStateFlow<Set<String>>(emptySet())
+    val savingTutorCaseIds: StateFlow<Set<String>> = _savingTutorCaseIds.asStateFlow()
 
     private val sendToAiCoordinator = SendToAiCoordinator()
     val sendToAiState: StateFlow<SendToAiUiState>
@@ -1433,6 +1469,43 @@ class MedMasteryViewModel(
                 subjectTrack = subjectTrack,
                 examTrack = _selectedExamTrack.value
             )
+        }
+    }
+
+    fun updateTutorCasesSearchQuery(query: String) {
+        _tutorCasesSearchQuery.value = query
+    }
+
+    fun deleteTutorCase(id: String) {
+        viewModelScope.launch {
+            repository.deleteTutorCase(id)
+            _tutorCaseSaveErrors.value = _tutorCaseSaveErrors.value - id
+        }
+    }
+
+    fun saveTutorCaseToQBank(tutorCaseId: String) {
+        if (tutorCaseId in _savingTutorCaseIds.value) return
+        viewModelScope.launch {
+            _savingTutorCaseIds.value = _savingTutorCaseIds.value + tutorCaseId
+            _tutorCaseSaveErrors.value = _tutorCaseSaveErrors.value - tutorCaseId
+            try {
+                when (val result = repository.saveTutorCaseToQBank(tutorCaseId)) {
+                    is SaveTutorCaseToQBankResult.Saved -> {
+                        firestoreRepository?.let { cloudRepo ->
+                            handleWriteResult(cloudRepo.saveCustomVignette(result.vignette))
+                        }
+                    }
+                    is SaveTutorCaseToQBankResult.AlreadySaved -> Unit
+                    is SaveTutorCaseToQBankResult.Rejected -> {
+                        _tutorCaseSaveErrors.value = _tutorCaseSaveErrors.value + (tutorCaseId to result.reason)
+                    }
+                    is SaveTutorCaseToQBankResult.NotFound -> {
+                        _tutorCaseSaveErrors.value = _tutorCaseSaveErrors.value + (tutorCaseId to "Saved case no longer exists.")
+                    }
+                }
+            } finally {
+                _savingTutorCaseIds.value = _savingTutorCaseIds.value - tutorCaseId
+            }
         }
     }
 

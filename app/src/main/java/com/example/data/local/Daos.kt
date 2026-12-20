@@ -991,3 +991,23 @@ data class LeafVignetteSummary(
     val clinicalVignette: String
 )
 
+@Dao
+interface TutorCaseDao {
+    @Query("SELECT * FROM tutor_case ORDER BY created_at DESC")
+    fun observeAll(): Flow<List<TutorCaseEntity>>
+
+    @Query("SELECT * FROM tutor_case ORDER BY created_at DESC")
+    suspend fun getAllOnce(): List<TutorCaseEntity>
+
+    @Query("SELECT * FROM tutor_case WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): TutorCaseEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(tutorCase: TutorCaseEntity)
+
+    @Query("UPDATE tutor_case SET saved_to_qbank = 1 WHERE id = :id")
+    suspend fun markSavedToQbank(id: String)
+
+    @Query("DELETE FROM tutor_case WHERE id = :id")
+    suspend fun deleteById(id: String)
+}

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -108,6 +109,7 @@ import com.example.ui.components.AnkiFullScreenCardDialog
 import com.example.ui.components.AnkiPlainTextFormatter
 import com.example.ui.components.DeleteImportedItemsDialog
 import com.example.ui.components.SkippedMediaDetailRow
+import com.example.ui.components.bringIntoViewOnFocus
 import com.example.ui.state.AnkiStudioUiData
 import com.example.ui.state.buildAnkiStudioUiData
 import kotlinx.coroutines.yield
@@ -283,7 +285,12 @@ fun AnkiStudioScreen(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .imePadding(),
+        contentAlignment = Alignment.TopCenter
+    ) {
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -803,7 +810,9 @@ fun AnkiStudioScreen(
             item(key = "anki_generator_card", contentType = "generator") {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bringIntoViewOnFocus()
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
