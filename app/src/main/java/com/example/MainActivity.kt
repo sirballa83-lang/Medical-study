@@ -416,6 +416,7 @@ private fun MedMasteryAppShell(
     val reviewSchedulerMode by viewModel.reviewSchedulerMode.collectAsStateWithLifecycle()
     val qbankMcqSkippedCount by viewModel.qbankMcqSkippedCount.collectAsStateWithLifecycle()
     val labUnitSystem by viewModel.labUnitSystem.collectAsStateWithLifecycle()
+    val openInBrowserOnFailure by viewModel.openInBrowserOnFailure.collectAsStateWithLifecycle()
     val activeReviewScheduler by viewModel.activeReviewScheduler.collectAsStateWithLifecycle()
     val ankiSrsStatesByCardId by viewModel.ankiSrsStatesByCardId.collectAsStateWithLifecycle()
     val wrongAnswerSrsStatesByVignetteId by viewModel.wrongAnswerSrsStatesByVignetteId.collectAsStateWithLifecycle()
@@ -961,7 +962,9 @@ private fun MedMasteryAppShell(
                             onRebuildSearchIndex = viewModel::rebuildSearchIndex,
                             reviewSchedulerMode = reviewSchedulerMode,
                             onSelectReviewSchedulerMode = viewModel::setReviewSchedulerMode,
-                            qbankMcqSkippedCount = qbankMcqSkippedCount
+                            qbankMcqSkippedCount = qbankMcqSkippedCount,
+                            openInBrowserOnFailure = openInBrowserOnFailure,
+                            onToggleOpenInBrowserOnFailure = viewModel::setOpenInBrowserOnFailure
                         )
                     }
                     composable(
@@ -974,7 +977,8 @@ private fun MedMasteryAppShell(
                         val decodedUrl = Uri.decode(rawUrl)
                         InAppBrowserScreen(
                             initialUrl = decodedUrl,
-                            onClose = { navController.popBackStack() }
+                            onClose = { navController.popBackStack() },
+                            openInBrowserOnFailure = openInBrowserOnFailure
                         )
                     }
                     composable(
@@ -990,7 +994,8 @@ private fun MedMasteryAppShell(
                         val decodedUrl = Uri.decode(rawUrl)
                         InAppBrowserScreen(
                             initialUrl = decodedUrl,
-                            onClose = { navController.popBackStack() }
+                            onClose = { navController.popBackStack() },
+                            openInBrowserOnFailure = openInBrowserOnFailure
                         )
                     }
                 }

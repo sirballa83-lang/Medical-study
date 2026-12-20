@@ -2,6 +2,7 @@ package com.example
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
@@ -209,22 +210,37 @@ class Phase3QExternalPortalsAndCustomTabsTest {
         val appShadow = shadowOf(context as android.app.Application)
         appShadow.clearNextStartedActivities()
 
-        composeRule.setContent {
-            MedMasteryTheme {
-                ResourcesScreen(initialCategory = ResourceCategory.SUBSCRIPTION_TOOLS)
-            }
+        var openedRoute: String? = null
+        ExternalLinkOpener.setNavigator { url ->
+            openedRoute = "inAppBrowser/${Uri.encode(url)}"
         }
 
-        // Zero network/activity intents before tap
-        assertEquals(null, appShadow.nextStartedActivity)
+        try {
+            composeRule.setContent {
+                MedMasteryTheme {
+                    ResourcesScreen(initialCategory = ResourceCategory.SUBSCRIPTION_TOOLS)
+                }
+            }
 
-        composeRule.onNodeWithTag("resources_list")
-            .performScrollToNode(hasTestTag("resource_card_s_notebooklm"))
-        composeRule.onNodeWithTag("resource_card_s_notebooklm").performClick()
-        val launched = appShadow.nextStartedActivity
-        assertEquals(Intent.ACTION_VIEW, launched.action)
-        assertEquals("https://notebooklm.google.com/", launched.dataString)
-        assertTrue(launched.hasExtra(CustomTabsIntent.EXTRA_SESSION))
+            // Zero network/activity intents before tap
+            assertEquals(null, appShadow.nextStartedActivity)
+            assertEquals(null, openedRoute)
+
+            composeRule.onNodeWithTag("resources_list")
+                .performScrollToNode(hasTestTag("resource_card_s_notebooklm"))
+            composeRule.onNodeWithTag("resource_card_s_notebooklm").performClick()
+
+            // Asserts that tapping a portal card opens the inAppBrowser route with the URL
+            val expectedUrl = "https://notebooklm.google.com/"
+            assertEquals("inAppBrowser/${Uri.encode(expectedUrl)}", openedRoute)
+
+            // Asserts that no ACTION_VIEW intent is launched for an http or https URL
+            val launched = appShadow.nextStartedActivity
+            assertFalse(launched?.action == Intent.ACTION_VIEW)
+            assertEquals(null, launched)
+        } finally {
+            ExternalLinkOpener.setNavigator(null)
+        }
     }
 
     @Test
@@ -286,5 +302,69 @@ class Phase3QExternalPortalsAndCustomTabsTest {
         composeRule.onNodeWithTag("link_badge_login_s_neus_medical", useUnmergedTree = true)
             .assertIsDisplayed()
             .assert(hasAnyDescendant(hasText("Requires your login")))
+    }
+
+    @Test
+    fun `openInCustomTab shows install chrome notice and never opens default browser when unavailable`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val appShadow = shadowOf(context as android.app.Application)
+        appShadow.clearNextStartedActivities()
+
+        val success = ExternalLinkOpener.openInCustomTab(context, Uri.parse("https://accounts.google.com/signin"))
+        assertFalse(success)
+        val launched = appShadow.nextStartedActivity
+        assertFalse(launched?.action == Intent.ACTION_VIEW)
+        assertEquals(null, launched)
+        assertEquals("Install Chrome to sign in to this page.", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test
+    fun `isDownloadableUrl identifies pdf zip and apkg files`() {
+        assertTrue(com.example.ui.screens.isDownloadableUrl("https://example.com/guide.pdf"))
+        assertTrue(com.example.ui.screens.isDownloadableUrl("https://example.com/deck.apkg?token=123"))
+        assertTrue(com.example.ui.screens.isDownloadableUrl("https://example.com/archive.zip#heading"))
+        assertFalse(com.example.ui.screens.isDownloadableUrl("https://example.com/index.html"))
+        assertFalse(com.example.ui.screens.isDownloadableUrl("https://example.com/pdf_viewer"))
+    }
+
+    @Test
+    fun `shouldShowGoogleSignInBanner matches only non-error accounts_google_com pages with block text`() {
+        assertTrue(
+            com.example.ui.screens.shouldShowGoogleSignInBanner(
+                url = "https://accounts.google.com/v3/signin",
+                pageText = "Couldn't sign you in"
+            )
+        )
+        assertTrue(
+            com.example.ui.screens.shouldShowGoogleSignInBanner(
+                url = "https://accounts.google.com/o/oauth2/auth",
+                pageText = "Error: disallowed_useragent"
+            )
+        )
+        assertFalse(
+            com.example.ui.screens.shouldShowGoogleSignInBanner(
+                url = "https://accounts.google.com/signin",
+                pageText = "Sign in - Google Accounts"
+            )
+        )
+        assertFalse(
+            com.example.ui.screens.shouldShowGoogleSignInBanner(
+                url = "https://claude.ai/login",
+                pageText = "Couldn't sign you in disallowed"
+            )
+        )
+        assertFalse(
+            com.example.ui.screens.shouldShowGoogleSignInBanner(
+                url = "https://accounts.google.com/v3/signin",
+                pageText = "Couldn't sign you in",
+                isErrorPage = true
+            )
+        )
+        assertFalse(
+            com.example.ui.screens.shouldShowGoogleSignInBanner(
+                url = "https://example.com/articles/123",
+                pageText = "Medical Overview"
+            )
+        )
     }
 }

@@ -44,6 +44,7 @@ private const val KEY_QBANK_MCQ_BUNDLE_VERSION = "qbank_mcq_bundle_version"
 private const val KEY_QBANK_MCQ_SKIPPED_COUNT = "qbank_mcq_skipped_count"
 private const val KEY_QBANK_MCQ_FILES_COUNT = "qbank_mcq_files_count"
 private const val KEY_QBANK_MCQ_ADDED_COUNT = "qbank_mcq_added_count"
+private const val KEY_OPEN_IN_BROWSER_ON_FAILURE = "open_in_browser_on_failure"
 
 data class AnkiImportedDeckRecord(
     val deckSlug: String,
@@ -115,6 +116,9 @@ class StudyPreferencesStore(context: Context) {
 
     private val _qbankMcqSkippedCount = MutableStateFlow(loadQBankMcqSkippedCount())
     val qbankMcqSkippedCount: StateFlow<Int> = _qbankMcqSkippedCount.asStateFlow()
+
+    private val _openInBrowserOnFailure = MutableStateFlow(loadOpenInBrowserOnFailure())
+    val openInBrowserOnFailure: StateFlow<Boolean> = _openInBrowserOnFailure.asStateFlow()
 
     fun setExamTarget(target: PlannerExamTarget) {
         prefs.edit().putString(KEY_PLANNER_TARGET, target.name).apply()
@@ -397,8 +401,22 @@ class StudyPreferencesStore(context: Context) {
         return LabUnitSystem.fromStored(prefs.getString(KEY_LAB_UNIT_SYSTEM, null))
     }
 
+    fun setOpenInBrowserOnFailure(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_OPEN_IN_BROWSER_ON_FAILURE, enabled).apply()
+        _openInBrowserOnFailure.value = enabled
+    }
+
+    private fun loadOpenInBrowserOnFailure(): Boolean {
+        return prefs.getBoolean(KEY_OPEN_IN_BROWSER_ON_FAILURE, true)
+    }
+
     private fun loadQBankMcqSkippedCount(): Int {
         return prefs.getInt(KEY_QBANK_MCQ_SKIPPED_COUNT, 0).coerceAtLeast(0)
+    }
+
+    companion object {
+        const val PREFS_NAME = PREFS_STUDY_FEATURES
+        const val KEY_OPEN_IN_BROWSER_ON_FAILURE = "open_in_browser_on_failure"
     }
 }
 

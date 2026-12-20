@@ -40,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
+import com.example.ui.util.ExternalLinkOpener
 import com.example.data.local.AnkiCardEntity
 import com.example.data.local.DocumentEntity
 import com.example.data.local.SrsStateV6Entity
@@ -78,6 +80,7 @@ fun AnkiFullScreenCardDialog(
     onRateWithScheduler: (ReviewGrade) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     var revealed by remember(card.id) { mutableStateOf(false) }
     val frontFontSizeSp = MaterialTheme.typography.bodyLarge.fontSize.let {
         if (it.isSp) it.value else 16f
@@ -177,6 +180,9 @@ fun AnkiFullScreenCardDialog(
                             mediaDir = mediaDir,
                             baseFontSizeSp = frontFontSizeSp,
                             onCardTap = { revealed = !revealed },
+                            onOpenUrl = { url ->
+                                ExternalLinkOpener.open(context, url)
+                            },
                             testTag = "anki_card_front_webview_${card.id}"
                         )
                         if (card.sourceDocumentId.isNotBlank()) {
@@ -235,6 +241,9 @@ fun AnkiFullScreenCardDialog(
                                     html = card.back,
                                     mediaDir = mediaDir,
                                     baseFontSizeSp = backFontSizeSp,
+                                    onOpenUrl = { url ->
+                                        ExternalLinkOpener.open(context, url)
+                                    },
                                     testTag = "anki_card_back_webview_${card.id}"
                                 )
                             }

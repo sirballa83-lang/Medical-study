@@ -40,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -96,6 +97,8 @@ fun SettingsScreen(
     reviewSchedulerMode: ReviewSchedulerMode = ReviewSchedulerMode.CURRENT,
     onSelectReviewSchedulerMode: (ReviewSchedulerMode) -> Unit = {},
     qbankMcqSkippedCount: Int = 0,
+    openInBrowserOnFailure: Boolean = true,
+    onToggleOpenInBrowserOnFailure: (Boolean) -> Unit = {},
     isDebugBuild: Boolean = BuildConfig.DEBUG,
     modifier: Modifier = Modifier
 ) {
@@ -373,6 +376,54 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.testTag("scheduler_mode_notice")
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 3c. Links
+            item {
+                Column(
+                    modifier = Modifier.testTag("settings_section_links"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = stringResource(id = R.string.settings_links_title),
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .clickable { onToggleOpenInBrowserOnFailure(!openInBrowserOnFailure) }
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(id = R.string.settings_open_in_browser_on_failure_title),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = stringResource(id = R.string.settings_open_in_browser_on_failure_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = openInBrowserOnFailure,
+                                onCheckedChange = onToggleOpenInBrowserOnFailure,
+                                modifier = Modifier.testTag("settings_open_in_browser_on_failure_switch")
                             )
                         }
                     }

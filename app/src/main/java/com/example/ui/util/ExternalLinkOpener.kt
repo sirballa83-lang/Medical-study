@@ -38,7 +38,7 @@ object ExternalLinkOpener {
         context: Context,
         rawUrl: String,
         launchCustomTab: (Context, Uri) -> Unit = ::defaultLaunchInAppBrowser,
-        launchBrowserFallback: (Context, Uri) -> Unit = ::defaultLaunchBrowserFallback
+        launchBrowserFallback: ((Context, Uri) -> Unit)? = null
     ): Boolean {
         val trimmed = rawUrl.trim()
         if (trimmed.isEmpty()) {
@@ -87,11 +87,16 @@ object ExternalLinkOpener {
             launchCustomTab(context, uri)
             true
         } catch (_: Exception) {
-            try {
-                launchBrowserFallback(context, uri)
-                true
-            } catch (_: Exception) {
-                Toast.makeText(context, "Unable to open link in browser.", Toast.LENGTH_SHORT).show()
+            if (launchBrowserFallback != null) {
+                try {
+                    launchBrowserFallback(context, uri)
+                    true
+                } catch (_: Exception) {
+                    Toast.makeText(context, "Unable to open link in app.", Toast.LENGTH_SHORT).show()
+                    false
+                }
+            } else {
+                Toast.makeText(context, "Unable to open link in app.", Toast.LENGTH_SHORT).show()
                 false
             }
         }
@@ -101,6 +106,34 @@ object ExternalLinkOpener {
         return CustomTabsIntent.Builder()
             .setShowTitle(true)
             .build()
+    }
+
+    fun openInCustomTab(context: Context, uri: Uri): Boolean {
+        val scheme = uri.scheme?.lowercase(Locale.US).orEmpty()
+        if (scheme != "http" && scheme != "https") return false
+        val customTabPackage = androidx.browser.customtabs.CustomTabsClient.getPackageName(
+            context,
+            listOf("com.android.chrome")
+        ) ?: androidx.browser.customtabs.CustomTabsClient.getPackageName(context, null)
+
+        if (customTabPackage == null) {
+            Toast.makeText(context, "Install Chrome to sign in to this page.", Toast.LENGTH_LONG).show()
+            return false
+        }
+
+        return try {
+            val customTabsIntent = buildCustomTabsIntent().apply {
+                intent.setPackage(customTabPackage)
+                if (context !is Activity) {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            customTabsIntent.launchUrl(context, uri)
+            true
+        } catch (_: Exception) {
+            Toast.makeText(context, "Install Chrome to sign in to this page.", Toast.LENGTH_LONG).show()
+            false
+        }
     }
 
     private fun defaultLaunchInAppBrowser(context: Context, uri: Uri) {
@@ -116,10 +149,6 @@ object ExternalLinkOpener {
             }
             context.startActivity(intent)
         }
-    }
-
-    private fun defaultLaunchBrowserFallback(context: Context, uri: Uri) {
-        // ACTION_VIEW fallback removed per change-control instructions
     }
 }
 
