@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -66,6 +68,8 @@ import com.example.calc.ParklandFormulaResult
 import com.example.calc.PritchardRegimenResult
 import com.example.calc.ScoredCriteriaResult
 import com.example.calc.WintersFormulaResult
+import com.example.data.model.LabUnitSystem
+import com.example.ui.components.LabReferenceSheet
 import com.example.ui.components.bringIntoViewOnFocus
 
 private enum class ClinicalCalculatorKind(
@@ -139,9 +143,13 @@ private enum class ClinicalCalculatorKind(
 @Composable
 fun ClinicalCalculatorsScreen(
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    labUnitSystem: LabUnitSystem = LabUnitSystem.CONVENTIONAL,
+    onSelectLabUnitSystem: (LabUnitSystem) -> Unit = {}
 ) {
     var selectedKind by rememberSaveable { mutableStateOf(ClinicalCalculatorKind.CORRECTED_NA) }
+    var showLabSheet by remember { mutableStateOf(false) }
+    var localLabUnitSystem by remember(labUnitSystem) { mutableStateOf(labUnitSystem) }
 
     // 1. Corrected Na inputs
     var naInput by rememberSaveable { mutableStateOf("") }
@@ -487,42 +495,63 @@ fun ClinicalCalculatorsScreen(
                 tonalElevation = 1.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    IconButton(
-                        onClick = onBack,
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
                         modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("calc_back_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(id = R.string.cd_back)
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Default.Calculate,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(id = R.string.calculators_title),
+                                style = MaterialTheme.typography.titleLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = stringResource(id = R.string.calculators_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { showLabSheet = true },
+                        modifier = Modifier
+                            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
                             .minimumInteractiveComponentSize()
-                            .testTag("calc_back_button")
+                            .testTag("calc_lab_reference_button")
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(id = R.string.cd_back)
+                            imageVector = Icons.Default.Science,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
                         )
-                    }
-                    Icon(
-                        imageVector = Icons.Default.Calculate,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
+                        Spacer(Modifier.width(6.dp))
                         Text(
-                            text = stringResource(id = R.string.calculators_title),
-                            style = MaterialTheme.typography.titleLarge,
+                            text = "Lab reference",
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = stringResource(id = R.string.calculators_subtitle),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            softWrap = false
                         )
                     }
                 }
@@ -938,6 +967,17 @@ fun ClinicalCalculatorsScreen(
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }
+    }
+
+    if (showLabSheet) {
+        LabReferenceSheet(
+            unitSystem = localLabUnitSystem,
+            onSelectUnitSystem = { next ->
+                localLabUnitSystem = next
+                onSelectLabUnitSystem(next)
+            },
+            onDismiss = { showLabSheet = false }
+        )
     }
 }
 

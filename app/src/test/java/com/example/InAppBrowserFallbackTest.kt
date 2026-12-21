@@ -4,6 +4,9 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.Message
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebResourceRequest
@@ -830,6 +833,163 @@ class InAppBrowserFallbackTest {
             "https://www.who.int/publications",
             decodeInAppBrowserUrl(Uri.encode("https://www.who.int/publications"))
         )
+    }
+
+    @Test
+    fun `popup opens child WebView layer with matching settings and onCloseWindow removes it`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val appShadow = shadowOf(context as Application)
+        appShadow.clearNextStartedActivities()
+        ShadowToast.reset()
+
+        var fallbackCalls = 0
+        composeRule.setContent {
+            MedMasteryTheme {
+                InAppBrowserScreen(
+                    initialUrl = "https://claude.ai/login",
+                    onClose = {},
+                    openInBrowserOnFailure = true,
+                    onLaunchBrowserFallback = { _, _ ->
+                        fallbackCalls++
+                        true
+                    }
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        val mainWebView = findWebView(composeRule.activity.window.decorView)!!
+        assertTrue(mainWebView.settings.supportMultipleWindows())
+        assertTrue(mainWebView.settings.javaScriptCanOpenWindowsAutomatically)
+
+        val mainChromeClient = shadowOf(mainWebView).webChromeClient!!
+        val transport = mainWebView.WebViewTransport()
+        var messageSent = false
+        val handler = Handler(Looper.getMainLooper()) {
+            messageSent = true
+            true
+        }
+        val resultMsg = Message.obtain(handler, 0, transport)
+        var created = false
+        composeRule.runOnUiThread {
+            created = mainChromeClient.onCreateWindow(mainWebView, true, true, resultMsg)
+        }
+        composeRule.waitForIdle()
+
+        assertTrue(created)
+        assertTrue(messageSent)
+        val popupWebView = transport.webView!!
+        assertTrue(popupWebView !== mainWebView)
+        assertTrue(popupWebView.settings.javaScriptEnabled)
+        assertTrue(popupWebView.settings.domStorageEnabled)
+        assertTrue(popupWebView.settings.supportMultipleWindows())
+        assertTrue(popupWebView.settings.javaScriptCanOpenWindowsAutomatically)
+        assertFalse(popupWebView.settings.allowFileAccess)
+        assertFalse(popupWebView.settings.allowContentAccess)
+        composeRule.onNodeWithTag("in_app_browser_popup_layer").assertIsDisplayed()
+        composeRule.onNodeWithTag("in_app_browser_popup_webview").assertIsDisplayed()
+
+        // Closing via onCloseWindow removes the child layer
+        composeRule.runOnUiThread {
+            shadowOf(popupWebView).webChromeClient?.onCloseWindow(popupWebView)
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("in_app_browser_popup_layer").assertDoesNotExist()
+        composeRule.onNodeWithTag("in_app_browser_popup_webview").assertDoesNotExist()
+        assertEquals(0, fallbackCalls)
+        assertNull(appShadow.nextStartedActivity)
+    }
+
+    @Test
+    fun `popup allows only http and https and never launches external app or default browser`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val appShadow = shadowOf(context as Application)
+        appShadow.clearNextStartedActivities()
+        ShadowToast.reset()
+
+        var fallbackCalls = 0
+        composeRule.setContent {
+            MedMasteryTheme {
+                InAppBrowserScreen(
+                    initialUrl = "https://claude.ai/login",
+                    onClose = {},
+                    openInBrowserOnFailure = true,
+                    onLaunchBrowserFallback = { _, _ ->
+                        fallbackCalls++
+                        true
+                    }
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        val mainWebView = findWebView(composeRule.activity.window.decorView)!!
+        val transport = mainWebView.WebViewTransport()
+        val handler = Handler(Looper.getMainLooper()) { true }
+        val resultMsg = Message.obtain(handler, 0, transport)
+
+        composeRule.runOnUiThread {
+            shadowOf(mainWebView).webChromeClient!!.onCreateWindow(mainWebView, true, true, resultMsg)
+        }
+        composeRule.waitForIdle()
+
+        val popupWebView = transport.webView!!
+        val popupClient = popupWebView.webViewClient
+        var overrideHttp = true
+        var overrideHttps = true
+        var overrideMailto = false
+        var overrideTel = false
+        var overrideCustom = false
+
+        composeRule.runOnUiThread {
+            overrideHttp = popupClient.shouldOverrideUrlLoading(
+                popupWebView,
+                fakeRequest("http://example.com/auth", isForMainFrame = true)
+            )
+            overrideHttps = popupClient.shouldOverrideUrlLoading(
+                popupWebView,
+                fakeRequest("https://accounts.google.com/o/oauth2/auth", isForMainFrame = true)
+            )
+            overrideMailto = popupClient.shouldOverrideUrlLoading(
+                popupWebView,
+                fakeRequest("mailto:help@example.com", isForMainFrame = true)
+            )
+            overrideTel = popupClient.shouldOverrideUrlLoading(
+                popupWebView,
+                fakeRequest("tel:123456", isForMainFrame = true)
+            )
+            overrideCustom = popupClient.shouldOverrideUrlLoading(
+                popupWebView,
+                fakeRequest("customapp://callback", isForMainFrame = true)
+            )
+
+            // Even errors and Google sign-in block text in a popup must never open the default browser
+            popupClient.onReceivedHttpError(
+                popupWebView,
+                fakeRequest("https://example.com/auth", isForMainFrame = true),
+                WebResourceResponse("text/html", "utf-8", 403, "Forbidden", emptyMap(), null)
+            )
+            @Suppress("DEPRECATION")
+            popupClient.onReceivedError(
+                popupWebView,
+                WebViewClient.ERROR_CONNECT,
+                "net::ERR_CONNECTION_REFUSED",
+                "https://example.com/auth"
+            )
+            shadowOf(popupWebView).webChromeClient?.onReceivedTitle(popupWebView, "Couldn't sign you in")
+            popupClient.onPageFinished(popupWebView, "https://accounts.google.com/signin")
+        }
+        composeRule.waitForIdle()
+
+        assertFalse(overrideHttp)
+        assertFalse(overrideHttps)
+        assertTrue(overrideMailto)
+        assertTrue(overrideTel)
+        assertTrue(overrideCustom)
+        assertEquals("This link type can't open in the app.", ShadowToast.getTextOfLatestToast())
+        assertEquals(0, fallbackCalls)
+        assertNull(appShadow.nextStartedActivity)
     }
 
     private fun findWebView(root: View): WebView? {
