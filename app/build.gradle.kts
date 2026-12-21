@@ -49,8 +49,9 @@ android {
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("release")
+      // Personal use: release builds use the debug key. This line comes last, so it takes effect.
+      signingConfig = signingConfigs.getByName("debugConfig")
     }
-          signingConfig = signingConfigs.getByName("debugConfig")
     debug {
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
