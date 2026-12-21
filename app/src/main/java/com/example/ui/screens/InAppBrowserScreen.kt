@@ -8,7 +8,10 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.os.Message
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.URLUtil
@@ -16,6 +19,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -24,6 +28,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,25 +37,41 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +79,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -64,9 +88,86 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import com.example.R
 import org.json.JSONTokener
 import java.util.Locale
+
+internal const val MAX_BROWSER_TABS = 4
+internal const val DESKTOP_USER_AGENT =
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+
+internal class BrowserTabState(
+    val id: Long,
+    val initialUrl: String,
+    val isPopup: Boolean,
+    initialLastUsedOrder: Long,
+    val fallbackController: InAppBrowserFallbackController
+) {
+    var currentUrl by mutableStateOf(initialUrl)
+    var pageTitle by mutableStateOf("")
+    var progress by mutableIntStateOf(0)
+    var isLoading by mutableStateOf(true)
+    var showNoBrowserSignInBanner by mutableStateOf(false)
+    var hasMainFrameError by mutableStateOf(false)
+    var showLoadErrorBanner by mutableStateOf(false)
+    var loadErrorUrl by mutableStateOf<String?>(null)
+    var lastUsedOrder by mutableLongStateOf(initialLastUsedOrder)
+    var webView by mutableStateOf<WebView?>(null)
+    var isDestroyed by mutableStateOf(false)
+    var isDesktopMode by mutableStateOf(false)
+    var defaultUserAgent: String? = null
+    var defaultUseWideViewPort: Boolean? = null
+    var defaultLoadWithOverviewMode: Boolean? = null
+    private var defaultsCaptured: Boolean = false
+
+    fun captureWebViewDefaults(settings: WebSettings) {
+        if (!defaultsCaptured) {
+            defaultUserAgent = settings.userAgentString
+            defaultUseWideViewPort = settings.useWideViewPort
+            defaultLoadWithOverviewMode = settings.loadWithOverviewMode
+            defaultsCaptured = true
+        }
+    }
+
+    fun displayHost(): String =
+        runCatching { Uri.parse(currentUrl).host }.getOrNull().orEmpty()
+
+    fun displayLabel(fallbackTitle: String): String {
+        if (pageTitle.isNotBlank()) return pageTitle
+        val host = displayHost()
+        if (host.isNotBlank()) return host
+        return currentUrl.ifBlank { fallbackTitle }
+    }
+}
+
+internal fun applyDesktopModeToWebView(
+    tab: BrowserTabState,
+    enabled: Boolean
+) {
+    tab.isDesktopMode = enabled
+    val wv = tab.webView ?: return
+    tab.captureWebViewDefaults(wv.settings)
+    if (enabled) {
+        wv.settings.userAgentString = DESKTOP_USER_AGENT
+        wv.settings.useWideViewPort = true
+        wv.settings.loadWithOverviewMode = true
+    } else {
+        wv.settings.userAgentString = tab.defaultUserAgent
+        wv.settings.useWideViewPort = tab.defaultUseWideViewPort ?: false
+        wv.settings.loadWithOverviewMode = tab.defaultLoadWithOverviewMode ?: false
+    }
+    wv.reload()
+}
+
+private data class PendingTabRequest(
+    val url: String,
+    val isPopup: Boolean,
+    val lruTabId: Long,
+    val lruTabLabel: String,
+    val popupTransport: WebView.WebViewTransport? = null,
+    val popupResultMsg: Message? = null
+)
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -80,20 +181,40 @@ fun InAppBrowserScreen(
     val context = LocalContext.current
     val latestOpenInBrowserOnFailure by rememberUpdatedState(openInBrowserOnFailure)
     val latestLaunchBrowserFallback by rememberUpdatedState(onLaunchBrowserFallback)
+    val latestOnClose by rememberUpdatedState(onClose)
+    val fallbackTabTitle = stringResource(id = R.string.in_app_browser_new_tab_fallback_title)
 
-    var currentUrl by remember(initialUrl) { mutableStateOf(initialUrl) }
-    var pageTitle by remember { mutableStateOf("") }
-    var progress by remember { mutableIntStateOf(0) }
-    var isLoading by remember { mutableStateOf(true) }
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    val popupWebViews = remember(initialUrl) { mutableStateListOf<WebView>() }
-    var showNoBrowserSignInBanner by remember(initialUrl) { mutableStateOf(false) }
-    var hasMainFrameError by remember(initialUrl) { mutableStateOf(false) }
-    var showLoadErrorBanner by remember(initialUrl) { mutableStateOf(false) }
-    var loadErrorUrl by remember(initialUrl) { mutableStateOf<String?>(null) }
+    var nextTabId by remember { mutableLongStateOf(1L) }
+    var nextUsageOrder by remember { mutableLongStateOf(1L) }
+    var pendingTabRequest by remember { mutableStateOf<PendingTabRequest?>(null) }
+    var showNewTabDialog by remember { mutableStateOf(false) }
+    var newTabUrlInput by remember { mutableStateOf("") }
+    var newTabUrlError by remember { mutableStateOf<String?>(null) }
+    var isMinimized by remember { mutableStateOf(false) }
 
-    val fallbackController = remember(initialUrl) {
-        InAppBrowserFallbackController(
+    val tabs = remember { mutableStateListOf<BrowserTabState>() }
+    var activeTabId by remember { mutableLongStateOf(-1L) }
+
+    fun destroyTabWebView(tab: BrowserTabState) {
+        if (tab.isDestroyed) return
+        tab.isDestroyed = true
+        val wv = tab.webView
+        tab.webView = null
+        if (wv != null) {
+            (wv.parent as? ViewGroup)?.removeView(wv)
+            wv.stopLoading()
+            wv.destroy()
+        }
+    }
+
+    fun selectTab(tab: BrowserTabState) {
+        activeTabId = tab.id
+        tab.lastUsedOrder = nextUsageOrder++
+    }
+
+    fun createTabState(url: String, isPopup: Boolean): BrowserTabState {
+        lateinit var tab: BrowserTabState
+        val controller = InAppBrowserFallbackController(
             openInBrowserOnFailureProvider = { latestOpenInBrowserOnFailure },
             launchBrowser = { uri -> latestLaunchBrowserFallback(context, uri) },
             onShowOpenedToast = {
@@ -104,8 +225,8 @@ fun InAppBrowserScreen(
                 ).show()
             },
             onShowInAppError = { targetUrl ->
-                loadErrorUrl = targetUrl
-                showLoadErrorBanner = targetUrl != null
+                tab.loadErrorUrl = targetUrl
+                tab.showLoadErrorBanner = targetUrl != null
             },
             onShowSignInOpenedToast = {
                 Toast.makeText(
@@ -115,59 +236,128 @@ fun InAppBrowserScreen(
                 ).show()
             },
             onShowNoBrowserSignInBanner = { show ->
-                showNoBrowserSignInBanner = show
+                tab.showNoBrowserSignInBanner = show
             }
+        )
+        tab = BrowserTabState(
+            id = nextTabId++,
+            initialUrl = url,
+            isPopup = isPopup,
+            initialLastUsedOrder = nextUsageOrder++,
+            fallbackController = controller
+        )
+        return tab
+    }
+
+    val closeTab: (Long) -> Unit = { tabId ->
+        val idx = tabs.indexOfFirst { it.id == tabId }
+        if (idx >= 0) {
+            val removed = tabs.removeAt(idx)
+            destroyTabWebView(removed)
+            if (tabs.isEmpty()) {
+                activeTabId = -1L
+                latestOnClose()
+            } else if (activeTabId == tabId) {
+                val nextActive = tabs.maxByOrNull { it.lastUsedOrder } ?: tabs.last()
+                selectTab(nextActive)
+            }
+        }
+    }
+
+    val closeAllAndExit: () -> Unit = {
+        pendingTabRequest?.popupResultMsg?.let { msg ->
+            pendingTabRequest?.popupTransport?.webView = null
+            runCatching { msg.sendToTarget() }
+        }
+        pendingTabRequest = null
+        tabs.toList().forEach { tab ->
+            destroyTabWebView(tab)
+        }
+        tabs.clear()
+        activeTabId = -1L
+        latestOnClose()
+    }
+
+    lateinit var configureWebView: (WebView, Context, BrowserTabState) -> Unit
+
+    fun openTabImmediately(
+        url: String,
+        isPopup: Boolean,
+        ctx: Context = context,
+        popupTransport: WebView.WebViewTransport? = null,
+        popupResultMsg: Message? = null
+    ): BrowserTabState {
+        val newTab = createTabState(url = url, isPopup = isPopup)
+        if (isPopup && popupTransport != null && popupResultMsg != null) {
+            val popupWebView = WebView(ctx)
+            configureWebView(popupWebView, ctx, newTab)
+            newTab.webView = popupWebView
+            tabs.add(newTab)
+            selectTab(newTab)
+            popupTransport.webView = popupWebView
+            popupResultMsg.sendToTarget()
+        } else {
+            tabs.add(newTab)
+            selectTab(newTab)
+        }
+        return newTab
+    }
+
+    fun requestOpenTab(
+        url: String,
+        isPopup: Boolean,
+        ctx: Context = context,
+        popupTransport: WebView.WebViewTransport? = null,
+        popupResultMsg: Message? = null
+    ) {
+        if (tabs.size >= MAX_BROWSER_TABS) {
+            val lruTab = selectLeastRecentlyUsedTab(tabs)
+            if (lruTab != null) {
+                // Cancel any previous pending popup transport cleanly before replacing it.
+                pendingTabRequest?.popupResultMsg?.let { oldMsg ->
+                    pendingTabRequest?.popupTransport?.webView = null
+                    runCatching { oldMsg.sendToTarget() }
+                }
+                pendingTabRequest = PendingTabRequest(
+                    url = url,
+                    isPopup = isPopup,
+                    lruTabId = lruTab.id,
+                    lruTabLabel = lruTab.displayLabel(fallbackTabTitle),
+                    popupTransport = popupTransport,
+                    popupResultMsg = popupResultMsg
+                )
+                return
+            }
+        }
+        openTabImmediately(
+            url = url,
+            isPopup = isPopup,
+            ctx = ctx,
+            popupTransport = popupTransport,
+            popupResultMsg = popupResultMsg
         )
     }
 
-    val isHttp = remember(currentUrl) {
-        currentUrl.startsWith("http://", ignoreCase = true)
-    }
-
-    val displayHost = remember(currentUrl) {
-        runCatching { Uri.parse(currentUrl).host }.getOrNull().orEmpty()
-    }
-
-    val closePopup: (WebView) -> Unit = { target ->
-        if (popupWebViews.remove(target)) {
-            (target.parent as? ViewGroup)?.removeView(target)
-            target.stopLoading()
-            target.destroy()
-            if (popupWebViews.isEmpty()) {
-                val mainUrl = webViewRef?.url
-                if (!mainUrl.isNullOrBlank()) {
-                    currentUrl = mainUrl
-                }
-                val mainTitle = webViewRef?.title
-                pageTitle = if (!mainTitle.isNullOrBlank() && mainTitle != currentUrl) {
-                    mainTitle
-                } else {
-                    ""
-                }
-                isLoading = false
-            }
-        }
-    }
-
-    val handleBack: () -> Unit = {
-        val activePopup = popupWebViews.lastOrNull()
-        if (activePopup != null) {
-            if (activePopup.canGoBack()) {
-                activePopup.goBack()
-            } else {
-                closePopup(activePopup)
-            }
-        } else if (webViewRef?.canGoBack() == true) {
-            hasMainFrameError = false
-            showNoBrowserSignInBanner = false
-            fallbackController.resetForNewNavigation()
-            webViewRef?.goBack()
+    fun openLongPressedHref(ctx: Context, rawHref: String): Boolean {
+        val normalized = rawHref.trim()
+        if (normalized.isEmpty()) return false
+        val uri = runCatching { Uri.parse(normalized) }.getOrNull() ?: return false
+        val scheme = uri.scheme?.lowercase(Locale.US).orEmpty()
+        return if (scheme == "http" || scheme == "https") {
+            requestOpenTab(url = normalized, isPopup = false, ctx = ctx)
+            true
         } else {
-            onClose()
+            Toast.makeText(
+                ctx,
+                ctx.getString(R.string.in_app_browser_unsupported_scheme),
+                Toast.LENGTH_SHORT
+            ).show()
+            true
         }
     }
 
-    fun configureWebView(target: WebView, ctx: Context, isPopup: Boolean) {
+    configureWebView = { target, ctx, tab ->
+        val isPopup = tab.isPopup
         target.apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -189,29 +379,63 @@ fun InAppBrowserScreen(
             settings.allowFileAccessFromFileURLs = false
             settings.allowUniversalAccessFromFileURLs = false
 
-            // Allow popup windows to open in an in-app child WebView layer
+            // Allow popup windows to open in a new in-app browser tab
             settings.setSupportMultipleWindows(true)
             settings.javaScriptCanOpenWindowsAutomatically = true
+
+            // Record initial appearance settings so desktop layout can restore them
+            tab.captureWebViewDefaults(settings)
+
+            // Long-press a link to open it in a new tab
+            setOnLongClickListener { view ->
+                val wv = view as? WebView ?: return@setOnLongClickListener false
+                val hit = wv.hitTestResult
+                when (hit.type) {
+                    WebView.HitTestResult.SRC_ANCHOR_TYPE -> {
+                        val href = hit.extra.orEmpty()
+                        openLongPressedHref(ctx, href)
+                    }
+                    WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
+                        val href = hit.extra.orEmpty()
+                        if (href.startsWith("http://", ignoreCase = true) ||
+                            href.startsWith("https://", ignoreCase = true)
+                        ) {
+                            openLongPressedHref(ctx, href)
+                        } else {
+                            val message = Message.obtain(
+                                Handler(Looper.getMainLooper()) { msg ->
+                                    val anchorUrl = msg.data?.getString("url").orEmpty()
+                                    if (anchorUrl.isNotBlank()) {
+                                        openLongPressedHref(ctx, anchorUrl)
+                                    }
+                                    true
+                                }
+                            )
+                            wv.requestFocusNodeHref(message)
+                            true
+                        }
+                    }
+                    else -> false
+                }
+            }
 
             // Route downloads to DownloadManager
             setDownloadListener { url, _, contentDisposition, mimetype, _ ->
                 if (!isPopup) {
-                    fallbackController.markDownloadUrl(url)
+                    tab.fallbackController.markDownloadUrl(url)
                 }
                 enqueueDownload(ctx, url, contentDisposition, mimetype)
             }
 
             webChromeClient = object : WebChromeClient() {
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                    if (!isPopup || view == popupWebViews.lastOrNull()) {
-                        progress = newProgress
-                        isLoading = newProgress < 100
-                    }
+                    tab.progress = newProgress
+                    tab.isLoading = newProgress < 100
                 }
 
                 override fun onReceivedTitle(view: WebView?, title: String?) {
-                    if (!title.isNullOrBlank() && (!isPopup || view == popupWebViews.lastOrNull())) {
-                        pageTitle = title
+                    if (!title.isNullOrBlank()) {
+                        tab.pageTitle = title
                     }
                 }
 
@@ -222,17 +446,20 @@ fun InAppBrowserScreen(
                     resultMsg: Message?
                 ): Boolean {
                     val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-                    val popupWebView = WebView(ctx)
-                    configureWebView(popupWebView, ctx, isPopup = true)
-                    popupWebViews.add(popupWebView)
-                    transport.webView = popupWebView
-                    resultMsg.sendToTarget()
+                    requestOpenTab(
+                        url = "",
+                        isPopup = true,
+                        ctx = ctx,
+                        popupTransport = transport,
+                        popupResultMsg = resultMsg
+                    )
                     return true
                 }
 
                 override fun onCloseWindow(window: WebView?) {
                     if (window != null) {
-                        closePopup(window)
+                        val matchingTab = tabs.firstOrNull { it.webView === window } ?: tab
+                        closeTab(matchingTab.id)
                     }
                 }
             }
@@ -242,71 +469,71 @@ fun InAppBrowserScreen(
                     if (isPopup) {
                         if (!url.isNullOrBlank() && !isAllowedPopupUrl(url)) {
                             view?.stopLoading()
-                            Toast.makeText(ctx, "This link type can't open in the app.", Toast.LENGTH_SHORT).show()
-                            if (view != null) {
-                                closePopup(view)
-                            }
+                            Toast.makeText(
+                                ctx,
+                                ctx.getString(R.string.in_app_browser_unsupported_scheme),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            closeTab(tab.id)
                             return
                         }
-                        if (!url.isNullOrBlank() && view == popupWebViews.lastOrNull()) {
-                            currentUrl = url
-                            isLoading = true
+                        if (!url.isNullOrBlank()) {
+                            tab.currentUrl = url
+                            tab.isLoading = true
                         }
                         return
                     }
                     if (!url.isNullOrBlank()) {
-                        currentUrl = url
+                        tab.currentUrl = url
                     }
-                    showNoBrowserSignInBanner = false
-                    isLoading = true
+                    tab.showNoBrowserSignInBanner = false
+                    tab.isLoading = true
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     if (isPopup) {
-                        if (view == popupWebViews.lastOrNull()) {
-                            if (!url.isNullOrBlank()) {
-                                currentUrl = url
-                            }
-                            isLoading = false
-                            val t = view?.title
-                            if (!t.isNullOrBlank() && t != currentUrl) {
-                                pageTitle = t
-                            }
+                        if (!url.isNullOrBlank()) {
+                            tab.currentUrl = url
+                        }
+                        tab.isLoading = false
+                        val t = view?.title
+                        if (!t.isNullOrBlank() && t != tab.currentUrl) {
+                            tab.pageTitle = t
                         }
                         // Popups never trigger the default browser sign-in fallback.
                         return
                     }
                     val resolvedUrl = if (!url.isNullOrBlank()) {
-                        currentUrl = url
+                        tab.currentUrl = url
                         url
                     } else {
-                        currentUrl
+                        tab.currentUrl
                     }
-                    isLoading = false
+                    tab.isLoading = false
                     val t = view?.title
                     if (!t.isNullOrBlank() && t != resolvedUrl) {
-                        pageTitle = t
+                        tab.pageTitle = t
                     }
-                    if (!hasMainFrameError) {
-                        fallbackController.onPageFinishedCheckGoogleSignInBlock(
+                    if (!tab.hasMainFrameError) {
+                        tab.fallbackController.onPageFinishedCheckGoogleSignInBlock(
                             url = resolvedUrl,
-                            pageText = pageTitle,
-                            isErrorPage = hasMainFrameError
+                            pageText = tab.pageTitle,
+                            isErrorPage = tab.hasMainFrameError
                         )
                         view?.evaluateJavascript(
                             "(function() { return document.body ? document.body.innerText : ''; })()"
                         ) { res ->
-                            if (!hasMainFrameError && currentUrl == resolvedUrl) {
+                            if (!tab.isDestroyed && !tab.hasMainFrameError && tab.currentUrl == resolvedUrl) {
                                 val bodyText = decodeJsStringResult(res)
-                                val combinedText = if (pageTitle.isNotBlank()) {
-                                    "$pageTitle\n$bodyText"
+                                val combinedText = if (tab.pageTitle.isNotBlank()) {
+                                    "${tab.pageTitle}\n$bodyText"
                                 } else {
                                     bodyText
                                 }
-                                fallbackController.onPageFinishedCheckGoogleSignInBlock(
+                                tab.fallbackController.onPageFinishedCheckGoogleSignInBlock(
                                     url = resolvedUrl,
                                     pageText = combinedText,
-                                    isErrorPage = hasMainFrameError
+                                    isErrorPage = tab.hasMainFrameError
                                 )
                             }
                         }
@@ -320,13 +547,13 @@ fun InAppBrowserScreen(
                 ) {
                     if (isPopup) return
                     val isMain = request?.isForMainFrame == true
-                    val failingUrl = request?.url?.toString() ?: view?.url ?: currentUrl
+                    val failingUrl = request?.url?.toString() ?: view?.url ?: tab.currentUrl
                     val code = error?.errorCode ?: WebViewClient.ERROR_UNKNOWN
                     if (isMain && !isCancelledLoadError(code, error?.description)) {
-                        hasMainFrameError = true
-                        showNoBrowserSignInBanner = false
+                        tab.hasMainFrameError = true
+                        tab.showNoBrowserSignInBanner = false
                     }
-                    fallbackController.onReceivedError(
+                    tab.fallbackController.onReceivedError(
                         isForMainFrame = isMain,
                         errorCode = code,
                         description = error?.description,
@@ -343,14 +570,14 @@ fun InAppBrowserScreen(
                 ) {
                     if (isPopup) return
                     if (!isCancelledLoadError(errorCode, description)) {
-                        hasMainFrameError = true
-                        showNoBrowserSignInBanner = false
+                        tab.hasMainFrameError = true
+                        tab.showNoBrowserSignInBanner = false
                     }
-                    fallbackController.onReceivedError(
+                    tab.fallbackController.onReceivedError(
                         isForMainFrame = true,
                         errorCode = errorCode,
                         description = description,
-                        failingUrl = failingUrl ?: currentUrl
+                        failingUrl = failingUrl ?: tab.currentUrl
                     )
                 }
 
@@ -362,12 +589,12 @@ fun InAppBrowserScreen(
                     if (isPopup) return
                     val isMain = request?.isForMainFrame == true
                     val statusCode = errorResponse?.statusCode ?: return
-                    val failingUrl = request?.url?.toString() ?: view?.url ?: currentUrl
+                    val failingUrl = request?.url?.toString() ?: view?.url ?: tab.currentUrl
                     if (isMain && statusCode >= 400) {
-                        hasMainFrameError = true
-                        showNoBrowserSignInBanner = false
+                        tab.hasMainFrameError = true
+                        tab.showNoBrowserSignInBanner = false
                     }
-                    fallbackController.onReceivedHttpError(
+                    tab.fallbackController.onReceivedHttpError(
                         isForMainFrame = isMain,
                         statusCode = statusCode,
                         failingUrl = failingUrl
@@ -381,15 +608,15 @@ fun InAppBrowserScreen(
                         return handlePopupUri(ctx, reqUri)
                     }
                     if (isDownloadableUrl(urlStr)) {
-                        fallbackController.markDownloadUrl(urlStr)
+                        tab.fallbackController.markDownloadUrl(urlStr)
                         enqueueDownload(ctx, urlStr)
                         return true
                     }
                     val handled = handleInAppBrowserUri(ctx, reqUri)
                     if (!handled && request?.isRedirect == false) {
-                        hasMainFrameError = false
-                        showNoBrowserSignInBanner = false
-                        fallbackController.resetForNewNavigation()
+                        tab.hasMainFrameError = false
+                        tab.showNoBrowserSignInBanner = false
+                        tab.fallbackController.resetForNewNavigation()
                     }
                     return handled
                 }
@@ -402,15 +629,15 @@ fun InAppBrowserScreen(
                         return handlePopupUri(ctx, reqUri)
                     }
                     if (isDownloadableUrl(urlString)) {
-                        fallbackController.markDownloadUrl(urlString)
+                        tab.fallbackController.markDownloadUrl(urlString)
                         enqueueDownload(ctx, urlString)
                         return true
                     }
                     val handled = handleInAppBrowserUri(ctx, reqUri)
                     if (!handled) {
-                        hasMainFrameError = false
-                        showNoBrowserSignInBanner = false
-                        fallbackController.resetForNewNavigation()
+                        tab.hasMainFrameError = false
+                        tab.showNoBrowserSignInBanner = false
+                        tab.fallbackController.resetForNewNavigation()
                     }
                     return handled
                 }
@@ -418,31 +645,82 @@ fun InAppBrowserScreen(
         }
     }
 
-    // Back goes through popup/WebView history before closing
-    BackHandler(enabled = true, onBack = handleBack)
+    // Create the first tab synchronously on initial composition so there is no empty frame.
+    var lastHandledInitialUrl by remember { mutableStateOf<String?>(null) }
+    if (tabs.isEmpty() && lastHandledInitialUrl == null && initialUrl.isNotBlank()) {
+        val trimmed = initialUrl.trim()
+        lastHandledInitialUrl = trimmed
+        openTabImmediately(url = trimmed, isPopup = false)
+    }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            popupWebViews.toList().forEach { popup ->
-                (popup.parent as? ViewGroup)?.removeView(popup)
-                popup.stopLoading()
-                popup.destroy()
-            }
-            popupWebViews.clear()
-            webViewRef?.stopLoading()
-            webViewRef?.destroy()
-            webViewRef = null
+    // Any subsequent link passed in via initialUrl opens in a new tab.
+    LaunchedEffect(initialUrl) {
+        val trimmed = initialUrl.trim()
+        if (trimmed.isNotEmpty() && trimmed != lastHandledInitialUrl) {
+            lastHandledInitialUrl = trimmed
+            isMinimized = false
+            requestOpenTab(url = trimmed, isPopup = false)
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
-            .testTag("in_app_browser_screen")
-    ) {
-        // Top bar (back, page title, close)
+    val activeTab = tabs.firstOrNull { it.id == activeTabId } ?: tabs.lastOrNull()
+
+    val handleBack: () -> Unit = {
+        val tab = activeTab
+        if (tab == null) {
+            latestOnClose()
+        } else if (tab.webView?.canGoBack() == true) {
+            tab.hasMainFrameError = false
+            tab.showNoBrowserSignInBanner = false
+            tab.fallbackController.resetForNewNavigation()
+            tab.webView?.goBack()
+        } else {
+            closeTab(tab.id)
+        }
+    }
+
+    // Back goes through active tab history before closing the tab/browser
+    BackHandler(enabled = !isMinimized, onBack = handleBack)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            pendingTabRequest?.popupResultMsg?.let { msg ->
+                pendingTabRequest?.popupTransport?.webView = null
+                runCatching { msg.sendToTarget() }
+            }
+            pendingTabRequest = null
+            tabs.toList().forEach { tab ->
+                destroyTabWebView(tab)
+            }
+            tabs.clear()
+        }
+    }
+
+    val currentUrl = activeTab?.currentUrl.orEmpty()
+    val pageTitle = activeTab?.pageTitle.orEmpty()
+    val progress = activeTab?.progress ?: 0
+    val isLoading = activeTab?.isLoading == true
+    val isHttp = currentUrl.startsWith("http://", ignoreCase = true)
+    val displayHost = activeTab?.displayHost().orEmpty()
+
+    val isDesktopMode = activeTab?.isDesktopMode == true
+
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .then(
+                    if (isMinimized) {
+                        Modifier.layout { _, _ -> layout(0, 0) {} }
+                    } else {
+                        Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
+                            .statusBarsPadding()
+                    }
+                )
+                .testTag("in_app_browser_screen")
+        ) {
+            // Top bar (back, page title, desktop layout toggle, minimise, close)
         Surface(
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 2.dp,
@@ -474,7 +752,7 @@ fun InAppBrowserScreen(
                     verticalArrangement = Arrangement.Center
                 ) {
                     Text(
-                        text = if (pageTitle.isNotBlank()) pageTitle else (displayHost.ifBlank { currentUrl }),
+                        text = if (pageTitle.isNotBlank()) pageTitle else displayHost.ifBlank { currentUrl },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -501,8 +779,62 @@ fun InAppBrowserScreen(
                     }
                 }
 
+                IconToggleButton(
+                    checked = isDesktopMode,
+                    onCheckedChange = { enabled ->
+                        activeTab?.let { applyDesktopModeToWebView(it, enabled) }
+                    },
+                    enabled = activeTab != null,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("in_app_browser_desktop_toggle")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (isDesktopMode) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surface.copy(alpha = 0f)
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DesktopWindows,
+                            contentDescription = stringResource(
+                                id = if (isDesktopMode) {
+                                    R.string.in_app_browser_desktop_mode_on_cd
+                                } else {
+                                    R.string.in_app_browser_desktop_mode_off_cd
+                                }
+                            ),
+                            tint = if (isDesktopMode) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
                 IconButton(
-                    onClick = onClose,
+                    onClick = { isMinimized = true },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("in_app_browser_minimize")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Remove,
+                        contentDescription = stringResource(id = R.string.in_app_browser_minimize_cd)
+                    )
+                }
+
+                IconButton(
+                    onClick = latestOnClose,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .testTag("in_app_browser_close")
@@ -510,6 +842,101 @@ fun InAppBrowserScreen(
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = stringResource(id = R.string.in_app_browser_close_cd)
+                    )
+                }
+            }
+        }
+
+        // Tab bar (open tabs with title & close button, plus "+" button to open a typed URL)
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+            tonalElevation = 1.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("in_app_browser_tab_bar")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    tabs.forEachIndexed { index, tab ->
+                        key(tab.id) {
+                            val isSelected = tab.id == activeTab?.id
+                            val tabLabel = tab.displayLabel(fallbackTabTitle)
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surface
+                                },
+                                tonalElevation = if (isSelected) 2.dp else 0.dp,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { selectTab(tab) }
+                                    .testTag("in_app_browser_tab_${index + 1}")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(start = 10.dp)
+                                ) {
+                                    Text(
+                                        text = tabLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.widthIn(min = 48.dp, max = 140.dp)
+                                    )
+                                    IconButton(
+                                        onClick = { closeTab(tab.id) },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("in_app_browser_tab_close_${index + 1}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = stringResource(
+                                                id = R.string.in_app_browser_close_tab_cd,
+                                                tabLabel
+                                            ),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                IconButton(
+                    onClick = {
+                        newTabUrlInput = ""
+                        newTabUrlError = null
+                        showNewTabDialog = true
+                    },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("in_app_browser_new_tab")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = stringResource(id = R.string.in_app_browser_new_tab_cd)
                     )
                 }
             }
@@ -531,7 +958,11 @@ fun InAppBrowserScreen(
         }
 
         // Sign-in block banner (shown ONLY when a Google sign-in block is detected and no browser can handle the intent)
-        if (!hasMainFrameError && !showLoadErrorBanner && showNoBrowserSignInBanner) {
+        if (activeTab != null &&
+            !activeTab.hasMainFrameError &&
+            !activeTab.showLoadErrorBanner &&
+            activeTab.showNoBrowserSignInBanner
+        ) {
             Surface(
                 color = MaterialTheme.colorScheme.errorContainer,
                 tonalElevation = 2.dp,
@@ -560,14 +991,14 @@ fun InAppBrowserScreen(
                     }
                     Button(
                         onClick = {
-                            val uri = Uri.parse(currentUrl)
+                            val uri = Uri.parse(activeTab.currentUrl)
                             if (latestLaunchBrowserFallback(context, uri)) {
                                 Toast.makeText(
                                     context,
                                     "Opened sign-in in your browser.",
                                     Toast.LENGTH_SHORT
                                 ).show()
-                                showNoBrowserSignInBanner = false
+                                activeTab.showNoBrowserSignInBanner = false
                             }
                         },
                         modifier = Modifier
@@ -581,7 +1012,7 @@ fun InAppBrowserScreen(
         }
 
         // Load failure banner when automatic browser fallback preference is OFF
-        if (showLoadErrorBanner) {
+        if (activeTab != null && activeTab.showLoadErrorBanner) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 tonalElevation = 2.dp,
@@ -607,15 +1038,15 @@ fun InAppBrowserScreen(
                     ) {
                         OutlinedButton(
                             onClick = {
-                                val target = loadErrorUrl?.takeIf { it.isNotBlank() } ?: currentUrl
-                                hasMainFrameError = false
-                                showNoBrowserSignInBanner = false
-                                fallbackController.resetForNewNavigation()
-                                isLoading = true
-                                if (webViewRef?.url == target) {
-                                    webViewRef?.reload()
+                                val target = activeTab.loadErrorUrl?.takeIf { it.isNotBlank() } ?: activeTab.currentUrl
+                                activeTab.hasMainFrameError = false
+                                activeTab.showNoBrowserSignInBanner = false
+                                activeTab.fallbackController.resetForNewNavigation()
+                                activeTab.isLoading = true
+                                if (activeTab.webView?.url == target) {
+                                    activeTab.webView?.reload()
                                 } else {
-                                    webViewRef?.loadUrl(target)
+                                    activeTab.webView?.loadUrl(target)
                                 }
                             },
                             modifier = Modifier
@@ -626,7 +1057,7 @@ fun InAppBrowserScreen(
                         }
                         Button(
                             onClick = {
-                                val target = loadErrorUrl?.takeIf { it.isNotBlank() } ?: currentUrl
+                                val target = activeTab.loadErrorUrl?.takeIf { it.isNotBlank() } ?: activeTab.currentUrl
                                 val uri = Uri.parse(target)
                                 if (latestLaunchBrowserFallback(context, uri)) {
                                     Toast.makeText(
@@ -647,47 +1078,263 @@ fun InAppBrowserScreen(
             }
         }
 
-        // Full-screen WebView with optional full-screen popup child layer(s)
+        // Kept-alive per-tab WebViews; switching tabs toggles visibility to preserve scroll and history
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .weight(1f)
         ) {
-            AndroidView(
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        configureWebView(this, ctx, isPopup = false)
-                        loadUrl(initialUrl)
-                        webViewRef = this
-                    }
-                },
-                update = { wv ->
-                    webViewRef = wv
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("in_app_browser_webview")
-            )
-
-            popupWebViews.forEach { popup ->
-                key(popup) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.background)
-                            .testTag("in_app_browser_popup_layer")
-                    ) {
+            tabs.forEach { tab ->
+                key(tab.id) {
+                    val isActive = tab.id == activeTab?.id
+                    val containerModifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(if (isActive) 1f else 0f)
+                        .let { base ->
+                            if (tab.isPopup) {
+                                base
+                                    .background(MaterialTheme.colorScheme.background)
+                                    .testTag("in_app_browser_popup_layer")
+                            } else {
+                                base
+                            }
+                        }
+                    Box(modifier = containerModifier) {
                         AndroidView(
-                            factory = { popup },
+                            factory = { ctx ->
+                                tab.webView ?: WebView(ctx).apply {
+                                    configureWebView(this, ctx, tab)
+                                    if (tab.initialUrl.isNotBlank()) {
+                                        loadUrl(tab.initialUrl)
+                                    }
+                                    tab.webView = this
+                                }
+                            },
+                            update = { wv ->
+                                wv.visibility = if (!isMinimized && isActive) View.VISIBLE else View.GONE
+                            },
                             modifier = Modifier
                                 .fillMaxSize()
-                                .testTag("in_app_browser_popup_webview")
+                                .testTag(
+                                    if (tab.isPopup) {
+                                        "in_app_browser_popup_webview"
+                                    } else {
+                                        "in_app_browser_webview"
+                                    }
+                                )
+                        )
+                    }
+                }
+            }
+        }
+        }
+
+        if (isMinimized) {
+            val minimizedTitle = activeTab?.displayLabel(fallbackTabTitle) ?: fallbackTabTitle
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 6.dp,
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 12.dp)
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable { isMinimized = false }
+                    .testTag("in_app_browser_minimized_bar")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = minimizedTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("in_app_browser_minimized_title")
+                    )
+                    IconButton(
+                        onClick = { isMinimized = false },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("in_app_browser_restore")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.OpenInFull,
+                            contentDescription = stringResource(id = R.string.in_app_browser_restore_cd),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = closeAllAndExit,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("in_app_browser_minimized_close")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = stringResource(id = R.string.in_app_browser_close_cd),
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
             }
         }
     }
+
+    if (showNewTabDialog) {
+        val unsupportedMsg = stringResource(id = R.string.in_app_browser_unsupported_scheme)
+        AlertDialog(
+            onDismissRequest = { showNewTabDialog = false },
+            title = { Text(stringResource(id = R.string.in_app_browser_new_tab_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = newTabUrlInput,
+                        onValueChange = {
+                            newTabUrlInput = it
+                            newTabUrlError = null
+                        },
+                        label = { Text(stringResource(id = R.string.in_app_browser_new_tab_url_label)) },
+                        placeholder = { Text(stringResource(id = R.string.in_app_browser_new_tab_url_placeholder)) },
+                        singleLine = true,
+                        isError = newTabUrlError != null,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("in_app_browser_new_tab_url_input")
+                    )
+                    val err = newTabUrlError
+                    if (err != null) {
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val normalized = normalizeTypedBrowserUrl(newTabUrlInput)
+                        if (normalized == null) {
+                            newTabUrlError = unsupportedMsg
+                        } else {
+                            showNewTabDialog = false
+                            newTabUrlError = null
+                            requestOpenTab(url = normalized, isPopup = false)
+                        }
+                    },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("in_app_browser_new_tab_open_button")
+                ) {
+                    Text(stringResource(id = R.string.in_app_browser_new_tab_open))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showNewTabDialog = false },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("in_app_browser_new_tab_cancel_button")
+                ) {
+                    Text(stringResource(id = R.string.action_cancel))
+                }
+            },
+            modifier = Modifier.testTag("in_app_browser_new_tab_dialog")
+        )
+    }
+
+    val pending = pendingTabRequest
+    if (pending != null) {
+        AlertDialog(
+            onDismissRequest = {
+                pending.popupResultMsg?.let { msg ->
+                    pending.popupTransport?.webView = null
+                    runCatching { msg.sendToTarget() }
+                }
+                pendingTabRequest = null
+            },
+            title = { Text(stringResource(id = R.string.in_app_browser_tab_limit_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        id = R.string.in_app_browser_tab_limit_message,
+                        pending.lruTabLabel
+                    )
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingTabRequest = null
+                        closeTab(pending.lruTabId)
+                        openTabImmediately(
+                            url = pending.url,
+                            isPopup = pending.isPopup,
+                            ctx = context,
+                            popupTransport = pending.popupTransport,
+                            popupResultMsg = pending.popupResultMsg
+                        )
+                    },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("in_app_browser_max_tabs_confirm")
+                ) {
+                    Text(stringResource(id = R.string.in_app_browser_tab_limit_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        pending.popupResultMsg?.let { msg ->
+                            pending.popupTransport?.webView = null
+                            runCatching { msg.sendToTarget() }
+                        }
+                        pendingTabRequest = null
+                    },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("in_app_browser_max_tabs_cancel")
+                ) {
+                    Text(stringResource(id = R.string.action_cancel))
+                }
+            },
+            modifier = Modifier.testTag("in_app_browser_max_tabs_dialog")
+        )
+    }
+}
+
+internal fun selectLeastRecentlyUsedTab(tabs: List<BrowserTabState>): BrowserTabState? =
+    tabs.minByOrNull { it.lastUsedOrder }
+
+internal fun normalizeTypedBrowserUrl(rawInput: String): String? {
+    val trimmed = rawInput.trim()
+    if (trimmed.isEmpty()) return null
+    val candidate = if (trimmed.contains("://")) {
+        trimmed
+    } else if (trimmed.contains(':')) {
+        trimmed
+    } else {
+        "https://$trimmed"
+    }
+    val uri = runCatching { Uri.parse(candidate) }.getOrNull() ?: return null
+    val scheme = uri.scheme?.lowercase(Locale.US).orEmpty()
+    if (scheme != "http" && scheme != "https") return null
+    if (uri.host.isNullOrBlank()) return null
+    return candidate
 }
 
 internal class InAppBrowserFallbackController(

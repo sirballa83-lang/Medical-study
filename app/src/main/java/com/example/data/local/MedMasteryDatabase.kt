@@ -26,9 +26,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         VignetteCitationAuditEntity::class,
         SrsStateV6Entity::class,
         VignetteLeafEntity::class,
-        TutorCaseEntity::class
+        TutorCaseEntity::class,
+        SourceDocumentEntity::class,
+        SourceChunkEntity::class,
+        SourceChunkFtsEntity::class
     ],
-    version = 11,
+    version = 13,
     exportSchema = false
 )
 @TypeConverters(CaseDetailTypeConverters::class)
@@ -49,6 +52,8 @@ abstract class MedMasteryDatabase : RoomDatabase() {
     abstract fun srsStateV6Dao(): SrsStateV6Dao
     abstract fun vignetteLeafDao(): VignetteLeafDao
     abstract fun tutorCaseDao(): TutorCaseDao
+    abstract fun sourceDocumentDao(): SourceDocumentDao
+    abstract fun sourceChunkDao(): SourceChunkDao
 
     companion object {
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
@@ -360,6 +365,59 @@ abstract class MedMasteryDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_11_12: Migration = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `source_document` (
+                        `id` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `mime_type` TEXT NOT NULL,
+                        `size_bytes` INTEGER NOT NULL,
+                        `stored_path` TEXT NOT NULL,
+                        `imported_at` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val MIGRATION_12_13: Migration = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `source_chunk` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `source_id` TEXT NOT NULL,
+                        `page_number` INTEGER NOT NULL,
+                        `chunk_index` INTEGER NOT NULL,
+                        `text` TEXT NOT NULL,
+                        FOREIGN KEY(`source_id`) REFERENCES `source_document`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_source_chunk_source_id` ON `source_chunk` (`source_id`)"
+                )
+                db.execSQL(
+                    "CREATE VIRTUAL TABLE IF NOT EXISTS `source_chunk_fts` USING FTS4(`source_id` TEXT NOT NULL, `text` TEXT NOT NULL, tokenize=unicode61, notindexed=`source_id`, content=`source_chunk`)"
+                )
+                db.execSQL(
+                    "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_source_chunk_fts_BEFORE_UPDATE BEFORE UPDATE ON `source_chunk` BEGIN DELETE FROM `source_chunk_fts` WHERE `docid`=OLD.`rowid`; END"
+                )
+                db.execSQL(
+                    "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_source_chunk_fts_BEFORE_DELETE BEFORE DELETE ON `source_chunk` BEGIN DELETE FROM `source_chunk_fts` WHERE `docid`=OLD.`rowid`; END"
+                )
+                db.execSQL(
+                    "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_source_chunk_fts_AFTER_UPDATE AFTER UPDATE ON `source_chunk` BEGIN INSERT INTO `source_chunk_fts`(`docid`, `source_id`, `text`) VALUES (NEW.`rowid`, NEW.`source_id`, NEW.`text`); END"
+                )
+                db.execSQL(
+                    "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_source_chunk_fts_AFTER_INSERT AFTER INSERT ON `source_chunk` BEGIN INSERT INTO `source_chunk_fts`(`docid`, `source_id`, `text`) VALUES (NEW.`rowid`, NEW.`source_id`, NEW.`text`); END"
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: MedMasteryDatabase? = null
 
@@ -380,7 +438,9 @@ abstract class MedMasteryDatabase : RoomDatabase() {
                         MIGRATION_7_8,
                         MIGRATION_8_9,
                         MIGRATION_9_10,
-                        MIGRATION_10_11
+                        MIGRATION_10_11,
+                        MIGRATION_11_12,
+                        MIGRATION_12_13
                     )
                     .build()
                     .also { INSTANCE = it }

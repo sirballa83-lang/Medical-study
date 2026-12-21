@@ -47,20 +47,34 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.ai.MedAiService
 import com.example.data.local.LibraryAskUiState
+import com.example.data.local.LibraryRetrievalTurn
+import com.example.data.local.MedMasteryDatabase
+import com.example.data.local.answerQuestionWithIndexedLibrary
+import com.example.data.local.classifySummaryError
+import com.example.data.local.saveLibraryRetrievalNoteToRoom
 import com.example.data.model.ASK_ANSWER_PROVENANCE_NOTICE
 import com.example.data.model.DAILY_ASK_REQUEST_LIMIT_PER_DOC
 import com.example.data.model.DocumentAskTurn
 import com.example.data.model.MAX_ASK_CHAT_TURNS
 import com.example.data.model.MAX_PAGES_PER_ASK_REQUEST
+import com.example.ui.util.ExternalLinkOpener
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,9 +92,26 @@ fun LibraryAskBottomSheet(
     if (state !is LibraryAskUiState.Active) return
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val database = remember(context) { MedMasteryDatabase.getInstance(context) }
+    val aiService = remember { MedAiService() }
 
     var startInput by remember(state.document.id) { mutableStateOf(state.startPage.toString()) }
     var endInput by remember(state.document.id) { mutableStateOf(state.endPage.toString()) }
+    var hasIndexedSources by remember(state.document.id) { mutableStateOf(false) }
+    var retrievalTurns by remember(state.document.id) { mutableStateOf<List<LibraryRetrievalTurn>>(emptyList()) }
+    var isRetrievalSending by remember(state.document.id) { mutableStateOf(false) }
+    var retrievalError by remember(state.document.id) { mutableStateOf<String?>(null) }
+    var retrievalConfirmed by remember(state.document.id) { mutableStateOf(false) }
+
+    LaunchedEffect(state.document.id) {
+        hasIndexedSources = try {
+            withContext(Dispatchers.IO) { database.sourceChunkDao().countAll() > 0 }
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     LaunchedEffect(state.startPage, state.endPage) {
         val parsedS = startInput.toIntOrNull()
@@ -101,12 +132,58 @@ fun LibraryAskBottomSheet(
         parsedEnd >= parsedStart &&
         parsedEnd <= state.totalDocumentPages
 
+    val effectiveIsSending = state.isSending || isRetrievalSending
+    val effectiveErrorMessage = retrievalError ?: state.errorMessage
     val quotaAvailable = state.remainingToday > 0
-    val canSendOrConfirm = !state.isSending &&
+    val canSendOrConfirm = !effectiveIsSending &&
         numericRangeValid &&
         state.isRangeWithinLimit &&
         quotaAvailable &&
         state.questionDraft.trim().isNotEmpty()
+
+    fun launchRetrievalAsk(fromConfirmation: Boolean) {
+        val cleanQuestion = state.questionDraft.trim()
+        if (cleanQuestion.isEmpty() || effectiveIsSending) return
+        if (fromConfirmation) {
+            onCancelConfirmation()
+            retrievalConfirmed = true
+        }
+        isRetrievalSending = true
+        retrievalError = null
+        scope.launch {
+            try {
+                val answer = answerQuestionWithIndexedLibrary(
+                    database = database,
+                    aiService = aiService,
+                    question = cleanQuestion,
+                    allowWebSearch = state.allowGeneralKnowledge
+                )
+                if (answer == null) {
+                    isRetrievalSending = false
+                    if (fromConfirmation) onConfirmAndSend() else onRequestOrSend()
+                    return@launch
+                }
+                val newTurn = LibraryRetrievalTurn(
+                    id = "ret_${UUID.randomUUID().toString().replace("-", "").take(12)}",
+                    question = cleanQuestion,
+                    answer = answer.answerText,
+                    modeLabel = answer.modeLabel,
+                    sourceUsedSummary = answer.sourceUsedSummary,
+                    groundingSources = answer.groundingSources,
+                    allowWebSearch = state.allowGeneralKnowledge
+                )
+                retrievalTurns = (retrievalTurns + newTurn).takeLast(MAX_ASK_CHAT_TURNS)
+                retrievalConfirmed = true
+                onUpdateQuestion("")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                retrievalError = classifySummaryError(e).userMessage
+            } finally {
+                isRetrievalSending = false
+            }
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -286,7 +363,13 @@ fun LibraryAskBottomSheet(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = if (state.allowGeneralKnowledge) {
+                            text = if (hasIndexedSources) {
+                                if (state.allowGeneralKnowledge) {
+                                    "Library first: searches indexed sources first, then web search if not in library."
+                                } else {
+                                    "Strict library mode: answers from indexed sources with source & page citations, or says \"not in library\"."
+                                }
+                            } else if (state.allowGeneralKnowledge) {
                                 "Includes general medical facts labeled \"From general knowledge, verify\"."
                             } else {
                                 "Strict mode: answers only from pages ${state.startPage}-${state.endPage} with [p. X] citations."
@@ -299,7 +382,7 @@ fun LibraryAskBottomSheet(
                     Switch(
                         checked = state.allowGeneralKnowledge,
                         onCheckedChange = onToggleAllowGeneralKnowledge,
-                        enabled = !state.isSending,
+                        enabled = !effectiveIsSending,
                         modifier = Modifier.testTag("ask_allow_general_knowledge_switch")
                     )
                 }
@@ -353,7 +436,7 @@ fun LibraryAskBottomSheet(
             }
 
             // Error Banner (from failed request or validation)
-            state.errorMessage?.let { errMsg ->
+            effectiveErrorMessage?.let { errMsg ->
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
                     modifier = Modifier
@@ -381,7 +464,7 @@ fun LibraryAskBottomSheet(
             }
 
             // In-memory Chat History (last 6 turns only, never saved to Room)
-            if (state.turns.isNotEmpty()) {
+            if (state.turns.isNotEmpty() || retrievalTurns.isNotEmpty()) {
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -392,6 +475,26 @@ fun LibraryAskBottomSheet(
                         DocumentAskTurnCard(
                             turn = turn,
                             onSaveAsNote = { onSaveAnswerAsNote(turn.id) }
+                        )
+                    }
+                    items(items = retrievalTurns, key = { it.id }) { turn ->
+                        LibraryRetrievalTurnCard(
+                            turn = turn,
+                            onOpenUrl = { url -> ExternalLinkOpener.open(context, url) },
+                            onSaveAsNote = {
+                                scope.launch {
+                                    val saved = saveLibraryRetrievalNoteToRoom(
+                                        database = database,
+                                        document = state.document,
+                                        turn = turn
+                                    )
+                                    if (saved != null) {
+                                        retrievalTurns = retrievalTurns.map { item ->
+                                            if (item.id == turn.id) item.copy(isSavedAsNote = true) else item
+                                        }
+                                    }
+                                }
+                            }
                         )
                     }
                 }
@@ -422,7 +525,11 @@ fun LibraryAskBottomSheet(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = state.confirmationPromptText(),
+                                text = if (hasIndexedSources) {
+                                    "This searches your indexed source library first, then sends matching chunks (or web search if enabled) with your question to Google Gemini. Your files are not uploaded. Continue?"
+                                } else {
+                                    state.confirmationPromptText()
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                                 modifier = Modifier.testTag("ask_confirmation_prompt")
@@ -435,7 +542,7 @@ fun LibraryAskBottomSheet(
                         ) {
                             OutlinedButton(
                                 onClick = onCancelConfirmation,
-                                enabled = !state.isSending,
+                                enabled = !effectiveIsSending,
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .testTag("ask_cancel_confirm_button")
@@ -444,7 +551,13 @@ fun LibraryAskBottomSheet(
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             Button(
-                                onClick = onConfirmAndSend,
+                                onClick = {
+                                    if (hasIndexedSources) {
+                                        launchRetrievalAsk(fromConfirmation = true)
+                                    } else {
+                                        onConfirmAndSend()
+                                    }
+                                },
                                 enabled = canSendOrConfirm,
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
@@ -467,23 +580,32 @@ fun LibraryAskBottomSheet(
             ) {
                 OutlinedTextField(
                     value = state.questionDraft,
-                    onValueChange = onUpdateQuestion,
+                    onValueChange = {
+                        retrievalError = null
+                        onUpdateQuestion(it)
+                    },
                     label = { Text("Ask a question about pp. ${state.startPage}-${state.endPage}") },
                     placeholder = { Text("e.g., What is the first-line dose and threshold?") },
                     maxLines = 3,
-                    enabled = !state.isSending,
+                    enabled = !effectiveIsSending,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("ask_question_input")
                 )
                 Button(
-                    onClick = onRequestOrSend,
+                    onClick = {
+                        if (hasIndexedSources && (retrievalConfirmed || !state.needsRangeConfirmation)) {
+                            launchRetrievalAsk(fromConfirmation = false)
+                        } else {
+                            onRequestOrSend()
+                        }
+                    },
                     enabled = canSendOrConfirm && !state.awaitingConfirmation,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .testTag("ask_send_button")
                 ) {
-                    if (state.isSending) {
+                    if (effectiveIsSending) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
                             strokeWidth = 2.dp
@@ -576,6 +698,143 @@ private fun DocumentAskTurnCard(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .testTag("ask_save_note_${turn.id}")
+                ) {
+                    Icon(
+                        imageVector = if (turn.isSavedAsNote) Icons.Default.BookmarkAdded else Icons.Default.NoteAdd,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (turn.isSavedAsNote) "Saved as note" else "Save answer as note")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryRetrievalTurnCard(
+    turn: LibraryRetrievalTurn,
+    onOpenUrl: (String) -> Unit,
+    onSaveAsNote: () -> Unit
+) {
+    val isGrounded = turn.groundingSources.isNotEmpty()
+    val groundingLabel = when (turn.groundingSources.size) {
+        0 -> "Not grounded: verify before relying."
+        1 -> "Grounded: 1 source"
+        else -> "Grounded: ${turn.groundingSources.size} sources"
+    }
+
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("ask_retrieval_turn_${turn.id}")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "You (Source Library)",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = turn.modeLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text(
+                text = turn.question,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            HorizontalDivider()
+
+            Surface(
+                color = if (isGrounded) {
+                    MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
+                } else {
+                    MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
+                },
+                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("ask_retrieval_grounding_${turn.id}")
+            ) {
+                Column(
+                    modifier = Modifier.padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = groundingLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isGrounded) {
+                            MaterialTheme.colorScheme.onTertiaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onErrorContainer
+                        }
+                    )
+                    Text(
+                        text = turn.sourceUsedSummary,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isGrounded) {
+                            MaterialTheme.colorScheme.onTertiaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onErrorContainer
+                        }
+                    )
+                    turn.groundingSources.forEach { srcLine ->
+                        val urlPart = srcLine.substringAfter(" — ", "")
+                            .takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
+                        Text(
+                            text = "• $srcLine",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        if (urlPart != null) {
+                            TextButton(
+                                onClick = { onOpenUrl(urlPart) },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Text("Open Source")
+                            }
+                        }
+                    }
+                }
+            }
+
+            SelectionContainer {
+                Text(
+                    text = turn.answer,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(
+                    onClick = onSaveAsNote,
+                    enabled = !turn.isSavedAsNote,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("ask_retrieval_save_note_${turn.id}")
                 ) {
                     Icon(
                         imageVector = if (turn.isSavedAsNote) Icons.Default.BookmarkAdded else Icons.Default.NoteAdd,

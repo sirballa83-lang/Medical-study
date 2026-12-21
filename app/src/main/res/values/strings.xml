@@ -194,4 +194,18 @@
     <string name="in_app_browser_no_browser_found">No browser found on this device.</string>
     <string name="in_app_browser_page_load_error_message">This page didn\'t load in the app.</string>
     <string name="in_app_browser_open_in_browser">Open in browser</string>
+    <string name="in_app_browser_new_tab_cd">Open new tab</string>
+    <string name="in_app_browser_close_tab_cd">Close tab %1$s</string>
+    <string name="in_app_browser_new_tab_title">New tab</string>
+    <string name="in_app_browser_new_tab_url_label">URL</string>
+    <string name="in_app_browser_new_tab_url_placeholder">https://example.com</string>
+    <string name="in_app_browser_new_tab_open">Open</string>
+    <string name="in_app_browser_tab_limit_title">Maximum 4 tabs open</string>
+    <string name="in_app_browser_tab_limit_message">Close \"%1$s\" (least recently used) to open this link in a new tab?</string>
+    <string name="in_app_browser_tab_limit_confirm">Close tab &amp; open</string>
+    <string name="in_app_browser_new_tab_fallback_title">New tab</string>
+    <string name="in_app_browser_minimize_cd">Minimise browser</string>
+    <string name="in_app_browser_restore_cd">Restore browser</string>
+    <string name="in_app_browser_desktop_mode_on_cd">Switch to mobile layout</string>
+    <string name="in_app_browser_desktop_mode_off_cd">Switch to desktop layout</string>
 </resources>

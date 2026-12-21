@@ -1026,4 +1026,92 @@ class MedAiService {
             guidelineNotes = json.optString("guidelineNotes", "").trim()
         ).sanitized()
     }
+
+    suspend fun answerWithIndexedSourceChunks(
+        question: String,
+        chunksPromptText: String,
+        useWebSearch: Boolean,
+        subjectTrack: SubjectTrack? = null,
+        examTrack: ExamTrack? = null,
+        onStreamingUpdate: (String) -> Unit = {}
+    ): GroundedReply {
+        val contextHeader = buildString {
+            if (subjectTrack != null || examTrack != null) {
+                append("[Context:")
+                if (subjectTrack != null) append(" Subject=${subjectTrack.displayName}")
+                if (examTrack != null) append(" | Exam=${examTrack.label}")
+                append("]\n")
+            }
+        }
+
+        val prompt = if (useWebSearch) {
+            buildString {
+                append(contextHeader)
+                append("The user's personal indexed source library was checked first and had no supporting chunk for this question.\n")
+                append("MANDATORY RULES:\n")
+                append("1. Begin your answer with \"Not in library.\" so the user knows this does not come from their personal source library.\n")
+                append("2. Answer using Google Search grounding, naming guideline title and year where known (or \"year not verified\").\n")
+                append("3. Mark every drug dose, lab cutoff, and time window as [CHECK].\n\n")
+                append("QUESTION:\n")
+                append(question.trim())
+            }
+        } else {
+            buildString {
+                append(contextHeader)
+                append("Answer using ONLY the indexed library chunks provided below.\n")
+                append("MANDATORY CITATION RULES:\n")
+                append("1. Every claim taken from the chunks MUST name its exact Source and Page (e.g., \"SourceName, p. 12\").\n")
+                append("2. If the provided chunks do NOT support a claim or cannot answer the question, explicitly write \"not in library\" for that claim (or reply solely \"not in library\" if nothing in the chunks supports the question).\n")
+                append("3. Do NOT add outside facts when answering from library chunks. Mark drug doses, cutoffs, and time windows [CHECK].\n\n")
+                append("INDEXED LIBRARY CHUNKS:\n")
+                append(chunksPromptText)
+                append("\n\nQUESTION:\n")
+                append(question.trim())
+            }
+        }
+
+        val primary = if (useWebSearch) groundedTutorModel else standardTutorModel
+        val modeLabel = if (useWebSearch) {
+            "Web Search Fallback (Gemini 4 Hydrogen)"
+        } else {
+            "Indexed Library (Gemini 4 Hydrogen)"
+        }
+
+        val sourcesFound = linkedSetOf<String>()
+        val replyText = runWithFallback(
+            primary = primary,
+            fallback = fallbackTutorModel,
+            primaryTimeoutMs = PRIMARY_TIMEOUT_MS
+        ) { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    buffer.append(delta)
+                    onStreamingUpdate(buffer.toString())
+                }
+                if (useWebSearch) {
+                    chunk.candidates.firstOrNull()?.groundingMetadata?.groundingChunks?.forEach { gChunk ->
+                        val web = gChunk.web
+                        val title = web?.title
+                        val uri = web?.uri
+                        if (!uri.isNullOrBlank()) {
+                            sourcesFound.add(if (!title.isNullOrBlank()) "$title — $uri" else uri)
+                        }
+                    }
+                }
+            }
+            buffer.toString().trim()
+        }
+
+        if (replyText.isBlank()) {
+            throw IllegalStateException("Gemini returned an empty response.")
+        }
+
+        return GroundedReply(
+            text = replyText,
+            modeLabel = modeLabel,
+            groundingSources = sourcesFound.toList()
+        )
+    }
 }

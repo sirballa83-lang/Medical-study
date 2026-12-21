@@ -20,8 +20,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -29,6 +31,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelStore
 import androidx.navigation.NavController
 import androidx.navigation.NavHostController
@@ -42,6 +45,7 @@ import com.example.data.local.StudyPreferencesStore
 import com.example.data.model.SearchIndexRebuildState
 import com.example.ui.CloudSyncState
 import com.example.ui.MedMasteryViewModel
+import com.example.ui.screens.DESKTOP_USER_AGENT
 import com.example.ui.screens.InAppBrowserFallbackController
 import com.example.ui.screens.InAppBrowserScreen
 import com.example.ui.screens.SettingsScreen
@@ -992,16 +996,362 @@ class InAppBrowserFallbackTest {
         assertNull(appShadow.nextStartedActivity)
     }
 
-    private fun findWebView(root: View): WebView? {
-        if (root is WebView) return root
-        if (root is ViewGroup) {
-            for (i in 0 until root.childCount) {
-                val found = findWebView(root.getChildAt(i))
-                if (found != null) return found
+    @Test
+    fun `two links create two tabs and switching preserves each tab WebView and history`() {
+        var currentUrl by mutableStateOf("https://example.com/first")
+
+        composeRule.setContent {
+            MedMasteryTheme {
+                InAppBrowserScreen(
+                    initialUrl = currentUrl,
+                    onClose = {}
+                )
             }
         }
-        return null
+        composeRule.waitForIdle()
+
+        val initialWebViews = findAllWebViews(composeRule.activity.window.decorView)
+        assertEquals(1, initialWebViews.size)
+        val firstWebView = initialWebViews[0]
+        assertEquals(View.VISIBLE, firstWebView.visibility)
+        assertEquals("https://example.com/first", shadowOf(firstWebView).lastLoadedUrl)
+
+        // Simulate navigation history inside tab 1
+        composeRule.runOnUiThread {
+            shadowOf(firstWebView).pushEntryToHistory("https://example.com/first")
+            shadowOf(firstWebView).pushEntryToHistory("https://example.com/first-detail")
+            shadowOf(firstWebView).webChromeClient?.onReceivedTitle(firstWebView, "First Page")
+            firstWebView.webViewClient.onPageFinished(firstWebView, "https://example.com/first-detail")
+        }
+        composeRule.waitForIdle()
+
+        // Second link opens a second tab
+        composeRule.runOnUiThread {
+            currentUrl = "https://example.org/second"
+        }
+        composeRule.waitForIdle()
+
+        val twoWebViews = findAllWebViews(composeRule.activity.window.decorView)
+        assertEquals(2, twoWebViews.size)
+        val secondWebView = twoWebViews.first { it !== firstWebView }
+        assertEquals(View.GONE, firstWebView.visibility)
+        assertEquals(View.VISIBLE, secondWebView.visibility)
+        assertEquals("https://example.org/second", shadowOf(secondWebView).lastLoadedUrl)
+
+        composeRule.runOnUiThread {
+            shadowOf(secondWebView).pushEntryToHistory("https://example.org/second")
+            shadowOf(secondWebView).pushEntryToHistory("https://example.org/second-detail")
+            shadowOf(secondWebView).webChromeClient?.onReceivedTitle(secondWebView, "Second Page")
+            secondWebView.webViewClient.onPageFinished(secondWebView, "https://example.org/second-detail")
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("in_app_browser_tab_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("in_app_browser_tab_2").assertIsDisplayed()
+
+        // Switch back to tab 1 — both WebViews stay alive and keep their independent history
+        composeRule.onNodeWithTag("in_app_browser_tab_1").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(View.VISIBLE, firstWebView.visibility)
+        assertEquals(View.GONE, secondWebView.visibility)
+        assertFalse(shadowOf(firstWebView).wasDestroyCalled())
+        assertFalse(shadowOf(secondWebView).wasDestroyCalled())
+        assertTrue(firstWebView.canGoBack())
+        assertTrue(secondWebView.canGoBack())
+        assertEquals("https://example.com/first-detail", firstWebView.url)
+        assertEquals("https://example.org/second-detail", secondWebView.url)
     }
+
+    @Test
+    fun `fifth tab asks before closing least recently used tab and destroys evicted WebView`() {
+        var currentUrl by mutableStateOf("https://example.com/1")
+
+        composeRule.setContent {
+            MedMasteryTheme {
+                InAppBrowserScreen(
+                    initialUrl = currentUrl,
+                    onClose = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val wv1 = findAllWebViews(composeRule.activity.window.decorView).single()
+
+        // Open tabs 2, 3, 4
+        composeRule.runOnUiThread { currentUrl = "https://example.com/2" }
+        composeRule.waitForIdle()
+        val wv2 = findAllWebViews(composeRule.activity.window.decorView).first { it !== wv1 }
+
+        composeRule.runOnUiThread { currentUrl = "https://example.com/3" }
+        composeRule.waitForIdle()
+        val wv3 = findAllWebViews(composeRule.activity.window.decorView).first { it !== wv1 && it !== wv2 }
+
+        composeRule.runOnUiThread { currentUrl = "https://example.com/4" }
+        composeRule.waitForIdle()
+        val wv4 = findAllWebViews(composeRule.activity.window.decorView)
+            .first { it !== wv1 && it !== wv2 && it !== wv3 }
+
+        // Switch back to tab 1 so tab 2 becomes the least recently used tab
+        composeRule.onNodeWithTag("in_app_browser_tab_1").performClick()
+        composeRule.waitForIdle()
+
+        // Opening a 5th tab asks before closing LRU tab 2
+        composeRule.runOnUiThread { currentUrl = "https://example.com/5" }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("in_app_browser_max_tabs_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("in_app_browser_max_tabs_cancel").performClick()
+        composeRule.waitForIdle()
+
+        // Cancelling keeps all 4 tabs alive
+        assertEquals(4, findAllWebViews(composeRule.activity.window.decorView).size)
+        assertFalse(shadowOf(wv1).wasDestroyCalled())
+        assertFalse(shadowOf(wv2).wasDestroyCalled())
+        assertFalse(shadowOf(wv3).wasDestroyCalled())
+        assertFalse(shadowOf(wv4).wasDestroyCalled())
+
+        // Opening a 5th tab via "+" dialog and confirming closes LRU tab 2 and destroys its WebView
+        composeRule.onNodeWithTag("in_app_browser_new_tab").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("in_app_browser_new_tab_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("in_app_browser_new_tab_url_input")
+            .performTextInput("https://example.com/5")
+        composeRule.onNodeWithTag("in_app_browser_new_tab_open_button").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("in_app_browser_max_tabs_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("in_app_browser_max_tabs_confirm").performClick()
+        composeRule.waitForIdle()
+
+        val remaining = findAllWebViews(composeRule.activity.window.decorView)
+        assertEquals(4, remaining.size)
+        assertTrue(shadowOf(wv2).wasDestroyCalled())
+        assertFalse(shadowOf(wv1).wasDestroyCalled())
+        assertFalse(shadowOf(wv3).wasDestroyCalled())
+        assertFalse(shadowOf(wv4).wasDestroyCalled())
+        assertTrue(remaining.none { it === wv2 })
+        assertTrue(remaining.any { shadowOf(it).lastLoadedUrl == "https://example.com/5" })
+    }
+
+    @Test
+    fun `closing last tab closes browser and leaves no WebView alive`() {
+        var showBrowser by mutableStateOf(true)
+        var closeCount = 0
+
+        composeRule.setContent {
+            MedMasteryTheme {
+                if (showBrowser) {
+                    InAppBrowserScreen(
+                        initialUrl = "https://example.com/only",
+                        onClose = {
+                            closeCount++
+                            showBrowser = false
+                        }
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        val wv = findAllWebViews(composeRule.activity.window.decorView).single()
+        assertFalse(shadowOf(wv).wasDestroyCalled())
+
+        composeRule.onNodeWithTag("in_app_browser_tab_close_1").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(1, closeCount)
+        assertTrue(shadowOf(wv).wasDestroyCalled())
+        assertEquals(0, findAllWebViews(composeRule.activity.window.decorView).size)
+        composeRule.onNodeWithTag("in_app_browser_screen").assertDoesNotExist()
+    }
+
+    @Test
+    fun `minimise keeps WebView and scroll position and restore shows same page without reload`() {
+        var showBrowser by mutableStateOf(true)
+        var closeCount = 0
+
+        composeRule.setContent {
+            MedMasteryTheme {
+                if (showBrowser) {
+                    InAppBrowserScreen(
+                        initialUrl = "https://example.com/article",
+                        onClose = {
+                            closeCount++
+                            showBrowser = false
+                        }
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        val wv = findAllWebViews(composeRule.activity.window.decorView).single()
+        assertEquals("https://example.com/article", shadowOf(wv).lastLoadedUrl)
+        val initialReloadCount = shadowOf(wv).reloadInvocations
+
+        composeRule.runOnUiThread {
+            shadowOf(wv).webChromeClient?.onReceivedTitle(wv, "Clinical Article")
+            wv.webViewClient.onPageFinished(wv, "https://example.com/article")
+            wv.scrollTo(0, 420)
+        }
+        composeRule.waitForIdle()
+        assertEquals(420, wv.scrollY)
+
+        // Minimise hides the browser into the bottom floating bar and keeps WebView alive
+        composeRule.onNodeWithTag("in_app_browser_minimize").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("in_app_browser_screen").assertIsNotDisplayed()
+        composeRule.onNodeWithTag("in_app_browser_minimized_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("in_app_browser_minimized_title", useUnmergedTree = true)
+            .assertTextEquals("Clinical Article")
+        composeRule.onNodeWithTag("in_app_browser_restore").assertIsDisplayed()
+        assertFalse(shadowOf(wv).wasDestroyCalled())
+        assertEquals(View.GONE, wv.visibility)
+        assertEquals(420, wv.scrollY)
+        assertEquals(initialReloadCount, shadowOf(wv).reloadInvocations)
+
+        // Tapping the floating bar restores the exact same WebView, scroll position, and page without reloading
+        composeRule.onNodeWithTag("in_app_browser_minimized_bar").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("in_app_browser_minimized_bar").assertDoesNotExist()
+        composeRule.onNodeWithTag("in_app_browser_screen").assertIsDisplayed()
+        val restoredWv = findAllWebViews(composeRule.activity.window.decorView).single()
+        assertTrue(restoredWv === wv)
+        assertFalse(shadowOf(restoredWv).wasDestroyCalled())
+        assertEquals(View.VISIBLE, restoredWv.visibility)
+        assertEquals(420, restoredWv.scrollY)
+        assertEquals(initialReloadCount, shadowOf(restoredWv).reloadInvocations)
+        composeRule.onNodeWithTag("in_app_browser_title").assertTextEquals("Clinical Article")
+
+        // Restore icon also restores cleanly after minimising again
+        composeRule.onNodeWithTag("in_app_browser_minimize").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("in_app_browser_restore").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("in_app_browser_screen").assertIsDisplayed()
+        assertEquals(420, wv.scrollY)
+        assertEquals(initialReloadCount, shadowOf(wv).reloadInvocations)
+        assertEquals(0, closeCount)
+    }
+
+    @Test
+    fun `closing from minimised bar closes browser and destroys all open tabs`() {
+        var currentUrl by mutableStateOf("https://example.com/tab1")
+        var showBrowser by mutableStateOf(true)
+        var closeCount = 0
+
+        composeRule.setContent {
+            MedMasteryTheme {
+                if (showBrowser) {
+                    InAppBrowserScreen(
+                        initialUrl = currentUrl,
+                        onClose = {
+                            closeCount++
+                            showBrowser = false
+                        }
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        val wv1 = findAllWebViews(composeRule.activity.window.decorView).single()
+
+        composeRule.runOnUiThread { currentUrl = "https://example.com/tab2" }
+        composeRule.waitForIdle()
+        val wv2 = findAllWebViews(composeRule.activity.window.decorView).first { it !== wv1 }
+
+        composeRule.onNodeWithTag("in_app_browser_minimize").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("in_app_browser_minimized_bar").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("in_app_browser_minimized_close").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(1, closeCount)
+        assertTrue(shadowOf(wv1).wasDestroyCalled())
+        assertTrue(shadowOf(wv2).wasDestroyCalled())
+        assertEquals(0, findAllWebViews(composeRule.activity.window.decorView).size)
+        composeRule.onNodeWithTag("in_app_browser_minimized_bar").assertDoesNotExist()
+        composeRule.onNodeWithTag("in_app_browser_screen").assertDoesNotExist()
+    }
+
+    @Test
+    fun `desktop toggle changes user agent sets viewport flags reloads and restores default per tab`() {
+        var currentUrl by mutableStateOf("https://example.com/one")
+
+        composeRule.setContent {
+            MedMasteryTheme {
+                InAppBrowserScreen(
+                    initialUrl = currentUrl,
+                    onClose = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        val wv1 = findAllWebViews(composeRule.activity.window.decorView).single()
+        val defaultUa1 = wv1.settings.userAgentString
+
+        composeRule.runOnUiThread { currentUrl = "https://example.com/two" }
+        composeRule.waitForIdle()
+        val wv2 = findAllWebViews(composeRule.activity.window.decorView).first { it !== wv1 }
+        val defaultUa2 = wv2.settings.userAgentString
+        val defaultWide2 = wv2.settings.useWideViewPort
+        val defaultOverview2 = wv2.settings.loadWithOverviewMode
+
+        composeRule.onNodeWithTag("in_app_browser_desktop_toggle").assertIsOff()
+        assertEquals(0, shadowOf(wv2).reloadInvocations)
+
+        // Enable desktop mode on tab 2
+        composeRule.onNodeWithTag("in_app_browser_desktop_toggle").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("in_app_browser_desktop_toggle").assertIsOn()
+        assertEquals(DESKTOP_USER_AGENT, wv2.settings.userAgentString)
+        assertTrue(wv2.settings.useWideViewPort)
+        assertTrue(wv2.settings.loadWithOverviewMode)
+        assertEquals(1, shadowOf(wv2).reloadInvocations)
+        // Tab 1 remains on default mobile settings (per-tab state)
+        assertEquals(defaultUa1, wv1.settings.userAgentString)
+        assertEquals(0, shadowOf(wv1).reloadInvocations)
+
+        // Switching to tab 1 reflects tab 1's own OFF state
+        composeRule.onNodeWithTag("in_app_browser_tab_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("in_app_browser_desktop_toggle").assertIsOff()
+
+        // Switching back to tab 2 reflects tab 2's own ON state
+        composeRule.onNodeWithTag("in_app_browser_tab_2").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("in_app_browser_desktop_toggle").assertIsOn()
+
+        // Disable desktop mode on tab 2 restores default user agent and viewport settings and reloads
+        composeRule.onNodeWithTag("in_app_browser_desktop_toggle").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("in_app_browser_desktop_toggle").assertIsOff()
+        assertEquals(defaultUa2, wv2.settings.userAgentString)
+        assertEquals(defaultWide2, wv2.settings.useWideViewPort)
+        assertEquals(defaultOverview2, wv2.settings.loadWithOverviewMode)
+        assertEquals(2, shadowOf(wv2).reloadInvocations)
+    }
+
+    private fun findAllWebViews(root: View): List<WebView> {
+        val result = mutableListOf<WebView>()
+        if (root is WebView) {
+            result.add(root)
+        } else if (root is ViewGroup) {
+            for (i in 0 until root.childCount) {
+                result.addAll(findAllWebViews(root.getChildAt(i)))
+            }
+        }
+        return result
+    }
+
+    private fun findWebView(root: View): WebView? = findAllWebViews(root).firstOrNull()
 
     private fun fakeRequest(url: String, isForMainFrame: Boolean): WebResourceRequest {
         val uri = Uri.parse(url)
