@@ -76,7 +76,7 @@ import java.io.IOException
 class Phase3OPdfCompressedPagesTest {
 
     private companion object {
-        const val CURRENT_DB_VERSION = 11
+        const val CURRENT_DB_VERSION = 12
     }
 
     @get:Rule

@@ -52,6 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,9 +63,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.ai.MedAiService
 import com.example.data.local.AiVerificationKeys
+import com.example.data.local.MedMasteryDatabase
 import com.example.data.local.TutorCaseEntity
 import com.example.data.local.TutorMessageEntity
+import com.example.data.local.answerQuestionWithIndexedLibrary
+import com.example.data.local.classifySummaryError
+import com.example.data.local.saveTutorMessagesToRoom
 import com.example.data.model.CaseAnalysisUiState
 import com.example.data.model.DAILY_CASE_ANALYSIS_LIMIT
 import com.example.data.model.DAILY_SOCRATIC_DRILL_LIMIT
@@ -80,6 +86,11 @@ import com.example.ui.components.SocraticDrillPanel
 import com.example.ui.components.TestBlockAntiSpoilerBanner
 import com.example.ui.components.TutorCasesPanel
 import com.example.ui.util.ExternalLinkOpener
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun SocraticTutorScreen(
@@ -117,9 +128,82 @@ fun SocraticTutorScreen(
     var useHighThinking by remember { mutableStateOf(false) }
     var subjectMenuExpanded by remember { mutableStateOf(false) }
     var showInfoDialog by remember { mutableStateOf(false) }
+    var retrievalTaskState by remember { mutableStateOf<AiTaskState>(AiTaskState.Idle) }
 
     val listState = rememberLazyListState()
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val database = remember(context) { MedMasteryDatabase.getInstance(context) }
+    val aiService = remember { MedAiService() }
+    val effectiveTutorState = if (retrievalTaskState !is AiTaskState.Idle) {
+        retrievalTaskState
+    } else {
+        tutorState
+    }
+
+    fun submitChatPrompt(rawPrompt: String) {
+        val trimmed = rawPrompt.trim()
+        if (trimmed.isEmpty() || isTestBlockActive) return
+        if (effectiveTutorState is AiTaskState.Loading || effectiveTutorState is AiTaskState.Streaming) return
+
+        coroutineScope.launch {
+            val hasIndexedChunks = try {
+                withContext(Dispatchers.IO) { database.sourceChunkDao().countAll() > 0 }
+            } catch (_: Exception) {
+                false
+            }
+            if (!hasIndexedChunks) {
+                onSendPrompt(trimmed, activeSubject, useSearchGrounding, useHighThinking)
+                return@launch
+            }
+
+            val loadingLabel = "Indexed Source Library"
+            retrievalTaskState = AiTaskState.Loading(loadingLabel)
+            val userMsg = TutorMessageEntity(
+                role = "user",
+                content = trimmed,
+                modeLabel = loadingLabel
+            )
+            saveTutorMessagesToRoom(database, listOf(userMsg))
+
+            try {
+                val answer = answerQuestionWithIndexedLibrary(
+                    database = database,
+                    aiService = aiService,
+                    question = trimmed,
+                    allowWebSearch = useSearchGrounding,
+                    subjectTrack = activeSubject,
+                    examTrack = selectedExamTrack,
+                    onStreamingUpdate = { partial ->
+                        retrievalTaskState = AiTaskState.Streaming(partial, loadingLabel)
+                    }
+                )
+                if (answer == null) {
+                    retrievalTaskState = AiTaskState.Idle
+                    onSendPrompt(trimmed, activeSubject, useSearchGrounding, useHighThinking)
+                    return@launch
+                }
+                val modelMsg = TutorMessageEntity(
+                    role = "model",
+                    content = answer.answerText,
+                    modeLabel = answer.modeLabel,
+                    groundingSources = answer.groundingSources.joinToString("\n")
+                )
+                saveTutorMessagesToRoom(database, listOf(modelMsg))
+                retrievalTaskState = AiTaskState.Idle
+            } catch (e: TimeoutCancellationException) {
+                retrievalTaskState = AiTaskState.Error("Source library lookup timed out. Check connectivity and try again.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val classified = classifySummaryError(e)
+                retrievalTaskState = AiTaskState.Error(
+                    if (classified.userMessage.isNotBlank()) classified.userMessage
+                    else e.localizedMessage ?: "Failed to answer from source library."
+                )
+            }
+        }
+    }
 
     LaunchedEffect(targetMessageId, messages) {
         val targetId = targetMessageId ?: return@LaunchedEffect
@@ -132,7 +216,7 @@ fun SocraticTutorScreen(
         }
     }
 
-    LaunchedEffect(messages.size, tutorState, targetMessageId) {
+    LaunchedEffect(messages.size, effectiveTutorState, targetMessageId) {
         if (targetMessageId == null && messages.isNotEmpty()) {
             listState.animateScrollToItem(messages.size - 1)
         }
@@ -434,7 +518,7 @@ fun SocraticTutorScreen(
                                     AssistChip(
                                         onClick = {
                                             if (!isTestBlockActive) {
-                                                onSendPrompt(suggestion, activeSubject, useSearchGrounding, useHighThinking)
+                                                submitChatPrompt(suggestion)
                                             }
                                         },
                                         enabled = !isTestBlockActive,
@@ -574,7 +658,7 @@ fun SocraticTutorScreen(
                 }
 
                 // Streaming or Loading / Error status
-                when (tutorState) {
+                when (val activeTaskState = effectiveTutorState) {
                     is AiTaskState.Loading -> {
                         item {
                             Row(
@@ -583,7 +667,7 @@ fun SocraticTutorScreen(
                             ) {
                                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                                 Text(
-                                    text = "${tutorState.label} thinking...",
+                                    text = "${activeTaskState.label} thinking...",
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }
@@ -597,7 +681,7 @@ fun SocraticTutorScreen(
                             ) {
                                 Column(modifier = Modifier.padding(12.dp)) {
                                     Text(
-                                        text = "${tutorState.label} · streaming",
+                                        text = "${activeTaskState.label} · streaming",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary
                                     )
@@ -610,7 +694,7 @@ fun SocraticTutorScreen(
                                     Spacer(Modifier.height(4.dp))
                                     SelectionContainer {
                                         Text(
-                                            text = tutorState.partialText,
+                                            text = activeTaskState.partialText,
                                             style = MaterialTheme.typography.bodyMedium
                                         )
                                     }
@@ -625,7 +709,7 @@ fun SocraticTutorScreen(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = tutorState.message,
+                                    text = activeTaskState.message,
                                     color = MaterialTheme.colorScheme.onErrorContainer,
                                     style = MaterialTheme.typography.bodyMedium,
                                     modifier = Modifier.padding(12.dp)
@@ -664,9 +748,9 @@ fun SocraticTutorScreen(
                         onClick = {
                             val msg = inputText
                             inputText = ""
-                            onSendPrompt(msg, activeSubject, useSearchGrounding, useHighThinking)
+                            submitChatPrompt(msg)
                         },
-                        enabled = !isTestBlockActive && inputText.isNotBlank() && tutorState !is AiTaskState.Loading && tutorState !is AiTaskState.Streaming,
+                        enabled = !isTestBlockActive && inputText.isNotBlank() && effectiveTutorState !is AiTaskState.Loading && effectiveTutorState !is AiTaskState.Streaming,
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("tutor_send_button")
