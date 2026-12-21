@@ -71,6 +71,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import android.net.Uri
+import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -344,14 +345,14 @@ fun MedMasteryAuthenticatedApp(
 }
 
 @Composable
-private fun MedMasteryAppShell(
+internal fun MedMasteryAppShell(
     viewModel: MedMasteryViewModel,
     displayName: String,
     email: String,
     onSignIn: () -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    navController: NavHostController = rememberNavController()
 ) {
-    val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: AppDestination.Command.route
 
@@ -458,11 +459,9 @@ private fun MedMasteryAppShell(
             launchSingleTop = true
         }
     }
+    var inAppBrowserUrl by rememberSaveable { mutableStateOf<String?>(null) }
     val openInAppBrowser: (String) -> Unit = { url ->
-        val encodedUrl = Uri.encode(url)
-        navController.navigate("inAppBrowser/$encodedUrl") {
-            launchSingleTop = true
-        }
+        inAppBrowserUrl = decodeInAppBrowserUrl(url)
     }
 
     DisposableEffect(navController) {
@@ -482,8 +481,6 @@ private fun MedMasteryAppShell(
         }
     }
 
-    val isBrowserRoute = currentRoute.startsWith("inAppBrowser")
-
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
         val imeVisible = isImeVisible()
@@ -491,7 +488,7 @@ private fun MedMasteryAppShell(
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.ime),
             topBar = {
-                if (!useRail && !isBrowserRoute) {
+                if (shouldShowPhoneTopBar(useRail)) {
                     MedMasteryPhoneTopBar(
                         currentRoute = currentRoute,
                         onNavigate = navigateTo
@@ -499,7 +496,7 @@ private fun MedMasteryAppShell(
                 }
             },
             bottomBar = {
-                if (!useRail && !imeVisible && !isBrowserRoute) {
+                if (shouldShowPhoneBottomBar(useRail, imeVisible)) {
                     MedMasteryPhoneBottomBar(
                         currentRoute = currentRoute,
                         onNavigate = navigateTo
@@ -512,8 +509,10 @@ private fun MedMasteryAppShell(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (useRail && !isBrowserRoute) {
-                    NavigationRail {
+                if (shouldShowNavigationRail(useRail)) {
+                    NavigationRail(
+                        modifier = Modifier.testTag("navigation_rail")
+                    ) {
                         railNavItems.forEach { dest ->
                             NavigationRailItem(
                                 selected = currentRoute == dest.route,
@@ -967,39 +966,17 @@ private fun MedMasteryAppShell(
                             onToggleOpenInBrowserOnFailure = viewModel::setOpenInBrowserOnFailure
                         )
                     }
-                    composable(
-                        route = "inAppBrowser/{url}",
-                        arguments = listOf(
-                            navArgument("url") { type = NavType.StringType }
-                        )
-                    ) { entry ->
-                        val rawUrl = entry.arguments?.getString("url").orEmpty()
-                        val decodedUrl = Uri.decode(rawUrl)
-                        InAppBrowserScreen(
-                            initialUrl = decodedUrl,
-                            onClose = { navController.popBackStack() },
-                            openInBrowserOnFailure = openInBrowserOnFailure
-                        )
-                    }
-                    composable(
-                        route = "inAppBrowser?url={url}",
-                        arguments = listOf(
-                            navArgument("url") {
-                                type = NavType.StringType
-                                defaultValue = ""
-                            }
-                        )
-                    ) { entry ->
-                        val rawUrl = entry.arguments?.getString("url").orEmpty()
-                        val decodedUrl = Uri.decode(rawUrl)
-                        InAppBrowserScreen(
-                            initialUrl = decodedUrl,
-                            onClose = { navController.popBackStack() },
-                            openInBrowserOnFailure = openInBrowserOnFailure
-                        )
-                    }
                 }
             }
+        }
+
+        inAppBrowserUrl?.let { activeBrowserUrl ->
+            InAppBrowserScreen(
+                initialUrl = activeBrowserUrl,
+                onClose = { inAppBrowserUrl = null },
+                openInBrowserOnFailure = openInBrowserOnFailure,
+                modifier = Modifier.fillMaxSize()
+            )
         }
 
         if (libraryAskState is LibraryAskUiState.Active) {
@@ -1031,6 +1008,23 @@ private fun MedMasteryAppShell(
         }
     }
 }
+
+internal fun decodeInAppBrowserUrl(url: String): String {
+    return if (url.startsWith("http://", ignoreCase = true) ||
+        url.startsWith("https://", ignoreCase = true)
+    ) {
+        url
+    } else {
+        Uri.decode(url)
+    }
+}
+
+internal fun shouldShowPhoneTopBar(useRail: Boolean): Boolean = !useRail
+
+internal fun shouldShowPhoneBottomBar(useRail: Boolean, imeVisible: Boolean): Boolean =
+    !useRail && !imeVisible
+
+internal fun shouldShowNavigationRail(useRail: Boolean): Boolean = useRail
 
 @Composable
 fun MedMasteryPhoneTopBar(
