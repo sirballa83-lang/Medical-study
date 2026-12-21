@@ -76,6 +76,90 @@ import com.example.data.model.SubjectTrack
 import com.example.ui.theme.SlateNavy
 import com.example.ui.util.ExternalLinkOpener
 
+internal data class SubjectMasteryCount(
+    val vignetteCount: Int,
+    val solvedCount: Int,
+    val remainingCount: Int,
+    val progress: Float
+)
+
+internal data class HomePortalCategoryData(
+    val category: ResourceCategory,
+    val key: String,
+    val categoryTestTag: String,
+    val toggleTestTag: String,
+    val seeAllTestTag: String,
+    val collapseDescription: String,
+    val expandDescription: String,
+    val items: List<HubResourceItem>,
+    val rows: List<List<HubResourceItem>>
+)
+
+private data class TodaysPlanText(
+    val taskLine: String,
+    val countdownText: String
+)
+
+internal fun subjectMasteryCounts(
+    vignettes: List<VignetteEntity>,
+    attemptsById: Map<String, VignetteAttemptEntity>
+): Map<String, SubjectMasteryCount> {
+    val totalBySubject = HashMap<String, Int>(SubjectTrack.entries.size)
+    val solvedBySubject = HashMap<String, Int>(SubjectTrack.entries.size)
+    val remainingBySubject = HashMap<String, Int>(SubjectTrack.entries.size)
+
+    for (vignette in vignettes) {
+        val subjectId = vignette.subjectTrackId
+        totalBySubject[subjectId] = (totalBySubject[subjectId] ?: 0) + 1
+        val attempt = attemptsById[vignette.id]
+        if (attempt == null) {
+            remainingBySubject[subjectId] = (remainingBySubject[subjectId] ?: 0) + 1
+        } else if (attempt.isCorrect) {
+            solvedBySubject[subjectId] = (solvedBySubject[subjectId] ?: 0) + 1
+        }
+    }
+
+    return SubjectTrack.entries.associate { subject ->
+        val total = totalBySubject[subject.id] ?: 0
+        val solved = solvedBySubject[subject.id] ?: 0
+        val remaining = remainingBySubject[subject.id] ?: 0
+        val progress = if (total == 0) 0f else solved.toFloat() / total
+        subject.id to SubjectMasteryCount(
+            vignetteCount = total,
+            solvedCount = solved,
+            remainingCount = remaining,
+            progress = progress
+        )
+    }
+}
+
+internal fun buildHomePortalCategories(
+    categories: List<ResourceCategory> = ResourceHubCatalog.homeCategories,
+    items: List<HubResourceItem> = ResourceHubCatalog.items
+): List<HomePortalCategoryData> {
+    val itemsByCategory = items.groupBy { it.category }
+    return categories.map { category ->
+        val categoryItems = itemsByCategory[category].orEmpty().take(4)
+        val lowerName = category.name.lowercase()
+        HomePortalCategoryData(
+            category = category,
+            key = "portal_category_${category.name}",
+            categoryTestTag = "home_portal_category_$lowerName",
+            toggleTestTag = "home_portal_toggle_$lowerName",
+            seeAllTestTag = "home_portal_see_all_$lowerName",
+            collapseDescription = "Collapse ${category.label}",
+            expandDescription = "Expand ${category.label}",
+            items = categoryItems,
+            rows = categoryItems.chunked(2)
+        )
+    }
+}
+
+private val HOME_PORTAL_CATEGORIES: List<HomePortalCategoryData> = buildHomePortalCategories()
+
+private val EXAM_TRACK_TEST_TAGS: Map<ExamTrack, String> =
+    ExamTrack.entries.associateWith { track -> "exam_chip_${track.name.lowercase()}" }
+
 @Composable
 fun CommandHubScreen(
     selectedExamTrack: ExamTrack,
@@ -96,24 +180,45 @@ fun CommandHubScreen(
     val attemptsById = remember(attempts) { attempts.associateBy { it.vignetteId } }
     val expandedCategories = remember {
         mutableStateMapOf<ResourceCategory, Boolean>().apply {
-            ResourceHubCatalog.homeCategories.forEach { put(it, true) }
+            HOME_PORTAL_CATEGORIES.forEach { put(it.category, true) }
         }
     }
 
-    val nextPlannerTask = remember(plannerState, vignettes, attemptsById, ankiCards) {
-        val remainingBySubject = SubjectTrack.entries.associate { subject ->
-            val trackVignettes = vignettes.filter { it.subjectTrackId == subject.id }
-            val remaining = trackVignettes.count { !attemptsById.containsKey(it.id) }
-            subject.id to remaining
-        }
-        val dueAnkiBySubject = ankiCards
+    val subjectCounts = remember(vignettes, attemptsById) {
+        subjectMasteryCounts(vignettes, attemptsById)
+    }
+    val subjectRows = remember { SubjectTrack.entries.chunked(2) }
+    val dueAnkiBySubject = remember(ankiCards) {
+        ankiCards
             .filter { !it.isMastered }
             .groupingBy { it.subjectTrackId }
             .eachCount()
+    }
+    val nextPlannerTask = remember(plannerState, subjectCounts, dueAnkiBySubject) {
+        val remainingBySubject = subjectCounts.mapValues { it.value.remainingCount }
         plannerState.computeNextTask(
             subjectRemainingQuestions = remainingBySubject,
             subjectDueAnkiCards = dueAnkiBySubject
         )
+    }
+    val todaysPlanText = remember(nextPlannerTask) {
+        nextPlannerTask?.let { task ->
+            val prefix = if (task.isToday) {
+                "Next today"
+            } else {
+                "Next (${task.slot.fullLabel})"
+            }
+            val countdownText = when {
+                task.daysUntilExam > 1L -> "${task.daysUntilExam} days remaining"
+                task.daysUntilExam == 1L -> "1 day remaining"
+                task.daysUntilExam == 0L -> "Exam day is today"
+                else -> "Exam date passed (${-task.daysUntilExam}d ago)"
+            }
+            TodaysPlanText(
+                taskLine = "$prefix: ${task.subject.displayName} · ${task.questionsGoal} Qs · ${task.ankiCardsGoal} Anki cards",
+                countdownText = countdownText
+            )
+        }
     }
 
     Box(
@@ -129,7 +234,7 @@ fun CommandHubScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // a. Header with app name and exam track selector
-            item {
+            item(key = "header") {
                 Card(
                     shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(containerColor = SlateNavy),
@@ -222,7 +327,7 @@ fun CommandHubScreen(
                                         ),
                                         modifier = Modifier
                                             .minimumInteractiveComponentSize()
-                                            .testTag("exam_chip_${track.name.lowercase()}")
+                                            .testTag(EXAM_TRACK_TEST_TAGS.getValue(track))
                                     )
                                 }
                             }
@@ -232,7 +337,7 @@ fun CommandHubScreen(
             }
 
             // b. Existing Search bar
-            item {
+            item(key = "search") {
                 Card(
                     onClick = onNavigateSearch,
                     colors = CardDefaults.cardColors(
@@ -272,7 +377,7 @@ fun CommandHubScreen(
             }
 
             // c. Today's plan
-            item {
+            item(key = "today_plan") {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     modifier = Modifier
@@ -319,7 +424,7 @@ fun CommandHubScreen(
                             }
                         }
 
-                        if (nextPlannerTask == null) {
+                        if (todaysPlanText == null) {
                             Text(
                                 text = stringResource(id = R.string.home_set_exam_date),
                                 style = MaterialTheme.typography.bodyMedium,
@@ -327,25 +432,14 @@ fun CommandHubScreen(
                                 modifier = Modifier.testTag("dash_todays_plan_empty_text")
                             )
                         } else {
-                            val prefix = if (nextPlannerTask.isToday) {
-                                "Next today"
-                            } else {
-                                "Next (${nextPlannerTask.slot.fullLabel})"
-                            }
                             Text(
-                                text = "$prefix: ${nextPlannerTask.subject.displayName} · ${nextPlannerTask.questionsGoal} Qs · ${nextPlannerTask.ankiCardsGoal} Anki cards",
+                                text = todaysPlanText.taskLine,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.testTag("dash_todays_plan_task_text")
                             )
-                            val countdownText = when {
-                                nextPlannerTask.daysUntilExam > 1L -> "${nextPlannerTask.daysUntilExam} days remaining"
-                                nextPlannerTask.daysUntilExam == 1L -> "1 day remaining"
-                                nextPlannerTask.daysUntilExam == 0L -> "Exam day is today"
-                                else -> "Exam date passed (${-nextPlannerTask.daysUntilExam}d ago)"
-                            }
                             Text(
-                                text = countdownText,
+                                text = todaysPlanText.countdownText,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -375,7 +469,7 @@ fun CommandHubScreen(
             }
 
             // d. Existing 10 Subject Mastery grid
-            item {
+            item(key = "subject_mastery") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -393,20 +487,18 @@ fun CommandHubScreen(
                         )
                     }
 
-                    SubjectTrack.entries.chunked(2).forEach { pair ->
+                    subjectRows.forEach { pair ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             pair.forEach { subject ->
-                                val subjectVignettes = vignettes.filter { it.subjectTrackId == subject.id }
-                                val solved = subjectVignettes.count { attemptsById[it.id]?.isCorrect == true }
-                                val progress = if (subjectVignettes.isEmpty()) 0f else solved.toFloat() / subjectVignettes.size
+                                val counts = subjectCounts.getValue(subject.id)
                                 SubjectMasteryTile(
                                     subject = subject,
-                                    vignetteCount = subjectVignettes.size,
-                                    solvedCount = solved,
-                                    progress = progress,
+                                    vignetteCount = counts.vignetteCount,
+                                    solvedCount = counts.solvedCount,
+                                    progress = counts.progress,
                                     onClick = { onOpenSubjectQBank(subject) },
                                     modifier = Modifier.weight(1f)
                                 )
@@ -420,7 +512,7 @@ fun CommandHubScreen(
             }
 
             // e. Socratic AI Tutor shortcut
-            item {
+            item(key = "tutor_shortcut") {
                 ElevatedCard(
                     onClick = onNavigateTutor,
                     colors = CardDefaults.elevatedCardColors(
@@ -470,7 +562,7 @@ fun CommandHubScreen(
             }
 
             // e2. Clinical Calculators shortcut
-            item {
+            item(key = "calculators_shortcut") {
                 ElevatedCard(
                     onClick = onNavigateCalculators,
                     colors = CardDefaults.elevatedCardColors(
@@ -517,7 +609,7 @@ fun CommandHubScreen(
             }
 
             // f. External Research & Guideline Portals section (6 collapsible categories)
-            item {
+            item(key = "portals_heading") {
                 Text(
                     text = "External Research & Guideline Portals",
                     style = MaterialTheme.typography.titleLarge,
@@ -525,15 +617,15 @@ fun CommandHubScreen(
                 )
             }
 
-            ResourceHubCatalog.homeCategories.forEach { category ->
-                val categoryItems = ResourceHubCatalog.items.filter { it.category == category }.take(4)
+            HOME_PORTAL_CATEGORIES.forEach { portalCategory ->
+                val category = portalCategory.category
                 val isExpanded = expandedCategories[category] ?: true
-                item(key = "portal_category_${category.name}") {
+                item(key = portalCategory.key) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("home_portal_category_${category.name.lowercase()}")
+                            .testTag(portalCategory.categoryTestTag)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -547,13 +639,13 @@ fun CommandHubScreen(
                                     .clickable { expandedCategories[category] = !isExpanded }
                                     .minimumInteractiveComponentSize()
                                     .padding(vertical = 4.dp, horizontal = 2.dp)
-                                    .testTag("home_portal_toggle_${category.name.lowercase()}"),
+                                    .testTag(portalCategory.toggleTestTag),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Icon(
                                     imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                    contentDescription = if (isExpanded) "Collapse ${category.label}" else "Expand ${category.label}",
+                                    contentDescription = if (isExpanded) portalCategory.collapseDescription else portalCategory.expandDescription,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -569,7 +661,7 @@ fun CommandHubScreen(
                                 onClick = { onSeeAllResources(category) },
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .testTag("home_portal_see_all_${category.name.lowercase()}")
+                                    .testTag(portalCategory.seeAllTestTag)
                             ) {
                                 Text(stringResource(id = R.string.portal_see_all))
                             }
@@ -577,7 +669,7 @@ fun CommandHubScreen(
 
                         AnimatedVisibility(visible = isExpanded) {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                categoryItems.chunked(2).forEach { rowItems ->
+                                portalCategory.rows.forEach { rowItems ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -607,12 +699,16 @@ private fun HomePortalLinkCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val cardTestTag = remember(item.id) { "external_link_${item.id}" }
+    val openContentDescription = remember(item.title) { "Open ${item.title}" }
+    val loginBadgeTag = remember(item.id) { "link_badge_login_${item.id}" }
+    val googleBadgeTag = remember(item.id) { "link_badge_google_${item.id}" }
     Card(
         onClick = onClick,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .testTag("external_link_${item.id}")
+            .testTag(cardTestTag)
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -632,7 +728,7 @@ private fun HomePortalLinkCard(
                 )
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                    contentDescription = "Open ${item.title}",
+                    contentDescription = openContentDescription,
                     modifier = Modifier
                         .padding(start = 4.dp)
                         .size(15.dp),
@@ -655,14 +751,14 @@ private fun HomePortalLinkCard(
                         PortalBadgePill(
                             text = stringResource(id = R.string.portal_requires_login),
                             showLock = true,
-                            testTag = "link_badge_login_${item.id}"
+                            testTag = loginBadgeTag
                         )
                     }
                     if (item.usesGoogleSignIn) {
                         PortalBadgePill(
                             text = stringResource(id = R.string.portal_google_sign_in),
                             showLock = false,
-                            testTag = "link_badge_google_${item.id}"
+                            testTag = googleBadgeTag
                         )
                     }
                 }
@@ -716,12 +812,14 @@ private fun SubjectMasteryTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tileTestTag = remember(subject.id) { "subject_tile_${subject.id}" }
+    val masteredLabel = remember(solvedCount, vignetteCount) { "$solvedCount/$vignetteCount mastered" }
     Card(
         onClick = onClick,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .testTag("subject_tile_${subject.id}")
+            .testTag(tileTestTag)
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -761,7 +859,7 @@ private fun SubjectMasteryTile(
                     .clip(RoundedCornerShape(4.dp))
             )
             Text(
-                text = "$solvedCount/$vignetteCount mastered",
+                text = masteredLabel,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
