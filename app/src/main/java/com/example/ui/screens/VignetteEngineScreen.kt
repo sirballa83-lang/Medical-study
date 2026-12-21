@@ -27,7 +27,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -35,10 +34,9 @@ import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Psychology
-import androidx.compose.material.icons.filled.RuleFolder
-import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.StrikethroughS
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -71,6 +69,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.paging.LoadState
 import androidx.paging.PagingData
@@ -108,7 +107,6 @@ import com.example.ui.AiTaskState
 import com.example.ui.components.AiContentVerificationBar
 import com.example.ui.components.BatchGeneratorCard
 import com.example.ui.components.ErrorTypeTaggerCard
-import com.example.ui.components.LabReferenceSheet
 import com.example.ui.components.MarkVignetteVerifiedDialog
 import com.example.ui.components.OnCourseExplanationPanel
 import com.example.ui.components.QuestionBatchImportReportDialog
@@ -229,8 +227,6 @@ fun VignetteEngineScreen(
     var localSourceFilter by remember { mutableStateOf(QBankSourceFilter.ALL) }
     var visibleLimit by remember { mutableIntStateOf(30) }
     var verifyTargetVignette by remember { mutableStateOf<VignetteEntity?>(null) }
-    var showLabSheet by remember { mutableStateOf(false) }
-    var localLabUnitSystem by remember(labUnitSystem) { mutableStateOf(labUnitSystem) }
     val jsonPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -356,47 +352,41 @@ fun VignetteEngineScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item(key = "qbank_header", contentType = "header") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val numberFormat = remember { NumberFormat.getIntegerInstance(Locale.US) }
+                val totalFormatted = remember(totalDbCount) { numberFormat.format(totalDbCount) }
+                val targetFormatted = remember { numberFormat.format(QBANK_PROGRESS_TARGET) }
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            val numberFormat = remember { NumberFormat.getIntegerInstance(Locale.US) }
-                            val totalFormatted = remember(totalDbCount) { numberFormat.format(totalDbCount) }
-                            val targetFormatted = remember { numberFormat.format(QBANK_PROGRESS_TARGET) }
-                            Text(
-                                text = "OnCourse 5-Phase QBank",
-                                style = MaterialTheme.typography.headlineMedium
+                        Text(
+                            text = "Calibrated for ${selectedExamTrack.label} · 3rd-Order Clinical Reasoning",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { showTestSetup = !showTestSetup },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("toggle_test_setup_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Tune,
+                                contentDescription = if (showTestSetup) "Hide Test Setup" else "Show Test Setup",
+                                tint = if (showTestSetup) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
                             )
-                            Text(
-                                text = "Calibrated for ${selectedExamTrack.label} · 3rd-Order Clinical Reasoning",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = stringResource(id = R.string.qbank_total_count_label, totalFormatted),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.testTag("qbank_db_total_label")
-                                )
-                                Text(
-                                    text = stringResource(
-                                        id = R.string.qbank_target_progress_label,
-                                        totalFormatted,
-                                        targetFormatted
-                                    ),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.testTag("qbank_target_label")
-                                )
-                            }
                         }
                         IconButton(
                             onClick = onNavigateSearch,
@@ -406,6 +396,33 @@ fun VignetteEngineScreen(
                         ) {
                             Icon(Icons.Default.Search, contentDescription = "Search")
                         }
+                    }
+
+                    Text(
+                        text = "OnCourse 5-Phase QBank",
+                        style = MaterialTheme.typography.headlineMedium,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Text(
+                        text = "$totalFormatted in QBank · target $targetFormatted",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("qbank_target_label")
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         OutlinedButton(
                             onClick = {
                                 onClearGeneratorBanner()
@@ -419,22 +436,6 @@ fun VignetteEngineScreen(
                             Spacer(Modifier.width(6.dp))
                             Text("AI Case")
                         }
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = { showTestSetup = !showTestSetup },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("toggle_test_setup_button")
-                        ) {
-                            Text(if (showTestSetup) "Hide Test Setup" else "Test Mode Setup")
-                        }
                         if (onStartBatchGeneration != null) {
                             OutlinedButton(
                                 onClick = { showBatchGenerator = !showBatchGenerator },
@@ -446,36 +447,6 @@ fun VignetteEngineScreen(
                                 Spacer(Modifier.width(4.dp))
                                 Text(stringResource(R.string.batch_gen_button))
                             }
-                        }
-                        OutlinedButton(
-                            onClick = { showLabSheet = true },
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("qbank_labs_button")
-                        ) {
-                            Icon(Icons.Default.Science, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("${stringResource(R.string.qbank_labs_button)} · ${localLabUnitSystem.shortLabel}")
-                        }
-                        OutlinedButton(
-                            onClick = onNavigateWrongAnswers,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("qbank_wrong_answers_shortcut")
-                        ) {
-                            Icon(Icons.Default.RuleFolder, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Missed (${wrongAnswerLogs.size})")
-                        }
-                        OutlinedButton(
-                            onClick = onNavigateProgress,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("qbank_progress_shortcut")
-                        ) {
-                            Icon(Icons.Default.BarChart, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Progress")
                         }
                     }
 
@@ -977,17 +948,6 @@ fun VignetteEngineScreen(
                 onMarkVignetteClinicianVerified(pendingVerify.id, verifiedBy)
                 verifyTargetVignette = null
             }
-        )
-    }
-
-    if (showLabSheet) {
-        LabReferenceSheet(
-            unitSystem = localLabUnitSystem,
-            onSelectUnitSystem = { next ->
-                localLabUnitSystem = next
-                onSelectLabUnitSystem(next)
-            },
-            onDismiss = { showLabSheet = false }
         )
     }
 }

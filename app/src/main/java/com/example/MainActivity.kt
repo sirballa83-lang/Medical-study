@@ -560,7 +560,9 @@ internal fun MedMasteryAppShell(
                     }
                     composable(AppDestination.Calculators.route) {
                         ClinicalCalculatorsScreen(
-                            onBack = { navController.popBackStack() }
+                            onBack = { navController.popBackStack() },
+                            labUnitSystem = labUnitSystem,
+                            onSelectLabUnitSystem = viewModel::setLabUnitSystem
                         )
                     }
                     composable(AppDestination.Search.route) {

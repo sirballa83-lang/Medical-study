@@ -22,14 +22,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.TravelExplore
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -38,9 +43,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,6 +59,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.AiVerificationKeys
@@ -109,6 +115,8 @@ fun SocraticTutorScreen(
     var activeSubject by remember { mutableStateOf(SubjectTrack.INTERNAL_MEDICINE) }
     var useSearchGrounding by remember { mutableStateOf(true) }
     var useHighThinking by remember { mutableStateOf(false) }
+    var subjectMenuExpanded by remember { mutableStateOf(false) }
+    var showInfoDialog by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
     val context = LocalContext.current
@@ -150,116 +158,173 @@ fun SocraticTutorScreen(
                 .fillMaxSize()
                 .widthIn(max = 840.dp)
         ) {
-            // Controls Header
+            // Compact Controls Header
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 tonalElevation = 2.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "OnCourse Socratic Mentor",
-                                style = MaterialTheme.typography.titleLarge
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "Exam: ${selectedExamTrack.label} · Probes Next Best Step",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = onNavigateSearch,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("tutor_top_search_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Search,
-                                    contentDescription = stringResource(id = R.string.cd_search)
-                                )
-                            }
-                            IconButton(
-                                onClick = onClearChat,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("clear_tutor_chat")
-                            ) {
-                                Icon(Icons.Default.DeleteSweep, contentDescription = "Clear chat history")
-                            }
+                        IconButton(
+                            onClick = onNavigateSearch,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("tutor_top_search_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = stringResource(id = R.string.cd_search)
+                            )
+                        }
+                        IconButton(
+                            onClick = onClearChat,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("clear_tutor_chat")
+                        ) {
+                            Icon(Icons.Default.DeleteSweep, contentDescription = "Clear chat history")
                         }
                     }
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            .padding(start = 12.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                Icons.Default.TravelExplore,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Text("Search Grounding", style = MaterialTheme.typography.labelLarge)
-                            Switch(
-                                checked = useSearchGrounding,
-                                onCheckedChange = {
-                                    useSearchGrounding = it
-                                    if (it) useHighThinking = false
-                                },
-                                modifier = Modifier.testTag("tutor_search_grounding_switch")
-                            )
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.Psychology,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.secondary
-                            )
-                            Text("High Thinking", style = MaterialTheme.typography.labelLarge)
-                            Switch(
-                                checked = useHighThinking,
-                                onCheckedChange = {
-                                    useHighThinking = it
-                                    if (it) useSearchGrounding = false
-                                },
-                                modifier = Modifier.testTag("tutor_high_thinking_switch")
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        SubjectTrack.entries.forEach { subj ->
                             FilterChip(
-                                selected = activeSubject == subj,
-                                onClick = { activeSubject = subj },
-                                label = { Text(subj.shortName) },
-                                modifier = Modifier.minimumInteractiveComponentSize()
+                                selected = useSearchGrounding,
+                                onClick = {
+                                    val next = !useSearchGrounding
+                                    useSearchGrounding = next
+                                    if (next) useHighThinking = false
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.TravelExplore,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = "Search",
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("tutor_search_grounding_switch")
+                            )
+                            FilterChip(
+                                selected = useHighThinking,
+                                onClick = {
+                                    val next = !useHighThinking
+                                    useHighThinking = next
+                                    if (next) useSearchGrounding = false
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Psychology,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = "High thinking",
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("tutor_high_thinking_switch")
+                            )
+                            Box {
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { subjectMenuExpanded = true },
+                                    label = {
+                                        Text(
+                                            text = activeSubject.shortName,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    trailingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.ArrowDropDown,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("tutor_subject_dropdown")
+                                )
+                                DropdownMenu(
+                                    expanded = subjectMenuExpanded,
+                                    onDismissRequest = { subjectMenuExpanded = false }
+                                ) {
+                                    SubjectTrack.entries.forEach { subj ->
+                                        DropdownMenuItem(
+                                            text = { Text(subj.shortName) },
+                                            onClick = {
+                                                activeSubject = subj
+                                                subjectMenuExpanded = false
+                                            },
+                                            modifier = Modifier.testTag("tutor_subject_option_${subj.id}")
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        IconButton(
+                            onClick = { showInfoDialog = true },
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("tutor_info_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Info,
+                                contentDescription = "About Socratic Mentor",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -275,7 +340,13 @@ fun SocraticTutorScreen(
                             Tab(
                                 selected = panelMode == mode,
                                 onClick = { panelMode = mode },
-                                text = { Text(mode.label) },
+                                text = {
+                                    Text(
+                                        text = mode.label,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                },
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
                                     .testTag("tutor_mode_tab_${mode.name.lowercase()}")
@@ -294,7 +365,9 @@ fun SocraticTutorScreen(
                         isTestBlockActive = isTestBlockActive,
                         onStartOrNext = { topic -> onStartOrNextDrill(topic, activeSubject) },
                         onSelectOption = onSelectDrillOption,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
                     )
                 }
 
@@ -305,7 +378,9 @@ fun SocraticTutorScreen(
                         activeSubject = activeSubject,
                         isTestBlockActive = isTestBlockActive,
                         onAnalyzeCase = { caseText -> onAnalyzeCase(caseText, activeSubject) },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
                     )
                 }
 
@@ -319,7 +394,9 @@ fun SocraticTutorScreen(
                         onSearchQueryChange = onTutorCasesSearchQueryChange,
                         onSaveToQBank = onSaveTutorCaseToQBank,
                         onDeleteCase = onDeleteTutorCase,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
                     )
                 }
 
@@ -353,11 +430,6 @@ fun SocraticTutorScreen(
                                     text = "Ready for Socratic Case Calibration",
                                     style = MaterialTheme.typography.titleMedium
                                 )
-                                Text(
-                                    text = "Ask a clinical question or launch a Socratic drill. Search Grounding uses Gemini 4 Hydrogen with live Google Search; High Thinking uses Gemini 4 Carbon (ThinkingLevel.HIGH) for deep differential chains.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                                 starterPrompts.forEach { suggestion ->
                                     AssistChip(
                                         onClick = {
@@ -377,6 +449,15 @@ fun SocraticTutorScreen(
 
                 items(messages, key = { it.id }) { msg ->
                     val isUser = msg.role == "user"
+                    val groundingSources = remember(msg.groundingSources) {
+                        if (isUser) emptyList() else parseTutorGroundingSources(msg.groundingSources)
+                    }
+                    val hasSensitiveClaim = remember(msg.content, isUser) {
+                        !isUser && containsLawDosingOrGuidelineClaim(msg.content)
+                    }
+                    val displayedContent = remember(msg.content, isUser) {
+                        if (isUser) msg.content else limitQuotedWords(msg.content, maxWords = 15)
+                    }
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
@@ -406,7 +487,7 @@ fun SocraticTutorScreen(
                                             )
                                         }
                                         Text(
-                                            text = msg.content,
+                                            text = displayedContent,
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = if (isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                                         )
@@ -419,37 +500,69 @@ fun SocraticTutorScreen(
                                         onToggleVerified = { checked -> onToggleVerified(verifyKey, checked) },
                                         switchTestTag = "verify_tutor_${msg.id}"
                                     )
-                                }
-                                if (!isUser && msg.groundingSources.isNotBlank()) {
+
+                                    val isGrounded = groundingSources.isNotEmpty()
                                     Surface(
-                                        color = MaterialTheme.colorScheme.surfaceVariant,
+                                        color = if (isGrounded) {
+                                            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
+                                        } else {
+                                            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
+                                        },
                                         shape = MaterialTheme.shapes.extraSmall,
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("tutor_grounding_label_${msg.id}")
                                     ) {
                                         Column(
                                             modifier = Modifier.padding(8.dp),
                                             verticalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
                                             Text(
-                                                text = "Search Grounding Sources:",
+                                                text = groundingStatusLabel(groundingSources),
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                            msg.groundingSources.split("\n").filter { it.isNotBlank() }.forEach { src ->
-                                                val urlPart = src.substringAfter("— ", src).trim()
-                                                SelectionContainer {
-                                                    Text(
-                                                        text = "• $src",
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.primary,
-                                                        modifier = Modifier.padding(vertical = 2.dp)
-                                                    )
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (isGrounded) {
+                                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onErrorContainer
                                                 }
-                                                if (urlPart.startsWith("http")) {
-                                                    AssistChip(
-                                                        onClick = { ExternalLinkOpener.open(context, urlPart) },
-                                                        label = { Text("Open Source") }
-                                                    )
+                                            )
+                                            if (hasSensitiveClaim) {
+                                                Text(
+                                                    text = formatClaimSourceSummary(groundingSources),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (isGrounded) {
+                                                        MaterialTheme.colorScheme.onTertiaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onErrorContainer
+                                                    },
+                                                    modifier = Modifier.testTag("tutor_claim_source_note_${msg.id}")
+                                                )
+                                            }
+                                            if (isGrounded) {
+                                                Column(
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                    modifier = Modifier.testTag("tutor_grounding_sources_${msg.id}")
+                                                ) {
+                                                    groundingSources.forEach { src ->
+                                                        val label = formatSourceDisplay(src, includeUnverifiedYear = hasSensitiveClaim)
+                                                        SelectionContainer {
+                                                            Text(
+                                                                text = "• $label",
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                color = MaterialTheme.colorScheme.primary,
+                                                                modifier = Modifier.padding(vertical = 2.dp)
+                                                            )
+                                                        }
+                                                        val sourceUrl = src.url
+                                                        if (sourceUrl != null) {
+                                                            AssistChip(
+                                                                onClick = { ExternalLinkOpener.open(context, sourceUrl) },
+                                                                label = { Text("Open Source") },
+                                                                modifier = Modifier.minimumInteractiveComponentSize()
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -567,6 +680,126 @@ fun SocraticTutorScreen(
             }
                 }
             }
+        }
+    }
+
+    if (showInfoDialog) {
+        AlertDialog(
+            onDismissRequest = { showInfoDialog = false },
+            title = { Text("OnCourse Socratic Mentor") },
+            text = {
+                Text(
+                    text = "Ask a clinical question or launch a Socratic drill. Search Grounding uses Gemini 4 Hydrogen with live Google Search; High Thinking uses Gemini 4 Carbon (ThinkingLevel.HIGH) for deep differential chains."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { showInfoDialog = false },
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Text("OK")
+                }
+            }
+        )
+    }
+}
+
+internal data class TutorGroundingSource(
+    val raw: String,
+    val title: String,
+    val url: String?,
+    val year: String?
+)
+
+private val TUTOR_YEAR_REGEX = Regex("""\b(19|20)\d{2}\b""")
+private val TUTOR_CLAIM_KEYWORD_REGEX = Regex(
+    """\b(law|statute|legal|proclamation|regulation|article|euthanasia|consent|liability|rule|mg/kg|mcg/kg|g/kg|ml/kg|units/kg|dose|dosing|dosage|mg|mcg|iu|ml/hr|q\d+h|bid|tid|qid|guideline|guidelines|who|atls|stg|nice|cdc|aha|esc|acog|aap|idsa|gina|gold|e-motive|protocol|recommendation|consensus)\b""",
+    RegexOption.IGNORE_CASE
+)
+private val TUTOR_QUOTED_PASSAGE_REGEX = Regex(""""([^"]{20,})"|“([^”]{20,})”""")
+private val TUTOR_WHITESPACE_REGEX = Regex("""\s+""")
+
+internal fun parseTutorGroundingSources(groundingSources: String): List<TutorGroundingSource> {
+    if (groundingSources.isBlank()) return emptyList()
+    return groundingSources.lineSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .map { line ->
+            val separatorIdx = line.indexOf(" — ")
+            val title: String
+            val url: String?
+            if (separatorIdx >= 0) {
+                title = line.substring(0, separatorIdx).trim().ifEmpty { line }
+                val candidateUrl = line.substring(separatorIdx + 3).trim()
+                url = candidateUrl.takeIf {
+                    it.startsWith("http://", ignoreCase = true) ||
+                        it.startsWith("https://", ignoreCase = true)
+                }
+            } else if (line.startsWith("http://", ignoreCase = true) ||
+                line.startsWith("https://", ignoreCase = true)
+            ) {
+                title = line
+                url = line
+            } else {
+                title = line
+                url = null
+            }
+            val year = TUTOR_YEAR_REGEX.find(title)?.value
+            TutorGroundingSource(
+                raw = line,
+                title = title,
+                url = url,
+                year = year
+            )
+        }
+        .toList()
+}
+
+internal fun groundingStatusLabel(sources: List<TutorGroundingSource>): String {
+    return when (sources.size) {
+        0 -> "Not grounded: verify before relying."
+        1 -> "Grounded: 1 source"
+        else -> "Grounded: ${sources.size} sources"
+    }
+}
+
+internal fun containsLawDosingOrGuidelineClaim(text: String): Boolean {
+    return TUTOR_CLAIM_KEYWORD_REGEX.containsMatchIn(text)
+}
+
+internal fun formatSourceDisplay(
+    source: TutorGroundingSource,
+    includeUnverifiedYear: Boolean
+): String {
+    val year = source.year
+    return when {
+        year != null && source.title.contains(year) -> source.title
+        year != null -> "${source.title} ($year)"
+        includeUnverifiedYear -> "${source.title} (year not verified)"
+        else -> source.title
+    }
+}
+
+internal fun formatClaimSourceSummary(sources: List<TutorGroundingSource>): String {
+    if (sources.isEmpty()) return "Source: not verified"
+    val formatted = sources.take(3).joinToString("; ") { src ->
+        formatSourceDisplay(src, includeUnverifiedYear = true)
+    }
+    val extra = if (sources.size > 3) " (+${sources.size - 3} more)" else ""
+    return "Law/dosing/guideline source: $formatted$extra"
+}
+
+internal fun limitQuotedWords(text: String, maxWords: Int = 15): String {
+    if (text.length < 22) return text
+    return TUTOR_QUOTED_PASSAGE_REGEX.replace(text) { match ->
+        val openQuote = if (match.value.startsWith("“")) "“" else "\""
+        val closeQuote = if (match.value.startsWith("“")) "”" else "\""
+        val inner = match.groups[1]?.value ?: match.groups[2]?.value.orEmpty()
+        val words = inner.trim().split(TUTOR_WHITESPACE_REGEX).filter { it.isNotEmpty() }
+        if (words.size <= maxWords) {
+            match.value
+        } else {
+            "$openQuote${words.take(maxWords).joinToString(" ")}…$closeQuote"
         }
     }
 }
