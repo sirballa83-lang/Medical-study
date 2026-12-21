@@ -21,15 +21,24 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.lifecycle.ViewModelStore
+import androidx.navigation.NavController
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.rememberNavController
+import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.MedMasteryDatabase
+import com.example.data.local.MedRepository
 import com.example.data.local.RemoveImportedKnowledgeDialogState
 import com.example.data.local.StudyPreferencesStore
 import com.example.data.model.SearchIndexRebuildState
 import com.example.ui.CloudSyncState
+import com.example.ui.MedMasteryViewModel
 import com.example.ui.screens.InAppBrowserFallbackController
 import com.example.ui.screens.InAppBrowserScreen
 import com.example.ui.screens.SettingsScreen
@@ -700,6 +709,127 @@ class InAppBrowserFallbackTest {
         assertNull(appShadow.nextStartedActivity)
         composeRule.onNodeWithTag("in_app_browser_signin_banner").assertDoesNotExist()
         composeRule.onNodeWithTag("in_app_browser_load_error_banner").assertDoesNotExist()
+    }
+
+    @Test
+    fun `openInAppBrowser sets overlay without navigating and onClose clears it`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, MedMasteryDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val prefsStore = StudyPreferencesStore(context)
+        val viewModel = MedMasteryViewModel(
+            repository = MedRepository(db, context),
+            studyPrefsStore = prefsStore,
+            appContext = context,
+            firestoreRepository = null,
+            currentUserId = null,
+            currentUserDisplayName = "Guest",
+            currentUserEmail = "",
+            autoResumeIncompleteImportOnLaunch = false
+        )
+        val viewModelStore = ViewModelStore()
+        viewModelStore.put("test_vm", viewModel)
+
+        val visitedRoutes = mutableListOf<String?>()
+        var capturedNavController: NavHostController? = null
+
+        try {
+            composeRule.setContent {
+                MedMasteryTheme {
+                    val navController = rememberNavController()
+                    capturedNavController = navController
+                    androidx.compose.runtime.DisposableEffect(navController) {
+                        val listener = NavController.OnDestinationChangedListener { _, destination, _ ->
+                            visitedRoutes.add(destination.route)
+                        }
+                        navController.addOnDestinationChangedListener(listener)
+                        onDispose {
+                            navController.removeOnDestinationChangedListener(listener)
+                        }
+                    }
+                    MedMasteryAppShell(
+                        viewModel = viewModel,
+                        displayName = "Guest",
+                        email = "",
+                        onSignIn = {},
+                        onSignOut = {},
+                        navController = navController
+                    )
+                }
+            }
+
+            composeRule.waitForIdle()
+
+            val nav = capturedNavController!!
+            // No inAppBrowser route exists in the NavGraph
+            assertNull(nav.graph.findNode("inAppBrowser/{url}"))
+            assertNull(nav.graph.findNode("inAppBrowser?url={url}"))
+            assertEquals(AppDestination.Command.route, nav.currentDestination?.route)
+            val initialDestinationsCount = visitedRoutes.size
+
+            // Top bar and bottom bar are displayed on phone width; browser is closed
+            composeRule.onNodeWithTag("top_utility_bar").assertIsDisplayed()
+            composeRule.onNodeWithTag("phone_bottom_bar").assertIsDisplayed()
+            composeRule.onNodeWithTag("in_app_browser_screen").assertDoesNotExist()
+
+            // Trigger openInAppBrowser via ExternalLinkOpener (simulating a link tap)
+            composeRule.runOnUiThread {
+                ExternalLinkOpener.open(context, "https://www.who.int/publications")
+            }
+            composeRule.waitForIdle()
+
+            // Browser overlay is shown and navigation did NOT move away from Command
+            composeRule.onNodeWithTag("in_app_browser_screen").assertIsDisplayed()
+            composeRule.onNodeWithTag("in_app_browser_title").assertIsDisplayed()
+            assertEquals(AppDestination.Command.route, nav.currentDestination?.route)
+            assertEquals(initialDestinationsCount, visitedRoutes.size)
+            assertFalse(visitedRoutes.any { it?.startsWith("inAppBrowser") == true })
+
+            // Top bar and bottom bar remain attached to Scaffold (not toggled by browser state)
+            assertEquals(1, composeRule.onAllNodesWithTag("top_utility_bar").fetchSemanticsNodes().size)
+            assertEquals(1, composeRule.onAllNodesWithTag("phone_bottom_bar").fetchSemanticsNodes().size)
+
+            // Closing clears inAppBrowserUrl and dismisses overlay without any navigation
+            composeRule.onNodeWithTag("in_app_browser_close").performClick()
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithTag("in_app_browser_screen").assertDoesNotExist()
+            composeRule.onNodeWithTag("top_utility_bar").assertIsDisplayed()
+            composeRule.onNodeWithTag("phone_bottom_bar").assertIsDisplayed()
+            assertEquals(AppDestination.Command.route, nav.currentDestination?.route)
+            assertEquals(initialDestinationsCount, visitedRoutes.size)
+        } finally {
+            ExternalLinkOpener.setNavigator(null)
+            viewModelStore.clear()
+            db.close()
+        }
+    }
+
+    @Test
+    fun `topBar bottomBar rail conditions and url decoding do not depend on browser route`() {
+        assertTrue(shouldShowPhoneTopBar(useRail = false))
+        assertFalse(shouldShowPhoneTopBar(useRail = true))
+
+        assertTrue(shouldShowPhoneBottomBar(useRail = false, imeVisible = false))
+        assertFalse(shouldShowPhoneBottomBar(useRail = false, imeVisible = true))
+        assertFalse(shouldShowPhoneBottomBar(useRail = true, imeVisible = false))
+
+        assertFalse(shouldShowNavigationRail(useRail = false))
+        assertTrue(shouldShowNavigationRail(useRail = true))
+
+        assertEquals(
+            "https://www.who.int/publications",
+            decodeInAppBrowserUrl("https://www.who.int/publications")
+        )
+        assertEquals(
+            "https://accounts.google.com/o/oauth2/auth?redirect_uri=https%3A%2F%2Fexample.com",
+            decodeInAppBrowserUrl("https://accounts.google.com/o/oauth2/auth?redirect_uri=https%3A%2F%2Fexample.com")
+        )
+        assertEquals(
+            "https://www.who.int/publications",
+            decodeInAppBrowserUrl(Uri.encode("https://www.who.int/publications"))
+        )
     }
 
     private fun findWebView(root: View): WebView? {
