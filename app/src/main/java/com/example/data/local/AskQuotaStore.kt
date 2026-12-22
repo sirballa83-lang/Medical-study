@@ -69,4 +69,17 @@ class AskQuotaStore(context: Context) {
         prefs.edit().putInt(key, next).commit()
         return (safeLimit - next).coerceIn(0, safeLimit)
     }
+
+    fun refundRequest(
+        bucketKey: String,
+        dailyLimit: Int,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Int {
+        val safeLimit = dailyLimit.coerceAtLeast(0)
+        val key = quotaKey(bucketKey, nowMillis)
+        val current = getUsedToday(bucketKey, nowMillis)
+        val next = (current - 1).coerceAtLeast(0)
+        prefs.edit().putInt(key, next).commit()
+        return (safeLimit - next).coerceIn(0, safeLimit)
+    }
 }

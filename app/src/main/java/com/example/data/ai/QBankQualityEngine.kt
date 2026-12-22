@@ -27,23 +27,28 @@ object QBankQualityEngine {
         "investigation", "treatment", "following", "would", "should", "indicated", "appropriate"
     )
 
-    private val FOURTH_ORDER_MARKERS = listOf(
-        "fails to respond" to "treatment failure / refractory state",
-        "despite" to "competing or conflicting clinical condition",
-        "worsens" to "clinical escalation / disease progression",
-        "refractory" to "refractory clinical state",
-        "contraindicated" to "contraindication / drug safety conflict",
-        "contraindication" to "contraindication / drug safety conflict",
-        "creatinine" to "organ impairment (renal)",
-        "egfr" to "organ impairment (renal dosing/clearance)",
-        "cirrhosis" to "organ impairment (hepatic)",
-        "ckd" to "organ impairment (chronic kidney disease)",
-        "anaphylaxis" to "severe drug allergy / cross-reactivity",
-        "unresponsive" to "therapy non-response",
-        "borderline" to "borderline / ambiguous diagnostic threshold",
-        "discordant" to "discordant or competing clinical data",
-        "acute on chronic" to "acute-on-chronic presentation",
-        "acute-on-chronic" to "acute-on-chronic presentation"
+    // Compound multi-stage clinical decision patterns (4th order)
+    private val MULTI_STAGE_PATTERNS = listOf(
+        // Pattern 1: Prior/ongoing therapy + failure, refractory state, or worsening clinical condition
+        Regex(
+            """\b(?:treated\s+with|started\s+on|received|receiving|after\s+\d+\s*(?:hours?|hrs?|days?|weeks?)\s+of|on\s+day\s+\d+\s+of|despite\s+(?:receiving|taking|treatment|therapy|\d+))\b[\s\S]{1,160}\b(?:fails?\s+to\s+(?:respond|improve)|worsens?|deteriorates?|refractory|unresponsive|persisting|persistent|escalat)""",
+            RegexOption.IGNORE_CASE
+        ),
+        // Pattern 2: Explicit contraindication / drug safety barrier requiring alternate selection
+        Regex(
+            """\b(?:contraindicated|contraindication|severe\s+(?:allergy|anaphylaxis|hypersensitivity)|history\s+of\s+anaphylaxis)\b""",
+            RegexOption.IGNORE_CASE
+        ),
+        // Pattern 3: Severe organ clearance cut-off / threshold conflict precluding standard therapy
+        Regex(
+            """\b(?:egfr\s*(?:<|less\s+than)\s*\d+|creatinine\s+clearance\s*(?:<|less\s+than)\s*\d+|end-stage\s+renal\s+disease\s+on\s+hemodialysis|dialysis-dependent)\b""",
+            RegexOption.IGNORE_CASE
+        ),
+        // Pattern 4: Compounding acute-on-chronic presentation with refractory hemodynamic failure
+        Regex(
+            """\b(?:acute-on-chronic|acute\s+on\s+chronic|refractory\s+shock|unresponsive\s+to\s+fluid\s+resuscitation)\b""",
+            RegexOption.IGNORE_CASE
+        )
     )
 
     data class DuplicateMatch(
@@ -120,6 +125,7 @@ object QBankQualityEngine {
 
     fun extractStemTokens(stem: String): Set<String> {
         val clean = normalizeForTokenComparison(stem)
+        if (clean.isBlank()) return emptySet()
         return clean.split(" ")
             .asSequence()
             .map { it.trim() }
@@ -136,6 +142,7 @@ object QBankQualityEngine {
     }
 
     fun isExactDuplicate(stemA: String, stemB: String): Boolean {
+        if (stemA.isBlank() || stemB.isBlank()) return false
         return normalizeText(stemA) == normalizeText(stemB)
     }
 
@@ -144,9 +151,11 @@ object QBankQualityEngine {
         stemB: String,
         similarityThreshold: Double = 0.70
     ): Boolean {
+        if (stemA.isBlank() || stemB.isBlank()) return false
         if (isExactDuplicate(stemA, stemB)) return true
         val normA = normalizeText(stemA)
         val normB = normalizeText(stemB)
+        if (normA.isBlank() || normB.isBlank()) return false
         if (normA.length > 50 && normB.length > 50) {
             val shorter = minOf(normA.length, normB.length)
             val longer = maxOf(normA.length, normB.length)
@@ -158,6 +167,7 @@ object QBankQualityEngine {
         }
         val tokensA = extractStemTokens(stemA)
         val tokensB = extractStemTokens(stemB)
+        if (tokensA.isEmpty() || tokensB.isEmpty()) return false
         val sim = jaccardSimilarity(tokensA, tokensB)
         return sim >= similarityThreshold
     }
@@ -170,13 +180,14 @@ object QBankQualityEngine {
     ): DuplicateMatch? {
         val normTitle = normalizeText(candidateTitle)
         val normStem = normalizeText(candidateStem)
+        if (normTitle.isBlank() && normStem.isBlank()) return null
         val candidateTokens = extractStemTokens(candidateStem)
 
         for (summary in existingSummaries) {
             val existingNormTitle = normalizeText(summary.title)
             val existingNormStem = normalizeText(summary.clinicalVignette)
 
-            if (normTitle == existingNormTitle && normTitle.isNotBlank()) {
+            if (normTitle.isNotBlank() && existingNormTitle.isNotBlank() && normTitle == existingNormTitle) {
                 return DuplicateMatch(
                     matchedId = summary.vignetteId,
                     matchedTitle = summary.title,
@@ -185,7 +196,7 @@ object QBankQualityEngine {
                     reason = "Exact duplicate title matched existing question (${summary.vignetteId})"
                 )
             }
-            if (normStem == existingNormStem && normStem.isNotBlank()) {
+            if (normStem.isNotBlank() && existingNormStem.isNotBlank() && normStem == existingNormStem) {
                 return DuplicateMatch(
                     matchedId = summary.vignetteId,
                     matchedTitle = summary.title,
@@ -194,20 +205,39 @@ object QBankQualityEngine {
                     reason = "Exact duplicate clinical stem matched existing question (${summary.vignetteId})"
                 )
             }
-            val existingTokens = extractStemTokens(summary.clinicalVignette)
-            val similarity = jaccardSimilarity(candidateTokens, existingTokens)
-            if (similarity >= similarityThreshold) {
-                val pct = (similarity * 100).toInt()
-                return DuplicateMatch(
-                    matchedId = summary.vignetteId,
-                    matchedTitle = summary.title,
-                    similarityScore = similarity,
-                    isExact = false,
-                    reason = "Near-duplicate clinical scenario ($pct% keyword overlap with ${summary.vignetteId})"
-                )
+            if (normStem.isNotBlank() && existingNormStem.isNotBlank() && candidateTokens.isNotEmpty()) {
+                val existingTokens = extractStemTokens(summary.clinicalVignette)
+                if (existingTokens.isNotEmpty()) {
+                    val similarity = jaccardSimilarity(candidateTokens, existingTokens)
+                    if (similarity >= similarityThreshold) {
+                        val pct = (similarity * 100).toInt()
+                        return DuplicateMatch(
+                            matchedId = summary.vignetteId,
+                            matchedTitle = summary.title,
+                            similarityScore = similarity,
+                            isExact = false,
+                            reason = "Near-duplicate clinical scenario ($pct% keyword overlap with ${summary.vignetteId})"
+                        )
+                    }
+                }
             }
         }
         return null
+    }
+
+    fun checkCrossLeafDuplicate(
+        candidateTitle: String,
+        candidateStem: String,
+        otherLeafSummaries: List<LeafVignetteSummary>,
+        crossLeafThreshold: Double = 0.75
+    ): DuplicateMatch? {
+        if (candidateTitle.isBlank() && candidateStem.isBlank()) return null
+        return checkDuplicateAgainstExisting(
+            candidateTitle = candidateTitle,
+            candidateStem = candidateStem,
+            existingSummaries = otherLeafSummaries,
+            similarityThreshold = crossLeafThreshold
+        )
     }
 
     fun detectBatchDuplicates(
@@ -219,8 +249,13 @@ object QBankQualityEngine {
             for (j in i + 1 until candidates.size) {
                 val itemA = candidates[i]
                 val itemB = candidates[j]
-                val isExactTitle = normalizeText(itemA.title) == normalizeText(itemB.title)
-                val isExactStem = normalizeText(itemA.stem) == normalizeText(itemB.stem)
+                val normTitleA = normalizeText(itemA.title)
+                val normTitleB = normalizeText(itemB.title)
+                val normStemA = normalizeText(itemA.stem)
+                val normStemB = normalizeText(itemB.stem)
+
+                val isExactTitle = normTitleA.isNotBlank() && normTitleA == normTitleB
+                val isExactStem = normStemA.isNotBlank() && normStemA == normStemB
                 if (isExactTitle || isExactStem) {
                     findings.add(
                         BatchDuplicateFinding(
@@ -235,22 +270,26 @@ object QBankQualityEngine {
                     )
                     continue
                 }
-                val tokensA = extractStemTokens(itemA.stem)
-                val tokensB = extractStemTokens(itemB.stem)
-                val similarity = jaccardSimilarity(tokensA, tokensB)
-                if (similarity >= similarityThreshold) {
-                    val pct = (similarity * 100).toInt()
-                    findings.add(
-                        BatchDuplicateFinding(
-                            firstIndex = itemA.itemIndex,
-                            secondIndex = itemB.itemIndex,
-                            firstTitle = itemA.title,
-                            secondTitle = itemB.title,
-                            similarityScore = similarity,
-                            isExact = false,
-                            reason = "Near-duplicate scenario ($pct% overlap between slot ${itemA.itemIndex} and ${itemB.itemIndex})"
-                        )
-                    )
+                if (normStemA.isNotBlank() && normStemB.isNotBlank()) {
+                    val tokensA = extractStemTokens(itemA.stem)
+                    val tokensB = extractStemTokens(itemB.stem)
+                    if (tokensA.isNotEmpty() && tokensB.isNotEmpty()) {
+                        val similarity = jaccardSimilarity(tokensA, tokensB)
+                        if (similarity >= similarityThreshold) {
+                            val pct = (similarity * 100).toInt()
+                            findings.add(
+                                BatchDuplicateFinding(
+                                    firstIndex = itemA.itemIndex,
+                                    secondIndex = itemB.itemIndex,
+                                    firstTitle = itemA.title,
+                                    secondTitle = itemB.title,
+                                    similarityScore = similarity,
+                                    isExact = false,
+                                    reason = "Near-duplicate scenario ($pct% overlap between slot ${itemA.itemIndex} and ${itemB.itemIndex})"
+                                )
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -309,12 +348,24 @@ object QBankQualityEngine {
         }
         if (optionAudits.isNullOrEmpty()) {
             return AnswerKeyAuditReport(
-                isConsistent = true,
+                isConsistent = false,
                 declaredCorrect = normalizedKey,
-                detectedConflict = null,
-                reason = "No option audit provided; declared key '$normalizedKey' accepted as unverified"
+                detectedConflict = "MISSING_OPTION_AUDIT",
+                reason = "Option analysis is missing or empty; answer key consistency cannot be verified"
             )
         }
+        val expectedLetters = setOf("A", "B", "C", "D", "E")
+        val auditedLetters = optionAudits.map { it.letter.trim().uppercase() }.toSet()
+        if (optionAudits.size < 5 || !auditedLetters.containsAll(expectedLetters)) {
+            val missing = (expectedLetters - auditedLetters).joinToString(",")
+            return AnswerKeyAuditReport(
+                isConsistent = false,
+                declaredCorrect = normalizedKey,
+                detectedConflict = "PARTIAL_OPTION_AUDIT",
+                reason = "Option analysis is incomplete (${optionAudits.size}/5 options covered; missing $missing); answer key consistency cannot be verified"
+            )
+        }
+
         val correctAudit = optionAudits.firstOrNull { it.letter.equals(normalizedKey, ignoreCase = true) }
         val otherAudits = optionAudits.filter { !it.letter.equals(normalizedKey, ignoreCase = true) }
 
@@ -342,12 +393,47 @@ object QBankQualityEngine {
                 reason = "Option(s) $conflictLetters also marked as CORRECT in option analysis while declared key is $normalizedKey"
             )
         }
+
+        if (explanationText.isNotBlank()) {
+            val contradiction = detectExplanationContradiction(normalizedKey, explanationText)
+            if (contradiction != null) {
+                return AnswerKeyAuditReport(
+                    isConsistent = false,
+                    declaredCorrect = normalizedKey,
+                    detectedConflict = "EXPLANATION_KEY_CONTRADICTION",
+                    reason = contradiction
+                )
+            }
+        }
+
         return AnswerKeyAuditReport(
             isConsistent = true,
             declaredCorrect = normalizedKey,
             detectedConflict = null,
-            reason = "Declared correct option '$normalizedKey' matches option analysis verdicts"
+            reason = "Declared correct option '$normalizedKey' matches complete option analysis verdicts and explanation"
         )
+    }
+
+    private fun detectExplanationContradiction(declaredKey: String, explanationText: String): String? {
+        val declaredWrongRegex = Regex(
+            """\b(?:option|choice)\s*$declaredKey\s+is\s+(?:incorrect|wrong|contraindicated|refuted|not\s+indicated|ineffective|inappropriate)\b""",
+            RegexOption.IGNORE_CASE
+        )
+        if (declaredWrongRegex.containsMatchIn(explanationText)) {
+            return "Explanation states option $declaredKey is contraindicated or incorrect, contradicting declared key '$declaredKey'"
+        }
+
+        val otherCorrectRegex = Regex(
+            """\b(?:correct\s*(?:option|answer|choice)\s*(?:is|:)?\s*\(?([A-E])\)?|option\s*([A-E])\s*is\s*(?:the\s+)?correct(?:\s+answer)?)\b""",
+            RegexOption.IGNORE_CASE
+        )
+        otherCorrectRegex.findAll(explanationText).forEach { match ->
+            val letter = (match.groups[1]?.value ?: match.groups[2]?.value)?.uppercase()
+            if (letter != null && letter != declaredKey && letter in listOf("A", "B", "C", "D", "E")) {
+                return "Explanation identifies Option $letter as correct answer, contradicting declared key '$declaredKey'"
+            }
+        }
+        return null
     }
 
     fun evaluateLeadIn(
@@ -380,15 +466,22 @@ object QBankQualityEngine {
         stem: String,
         declaredOrder: String = "3rd-order"
     ): CognitiveDepthReport {
-        val lower = stem.lowercase()
         val foundFeatures = mutableListOf<String>()
         val notes = mutableListOf<String>()
 
-        FOURTH_ORDER_MARKERS.forEach { (marker, featureName) ->
-            if (lower.contains(marker)) {
-                foundFeatures.add(featureName)
+        MULTI_STAGE_PATTERNS.forEachIndexed { idx, pattern ->
+            if (pattern.containsMatchIn(stem)) {
+                val label = when (idx) {
+                    0 -> "treatment failure / refractory state under therapy"
+                    1 -> "explicit drug contraindication / safety conflict"
+                    2 -> "severe organ clearance limit / dosing threshold"
+                    3 -> "acute-on-chronic / refractory shock presentation"
+                    else -> "multi-stage clinical decision feature"
+                }
+                foundFeatures.add(label)
             }
         }
+
         val distinctFeatures = foundFeatures.distinct()
         val isCalibratedFourthOrder = distinctFeatures.isNotEmpty()
         val wantsFourthOrder = declaredOrder.contains("4", ignoreCase = true) ||
@@ -396,7 +489,7 @@ object QBankQualityEngine {
 
         val depth = if (isCalibratedFourthOrder) ReasoningLevel.FOURTH_ORDER else ReasoningLevel.THIRD_ORDER
         if (wantsFourthOrder && !isCalibratedFourthOrder) {
-            notes.add("Declared 4th-order question lacks explicit multi-stage features (refractory state, organ impairment, or contraindication conflict)")
+            notes.add("Declared 4th-order question lacks compound multi-stage clinical features (refractory state under therapy, explicit contraindication barrier, or acute-on-chronic escalation)")
         }
         return CognitiveDepthReport(
             calibratedDepth = depth,
@@ -412,7 +505,6 @@ object QBankQualityEngine {
         existingSavedStems: Collection<String>
     ): BatchResumePlan {
         val savedIdSet = existingSavedIds.toSet()
-        val normalizedSavedStems = existingSavedStems.map { normalizeText(it) }.toSet()
         val remaining = mutableListOf<BatchSlot>()
         val completedLeaves = mutableSetOf<String>()
 
