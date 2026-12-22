@@ -130,6 +130,7 @@ dependencies {
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.pdfbox.android)
   implementation(libs.zstd.jni)
+  implementation(libs.junrar)
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   // implementation(libs.okhttp)

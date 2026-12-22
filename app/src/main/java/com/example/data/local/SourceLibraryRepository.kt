@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.StatFs
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import com.github.junrar.Archive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -23,7 +24,18 @@ const val SOURCE_STORAGE_DIR_NAME = "source_library"
 enum class SourceFileType(val badge: String, val extension: String, val defaultMime: String) {
     PDF("PDF", "pdf", "application/pdf"),
     APKG("APKG", "apkg", "application/octet-stream"),
-    ZIP("ZIP", "zip", "application/zip")
+    TXT("TXT", "txt", "text/plain"),
+    MD("MD", "md", "text/markdown"),
+    JSON("JSON", "json", "application/json"),
+    CSV("CSV", "csv", "text/csv"),
+    DOCX("DOCX", "docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+    ZIP("ZIP", "zip", "application/zip"),
+    RAR("RAR", "rar", "application/vnd.rar"),
+    PNG("PNG", "png", "image/png"),
+    JPG("JPG", "jpg", "image/jpeg");
+
+    val isImage: Boolean
+        get() = this == PNG || this == JPG
 }
 
 data class SourceFileCandidate(
@@ -60,7 +72,8 @@ sealed interface SourceImportResult {
 
     data class RefusedUnsupported(
         val name: String,
-        val isRar: Boolean
+        val isRar: Boolean,
+        val message: String? = null
     ) : SourceImportResult
 
     data class InsufficientSpace(
@@ -75,25 +88,114 @@ sealed interface SourceImportResult {
     ) : SourceImportResult
 }
 
+private val MULTIPART_RAR_NAME_REGEX =
+    Regex("""\.(?:part\d+(?:of\d+)?\.rar|r\d{2,}|s\d{2,})$""", RegexOption.IGNORE_CASE)
+
+private val RAR4_MAGIC = byteArrayOf(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x00)
+private val RAR5_MAGIC = byteArrayOf(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00)
+
+fun isMultiPartRarFileName(name: String): Boolean =
+    MULTIPART_RAR_NAME_REGEX.containsMatchIn(name.trim())
+
 fun isRarFile(name: String, mimeType: String): Boolean {
-    val lowerName = name.lowercase(Locale.US)
-    val lowerMime = mimeType.lowercase(Locale.US)
+    val lowerName = name.trim().lowercase(Locale.US)
+    val lowerMime = mimeType.substringBefore(';').trim().lowercase(Locale.US)
     return lowerName.endsWith(".rar") ||
+        isMultiPartRarFileName(lowerName) ||
         lowerMime == "application/x-rar-compressed" ||
         lowerMime == "application/vnd.rar" ||
         lowerMime == "application/rar"
 }
 
+internal fun isMultiPartRarFile(file: File): Boolean {
+    if (isMultiPartRarFileName(file.name)) return true
+    val header = ByteArray(64)
+    val bytesRead = runCatching {
+        file.inputStream().use { input ->
+            var offset = 0
+            while (offset < header.size) {
+                val r = input.read(header, offset, header.size - offset)
+                if (r <= 0) break
+                offset += r
+            }
+            offset
+        }
+    }.getOrDefault(0)
+
+    if (bytesRead >= 13 && RAR4_MAGIC.indices.all { header[it] == RAR4_MAGIC[it] }) {
+        val mainHeadType = header[9].toInt() and 0xFF
+        val mainFlags = (header[10].toInt() and 0xFF) or ((header[11].toInt() and 0xFF) shl 8)
+        if (mainHeadType == 0x73 && (mainFlags and 0x0001) != 0) {
+            return true
+        }
+        val viaJunrar = runCatching {
+            Archive(file).use { archive ->
+                archive.mainHeader?.isMultiVolume == true ||
+                    archive.fileHeaders.any { it.isSplitBefore || it.isSplitAfter }
+            }
+        }.getOrDefault(false)
+        if (viaJunrar) return true
+    } else if (bytesRead >= 16 && RAR5_MAGIC.indices.all { header[it] == RAR5_MAGIC[it] }) {
+        var pos = 12 // skip 8-byte RAR5 magic + 4-byte CRC32
+        fun readVint(): Long? {
+            var result = 0L
+            var shift = 0
+            while (pos < bytesRead && shift < 64) {
+                val b = header[pos++].toInt() and 0xFF
+                result = result or ((b.toLong() and 0x7FL) shl shift)
+                if ((b and 0x80) == 0) return result
+                shift += 7
+            }
+            return null
+        }
+        val headerSize = readVint()
+        val headerType = readVint()
+        val headerFlags = readVint()
+        if (headerSize != null && headerType == 1L && headerFlags != null) {
+            if ((headerFlags and 0x01L) != 0L) {
+                readVint() // extra area size
+            }
+            val archiveFlags = readVint()
+            if (archiveFlags != null && (archiveFlags and 0x01L) != 0L) {
+                return true
+            }
+        }
+    }
+    return false
+}
+
 fun classifySourceFile(name: String, mimeType: String): SourceFileType? {
-    if (isRarFile(name, mimeType)) return null
-    val lowerName = name.lowercase(Locale.US)
-    val lowerMime = mimeType.lowercase(Locale.US)
-    return when {
-        lowerName.endsWith(".pdf") -> SourceFileType.PDF
-        lowerName.endsWith(".apkg") -> SourceFileType.APKG
-        lowerName.endsWith(".zip") -> SourceFileType.ZIP
-        lowerMime == "application/pdf" -> SourceFileType.PDF
-        lowerMime == "application/zip" || lowerMime == "application/x-zip-compressed" -> SourceFileType.ZIP
+    val lowerName = name.trim().lowercase(Locale.US)
+    if (isMultiPartRarFileName(lowerName)) return null
+    val ext = lowerName.substringAfterLast('.', missingDelimiterValue = "")
+    if (ext.isNotEmpty()) {
+        return when (ext) {
+            "pdf" -> SourceFileType.PDF
+            "apkg" -> SourceFileType.APKG
+            "txt" -> SourceFileType.TXT
+            "md", "markdown" -> SourceFileType.MD
+            "json" -> SourceFileType.JSON
+            "csv" -> SourceFileType.CSV
+            "docx" -> SourceFileType.DOCX
+            "zip" -> SourceFileType.ZIP
+            "rar" -> SourceFileType.RAR
+            "png" -> SourceFileType.PNG
+            "jpg", "jpeg" -> SourceFileType.JPG
+            else -> null
+        }
+    }
+    val lowerMime = mimeType.substringBefore(';').trim().lowercase(Locale.US)
+    return when (lowerMime) {
+        "application/pdf" -> SourceFileType.PDF
+        "text/plain" -> SourceFileType.TXT
+        "text/markdown", "text/x-markdown" -> SourceFileType.MD
+        "application/json", "text/json" -> SourceFileType.JSON
+        "text/csv", "text/comma-separated-values", "application/csv" -> SourceFileType.CSV
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" -> SourceFileType.DOCX
+        "application/zip", "application/x-zip-compressed" -> SourceFileType.ZIP
+        "application/x-rar-compressed", "application/vnd.rar", "application/rar" -> SourceFileType.RAR
+        "image/png" -> SourceFileType.PNG
+        "image/jpeg", "image/jpg" -> SourceFileType.JPG
         else -> null
     }
 }
@@ -203,7 +305,7 @@ class SourceLibraryRepository(
                                     sizeBytes = size
                                 )
                             )
-                        } else if (isRarFile(name, mime)) {
+                        } else if (isMultiPartRarFileName(name)) {
                             skippedRar++
                         } else {
                             skippedUnsupported++
@@ -231,16 +333,18 @@ class SourceLibraryRepository(
         streamOpener: (Uri) -> InputStream? = { contentResolver.openInputStream(it) },
         onProgress: (SourceImportProgress) -> Unit = {}
     ): SourceImportResult = withContext(Dispatchers.IO) {
-        if (isRarFile(candidate.name, candidate.mimeType)) {
+        if (isMultiPartRarFileName(candidate.name)) {
             return@withContext SourceImportResult.RefusedUnsupported(
                 name = candidate.name,
-                isRar = true
+                isRar = true,
+                message = SOURCE_MULTIPART_RAR_MESSAGE
             )
         }
         val fileType = classifySourceFile(candidate.name, candidate.mimeType)
             ?: return@withContext SourceImportResult.RefusedUnsupported(
                 name = candidate.name,
-                isRar = false
+                isRar = isRarFile(candidate.name, candidate.mimeType),
+                message = if (isRarFile(candidate.name, candidate.mimeType)) SOURCE_MULTIPART_RAR_MESSAGE else null
             )
 
         if (exceedsMaxFileSize(candidate.sizeBytes)) {
@@ -305,6 +409,16 @@ class SourceLibraryRepository(
                     }
                     dst.flush()
                 }
+            }
+
+            if (fileType == SourceFileType.RAR && isMultiPartRarFile(tempFile)) {
+                tempFile.delete()
+                finalFile.delete()
+                return@withContext SourceImportResult.RefusedUnsupported(
+                    name = candidate.name,
+                    isRar = true,
+                    message = SOURCE_MULTIPART_RAR_MESSAGE
+                )
             }
 
             if (tempFile.exists()) {

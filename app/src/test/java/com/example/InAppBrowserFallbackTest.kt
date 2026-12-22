@@ -1,6 +1,8 @@
 package com.example
 
+import android.app.Activity
 import android.app.Application
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -9,6 +11,8 @@ import android.os.Looper
 import android.os.Message
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -51,11 +55,14 @@ import com.example.ui.screens.InAppBrowserScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.isCancelledLoadError
 import com.example.ui.screens.launchDefaultBrowserFallback
+import com.example.ui.screens.resolveAcceptedMimeTypes
 import com.example.ui.screens.shouldShowGoogleSignInBanner
 import com.example.ui.theme.MedMasteryTheme
 import com.example.ui.util.ExternalLinkOpener
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -1339,6 +1346,226 @@ class InAppBrowserFallbackTest {
         assertEquals(2, shadowOf(wv2).reloadInvocations)
     }
 
+    @Test
+    fun `file chooser request opens document picker with accept types and delivers chosen content URIs`() {
+        composeRule.setContent {
+            MedMasteryTheme {
+                InAppBrowserScreen(
+                    initialUrl = "https://example.com/upload",
+                    onClose = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val webView = findWebView(composeRule.activity.window.decorView)!!
+        assertFalse(webView.settings.allowFileAccess)
+        assertFalse(webView.settings.allowContentAccess)
+        assertFalse(webView.settings.allowFileAccessFromFileURLs)
+        assertFalse(webView.settings.allowUniversalAccessFromFileURLs)
+
+        val chromeClient = shadowOf(webView).webChromeClient!!
+        val received = mutableListOf<Array<Uri>?>()
+        val callback = ValueCallback<Array<Uri>> { uris -> received.add(uris) }
+
+        var handled = false
+        composeRule.runOnUiThread {
+            handled = chromeClient.onShowFileChooser(
+                webView,
+                callback,
+                fakeFileChooserParams(arrayOf("application/pdf", ".png"))
+            )
+        }
+        composeRule.waitForIdle()
+
+        assertTrue(handled)
+        val started = shadowOf(composeRule.activity).nextStartedActivityForResult
+        assertNotNull(started)
+        assertEquals(Intent.ACTION_OPEN_DOCUMENT, started.intent.action)
+        assertTrue(started.intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false))
+        assertArrayEquals(
+            arrayOf("application/pdf", "image/png"),
+            started.intent.getStringArrayExtra(Intent.EXTRA_MIME_TYPES)
+        )
+
+        val uri1 = Uri.parse("content://com.example.docs/document/1")
+        val uri2 = Uri.parse("content://com.example.docs/document/2")
+        val resultIntent = Intent().apply {
+            clipData = ClipData.newRawUri("file1", uri1).apply {
+                addItem(ClipData.Item(uri2))
+            }
+        }
+
+        composeRule.runOnUiThread {
+            shadowOf(composeRule.activity).receiveResult(
+                started.intent,
+                Activity.RESULT_OK,
+                resultIntent
+            )
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(1, received.size)
+        assertArrayEquals(arrayOf(uri1, uri2), received[0])
+    }
+
+    @Test
+    fun `file chooser cancel passes null to callback without error`() {
+        composeRule.setContent {
+            MedMasteryTheme {
+                InAppBrowserScreen(
+                    initialUrl = "https://example.com/upload",
+                    onClose = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val webView = findWebView(composeRule.activity.window.decorView)!!
+        val chromeClient = shadowOf(webView).webChromeClient!!
+        val received = mutableListOf<Array<Uri>?>()
+        val callback = ValueCallback<Array<Uri>> { uris -> received.add(uris) }
+
+        var handled = false
+        composeRule.runOnUiThread {
+            handled = chromeClient.onShowFileChooser(
+                webView,
+                callback,
+                fakeFileChooserParams(emptyArray())
+            )
+        }
+        composeRule.waitForIdle()
+
+        assertTrue(handled)
+        val started = shadowOf(composeRule.activity).nextStartedActivityForResult
+        assertNotNull(started)
+        assertArrayEquals(
+            arrayOf("*/*"),
+            started.intent.getStringArrayExtra(Intent.EXTRA_MIME_TYPES)
+        )
+
+        composeRule.runOnUiThread {
+            shadowOf(composeRule.activity).receiveResult(
+                started.intent,
+                Activity.RESULT_CANCELED,
+                null
+            )
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(1, received.size)
+        assertNull(received[0])
+    }
+
+    @Test
+    fun `file chooser callback is cleared when browser closes so late results cannot invoke it`() {
+        var showBrowser by mutableStateOf(true)
+        var closeCallbacks = 0
+
+        composeRule.setContent {
+            MedMasteryTheme {
+                if (showBrowser) {
+                    InAppBrowserScreen(
+                        initialUrl = "https://example.com/upload",
+                        onClose = { closeCallbacks++ }
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        val webView = findWebView(composeRule.activity.window.decorView)!!
+        val chromeClient = shadowOf(webView).webChromeClient!!
+        val received = mutableListOf<Array<Uri>?>()
+        val callback = ValueCallback<Array<Uri>> { uris -> received.add(uris) }
+
+        composeRule.runOnUiThread {
+            assertTrue(
+                chromeClient.onShowFileChooser(
+                    webView,
+                    callback,
+                    fakeFileChooserParams(arrayOf("image/*"))
+                )
+            )
+        }
+        composeRule.waitForIdle()
+
+        val started1 = shadowOf(composeRule.activity).nextStartedActivityForResult
+        assertNotNull(started1)
+
+        // Tap close while composable is still mounted -> closeAllAndExit clears the callback
+        composeRule.onNodeWithTag("in_app_browser_close").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, closeCallbacks)
+
+        val lateUri = Uri.parse("content://com.example.docs/document/late")
+        composeRule.runOnUiThread {
+            shadowOf(composeRule.activity).receiveResult(
+                started1.intent,
+                Activity.RESULT_OK,
+                Intent().apply { data = lateUri }
+            )
+        }
+        composeRule.waitForIdle()
+        assertTrue(received.isEmpty())
+
+        // Also verify removing the composable completely (onDispose) clears any pending callback
+        showBrowser = false
+        composeRule.waitForIdle()
+        showBrowser = true
+        composeRule.waitForIdle()
+
+        val webView2 = findWebView(composeRule.activity.window.decorView)!!
+        val received2 = mutableListOf<Array<Uri>?>()
+        val callback2 = ValueCallback<Array<Uri>> { uris -> received2.add(uris) }
+
+        composeRule.runOnUiThread {
+            assertTrue(
+                shadowOf(webView2).webChromeClient!!.onShowFileChooser(
+                    webView2,
+                    callback2,
+                    fakeFileChooserParams(arrayOf("application/pdf"))
+                )
+            )
+        }
+        composeRule.waitForIdle()
+        val started2 = shadowOf(composeRule.activity).nextStartedActivityForResult
+        assertNotNull(started2)
+
+        showBrowser = false
+        composeRule.waitForIdle()
+
+        composeRule.runOnUiThread {
+            shadowOf(composeRule.activity).receiveResult(
+                started2.intent,
+                Activity.RESULT_OK,
+                Intent().apply { data = lateUri }
+            )
+        }
+        composeRule.waitForIdle()
+        assertTrue(received2.isEmpty())
+    }
+
+    @Test
+    fun `resolveAcceptedMimeTypes handles mime types extensions comma lists and fallback`() {
+        assertArrayEquals(arrayOf("*/*"), resolveAcceptedMimeTypes(null))
+        assertArrayEquals(arrayOf("*/*"), resolveAcceptedMimeTypes(emptyArray()))
+        assertArrayEquals(arrayOf("*/*"), resolveAcceptedMimeTypes(arrayOf("", "  ")))
+        assertArrayEquals(arrayOf("*/*"), resolveAcceptedMimeTypes(arrayOf("image/*", "*/*")))
+        assertArrayEquals(
+            arrayOf("application/pdf", "image/png"),
+            resolveAcceptedMimeTypes(arrayOf("application/pdf, .png"))
+        )
+        assertArrayEquals(
+            arrayOf("application/pdf", "image/jpeg"),
+            resolveAcceptedMimeTypes(arrayOf(".PDF", ".jpg", ".jpeg"))
+        )
+        assertArrayEquals(
+            arrayOf("*/*"),
+            resolveAcceptedMimeTypes(arrayOf(".unknownext"))
+        )
+    }
+
     private fun findAllWebViews(root: View): List<WebView> {
         val result = mutableListOf<WebView>()
         if (root is WebView) {
@@ -1352,6 +1579,20 @@ class InAppBrowserFallbackTest {
     }
 
     private fun findWebView(root: View): WebView? = findAllWebViews(root).firstOrNull()
+
+    private fun fakeFileChooserParams(
+        acceptTypes: Array<String>,
+        mode: Int = WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE
+    ): WebChromeClient.FileChooserParams {
+        return object : WebChromeClient.FileChooserParams() {
+            override fun getMode(): Int = mode
+            override fun getAcceptTypes(): Array<String> = acceptTypes
+            override fun isCaptureEnabled(): Boolean = false
+            override fun getTitle(): CharSequence? = null
+            override fun getFilenameHint(): String? = null
+            override fun createIntent(): Intent = Intent(Intent.ACTION_GET_CONTENT)
+        }
+    }
 
     private fun fakeRequest(url: String, isForMainFrame: Boolean): WebResourceRequest {
         val uri = Uri.parse(url)

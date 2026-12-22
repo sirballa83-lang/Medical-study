@@ -24,8 +24,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FolderZip
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Storage
@@ -61,17 +63,26 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.MedMasteryDatabase
+import com.example.data.local.SOURCE_IMAGE_NOT_SEARCHABLE_LABEL
+import com.example.data.local.SOURCE_MULTIPART_RAR_MESSAGE
 import com.example.data.local.SourceDocumentEntity
 import com.example.data.local.SourceFileCandidate
 import com.example.data.local.SourceFileType
 import com.example.data.local.SourceImportProgress
 import com.example.data.local.SourceImportResult
+import com.example.data.local.SourceIndexRecord
+import com.example.data.local.SourceIndexingJobState
+import com.example.data.local.SourceIndexingStatus
+import com.example.data.local.SourceIndexingStatusStore
+import com.example.data.local.SourceIndexingWorkManager
 import com.example.data.local.SourceLibraryRepository
 import com.example.data.local.classifySourceFile
 import com.example.data.local.exceedsMaxFileSize
 import com.example.data.local.formatSourceSize
+import com.example.data.local.isMultiPartRarFileName
 import com.example.data.local.isRarFile
 import com.example.data.local.needsLargeFileWarning
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -79,8 +90,19 @@ import java.util.Locale
 
 private val SOURCE_PICKER_MIMES = arrayOf(
     "application/pdf",
+    "text/plain",
+    "text/markdown",
+    "text/x-markdown",
+    "application/json",
+    "text/csv",
+    "text/comma-separated-values",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "application/zip",
     "application/x-zip-compressed",
+    "application/vnd.rar",
+    "application/x-rar-compressed",
+    "image/png",
+    "image/jpeg",
     "application/octet-stream"
 )
 
@@ -105,7 +127,8 @@ private data class PendingLargeSourceBatch(
 fun SourceLibraryScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    repositoryOverride: SourceLibraryRepository? = null
+    repositoryOverride: SourceLibraryRepository? = null,
+    statusStoreOverride: SourceIndexingStatusStore? = null
 ) {
     BackHandler(onBack = onBack)
 
@@ -117,8 +140,19 @@ fun SourceLibraryScreen(
             database = MedMasteryDatabase.getInstance(context)
         )
     }
+    val statusStore = remember(context, statusStoreOverride) {
+        statusStoreOverride ?: SourceIndexingStatusStore(context)
+    }
 
     val sources by repository.observeSources().collectAsStateWithLifecycle(initialValue = emptyList())
+    val jobStateFlow = remember(context) {
+        runCatching { SourceIndexingWorkManager.observeJobState(context) }
+            .getOrDefault(flowOf(SourceIndexingJobState()))
+    }
+    val indexingJobState by jobStateFlow.collectAsStateWithLifecycle(initialValue = SourceIndexingJobState())
+    val indexRecords = remember(sources, indexingJobState.isFinished, indexingJobState.isFailed, statusStore) {
+        statusStore.getAllRecords()
+    }
     var freeBytes by remember(repository) { mutableLongStateOf(repository.getAvailableFreeBytes()) }
     var activeProgress by remember { mutableStateOf<SourceImportProgress?>(null) }
     var banner by remember { mutableStateOf<SourceBannerMessage?>(null) }
@@ -173,9 +207,9 @@ fun SourceLibraryScreen(
                     is SourceImportResult.RefusedUnsupported -> {
                         failures.add(
                             if (result.isRar) {
-                                "\"${result.name}\": RAR files aren't supported yet. Use PDF, APKG, or ZIP."
+                                "\"${result.name}\": ${result.message ?: SOURCE_MULTIPART_RAR_MESSAGE}"
                             } else {
-                                "\"${result.name}\" is not a supported source type (PDF, APKG, or ZIP)."
+                                result.message ?: "\"${result.name}\" is not a supported source type."
                             }
                         )
                     }
@@ -233,11 +267,16 @@ fun SourceLibraryScreen(
 
         for (candidate in candidates) {
             when {
-                isRarFile(candidate.name, candidate.mimeType) -> {
-                    refusedNotes.add("\"${candidate.name}\": RAR files aren't supported yet. Use PDF, APKG, or ZIP.")
+                isMultiPartRarFileName(candidate.name) -> {
+                    refusedNotes.add("\"${candidate.name}\": $SOURCE_MULTIPART_RAR_MESSAGE")
                 }
                 classifySourceFile(candidate.name, candidate.mimeType) == null -> {
-                    refusedNotes.add("\"${candidate.name}\" is not supported. Choose PDF, APKG, or ZIP.")
+                    val detail = if (isRarFile(candidate.name, candidate.mimeType)) {
+                        SOURCE_MULTIPART_RAR_MESSAGE
+                    } else {
+                        "Unsupported type. Choose PDF, APKG, TXT, MD, JSON, CSV, DOCX, ZIP, single-part RAR, PNG, or JPG."
+                    }
+                    refusedNotes.add("\"${candidate.name}\": $detail")
                 }
                 exceedsMaxFileSize(candidate.sizeBytes) -> {
                     refusedNotes.add(
@@ -273,7 +312,7 @@ fun SourceLibraryScreen(
             banner = SourceBannerMessage(combinedNote, SourceBannerTone.ERROR)
         } else {
             banner = SourceBannerMessage(
-                "No supported PDF, APKG, or ZIP files were found.",
+                "No supported source files were found.",
                 SourceBannerTone.WARNING
             )
         }
@@ -305,7 +344,7 @@ fun SourceLibraryScreen(
                 val scan = repository.scanFolderTree(treeUri)
                 val notes = mutableListOf<String>()
                 if (scan.skippedRarCount > 0) {
-                    notes.add("Skipped ${scan.skippedRarCount} RAR ${if (scan.skippedRarCount == 1) "file" else "files"} (RAR not supported yet).")
+                    notes.add("Skipped ${scan.skippedRarCount} multi-part RAR ${if (scan.skippedRarCount == 1) "file" else "files"}. $SOURCE_MULTIPART_RAR_MESSAGE")
                 }
                 if (scan.skippedUnsupportedCount > 0) {
                     notes.add("Skipped ${scan.skippedUnsupportedCount} unsupported ${if (scan.skippedUnsupportedCount == 1) "file" else "files"}.")
@@ -359,7 +398,7 @@ fun SourceLibraryScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Personal PDF, APKG & ZIP reference files",
+                            text = "PDF, APKG, TXT, MD, JSON, CSV, DOCX, ZIP, RAR & Images",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -612,7 +651,7 @@ fun SourceLibraryScreen(
                                 style = MaterialTheme.typography.titleSmall
                             )
                             Text(
-                                text = "Import PDF, APKG, or ZIP files from your phone. Files over 1 GB show a warning; files over 3 GB are refused.",
+                                text = "Import PDF, APKG, TXT, MD, JSON, CSV, DOCX, ZIP, single-part RAR, or PNG/JPG images from your phone. Files over 1 GB show a warning; files over 3 GB are refused.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -624,6 +663,7 @@ fun SourceLibraryScreen(
                     SourceDocumentRowCard(
                         document = doc,
                         formattedDate = dateFormatter.format(Date(doc.importedAt)),
+                        indexRecord = indexRecords[doc.id],
                         onDeleteClick = { sourceToDelete = doc }
                     )
                 }
@@ -698,6 +738,7 @@ fun SourceLibraryScreen(
                         sourceToDelete = null
                         scope.launch {
                             repository.deleteSource(target)
+                            statusStore.removeRecord(target.id)
                             refreshFreeSpace()
                         }
                     },
@@ -725,16 +766,38 @@ fun SourceLibraryScreen(
 private fun SourceDocumentRowCard(
     document: SourceDocumentEntity,
     formattedDate: String,
+    indexRecord: SourceIndexRecord?,
     onDeleteClick: () -> Unit
 ) {
     val fileType = classifySourceFile(document.name, document.mimeType)
     val icon = when (fileType) {
         SourceFileType.PDF -> Icons.Default.PictureAsPdf
         SourceFileType.APKG -> Icons.Default.Style
-        SourceFileType.ZIP -> Icons.Default.FolderZip
+        SourceFileType.ZIP,
+        SourceFileType.RAR -> Icons.Default.FolderZip
+        SourceFileType.TXT,
+        SourceFileType.MD,
+        SourceFileType.JSON,
+        SourceFileType.CSV,
+        SourceFileType.DOCX -> Icons.Default.Description
+        SourceFileType.PNG,
+        SourceFileType.JPG -> Icons.Default.Image
         null -> Icons.Default.Storage
     }
     val badge = fileType?.badge ?: "FILE"
+    val statusNote = when {
+        fileType?.isImage == true -> {
+            indexRecord?.message?.takeIf { it.isNotBlank() } ?: SOURCE_IMAGE_NOT_SEARCHABLE_LABEL
+        }
+        indexRecord != null && indexRecord.message.isNotBlank() -> indexRecord.message
+        else -> null
+    }
+    val statusColor = when {
+        fileType?.isImage == true -> MaterialTheme.colorScheme.secondary
+        indexRecord?.status == SourceIndexingStatus.FAILED -> MaterialTheme.colorScheme.error
+        indexRecord?.status == SourceIndexingStatus.NEEDS_OCR -> MaterialTheme.colorScheme.secondary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -801,6 +864,14 @@ private fun SourceDocumentRowCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (!statusNote.isNullOrBlank()) {
+                    Text(
+                        text = statusNote,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = statusColor,
+                        modifier = Modifier.testTag("source_library_item_status_${document.id}")
+                    )
+                }
             }
             IconButton(
                 onClick = onDeleteClick,

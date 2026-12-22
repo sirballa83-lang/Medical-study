@@ -40,6 +40,8 @@ import com.example.data.local.MedMasteryDatabase
 import com.example.data.local.SourceChunkSearchHit
 import com.example.data.local.SourceIndexer
 import com.example.data.local.SourceIndexingJobState
+import com.example.data.local.SourceIndexingStatus
+import com.example.data.local.SourceIndexingStatusStore
 import com.example.data.local.SourceIndexingWorkManager
 
 @Composable
@@ -54,11 +56,22 @@ fun SourceIndexingPanel(
     val indexer = remember(context, database) {
         SourceIndexer.create(context, database)
     }
+    val statusStore = remember(context) { SourceIndexingStatusStore(context) }
     val jobState by SourceIndexingWorkManager.observeJobState(context)
         .collectAsStateWithLifecycle(initialValue = SourceIndexingJobState())
 
     var query by remember { mutableStateOf("") }
     var searchHits by remember { mutableStateOf<List<SourceChunkSearchHit>>(emptyList()) }
+    val detailNotes = remember(jobState.isFinished, jobState.isFailed, jobState.isRunning) {
+        statusStore.getAllRecords().values
+            .filter {
+                it.skippedEntries.isNotEmpty() ||
+                    it.status == SourceIndexingStatus.NOT_SEARCHABLE ||
+                    it.status == SourceIndexingStatus.FAILED
+            }
+            .mapNotNull { rec -> rec.message.takeIf { it.isNotBlank() } }
+            .distinct()
+    }
 
     LaunchedEffect(query, jobState.isFinished) {
         val trimmed = query.trim()
@@ -160,6 +173,17 @@ fun SourceIndexingPanel(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("source_indexing_status_text")
                 )
+            }
+
+            if (detailNotes.isNotEmpty() && !jobState.isRunning) {
+                detailNotes.forEachIndexed { idx, note ->
+                    Text(
+                        text = note,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("source_indexing_detail_$idx")
+                    )
+                }
             }
 
             OutlinedTextField(
