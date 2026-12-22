@@ -14,7 +14,9 @@ import android.os.Message
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -24,6 +26,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -194,6 +198,27 @@ fun InAppBrowserScreen(
 
     val tabs = remember { mutableStateListOf<BrowserTabState>() }
     var activeTabId by remember { mutableLongStateOf(-1L) }
+    var pendingFilePathCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
+    var pendingFileChooserTabId by remember { mutableStateOf<Long?>(null) }
+
+    fun clearPendingFileChooser() {
+        pendingFilePathCallback = null
+        pendingFileChooserTabId = null
+    }
+
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        val callback = pendingFilePathCallback
+        clearPendingFileChooser()
+        if (callback != null) {
+            if (uris.isEmpty()) {
+                callback.onReceiveValue(null)
+            } else {
+                callback.onReceiveValue(uris.toTypedArray())
+            }
+        }
+    }
 
     fun destroyTabWebView(tab: BrowserTabState) {
         if (tab.isDestroyed) return
@@ -253,8 +278,12 @@ fun InAppBrowserScreen(
         val idx = tabs.indexOfFirst { it.id == tabId }
         if (idx >= 0) {
             val removed = tabs.removeAt(idx)
+            if (pendingFileChooserTabId == tabId) {
+                clearPendingFileChooser()
+            }
             destroyTabWebView(removed)
             if (tabs.isEmpty()) {
+                clearPendingFileChooser()
                 activeTabId = -1L
                 latestOnClose()
             } else if (activeTabId == tabId) {
@@ -270,6 +299,7 @@ fun InAppBrowserScreen(
             runCatching { msg.sendToTarget() }
         }
         pendingTabRequest = null
+        clearPendingFileChooser()
         tabs.toList().forEach { tab ->
             destroyTabWebView(tab)
         }
@@ -460,6 +490,30 @@ fun InAppBrowserScreen(
                     if (window != null) {
                         val matchingTab = tabs.firstOrNull { it.webView === window } ?: tab
                         closeTab(matchingTab.id)
+                    }
+                }
+
+                override fun onShowFileChooser(
+                    webView: WebView?,
+                    filePathCallback: ValueCallback<Array<Uri>>?,
+                    fileChooserParams: FileChooserParams?
+                ): Boolean {
+                    if (filePathCallback == null) return false
+                    if (tab.isDestroyed) {
+                        filePathCallback.onReceiveValue(null)
+                        return true
+                    }
+                    pendingFilePathCallback?.onReceiveValue(null)
+                    pendingFilePathCallback = filePathCallback
+                    pendingFileChooserTabId = tab.id
+                    val acceptedMimeTypes = resolveAcceptedMimeTypes(fileChooserParams?.acceptTypes)
+                    return try {
+                        filePickerLauncher.launch(acceptedMimeTypes)
+                        true
+                    } catch (_: Exception) {
+                        clearPendingFileChooser()
+                        filePathCallback.onReceiveValue(null)
+                        true
                     }
                 }
             }
@@ -668,6 +722,7 @@ fun InAppBrowserScreen(
     val handleBack: () -> Unit = {
         val tab = activeTab
         if (tab == null) {
+            clearPendingFileChooser()
             latestOnClose()
         } else if (tab.webView?.canGoBack() == true) {
             tab.hasMainFrameError = false
@@ -689,6 +744,7 @@ fun InAppBrowserScreen(
                 runCatching { msg.sendToTarget() }
             }
             pendingTabRequest = null
+            clearPendingFileChooser()
             tabs.toList().forEach { tab ->
                 destroyTabWebView(tab)
             }
@@ -834,7 +890,7 @@ fun InAppBrowserScreen(
                 }
 
                 IconButton(
-                    onClick = latestOnClose,
+                    onClick = closeAllAndExit,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .testTag("in_app_browser_close")
@@ -1574,4 +1630,61 @@ internal fun handlePopupUri(context: Context, uri: Uri): Boolean {
         Toast.makeText(context, "This link type can't open in the app.", Toast.LENGTH_SHORT).show()
         true
     }
+}
+
+private val EXTENSION_MIME_FALLBACK = mapOf(
+    "pdf" to "application/pdf",
+    "png" to "image/png",
+    "jpg" to "image/jpeg",
+    "jpeg" to "image/jpeg",
+    "gif" to "image/gif",
+    "webp" to "image/webp",
+    "svg" to "image/svg+xml",
+    "txt" to "text/plain",
+    "csv" to "text/csv",
+    "json" to "application/json",
+    "xml" to "application/xml",
+    "html" to "text/html",
+    "zip" to "application/zip",
+    "doc" to "application/msword",
+    "docx" to "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "xls" to "application/vnd.ms-excel",
+    "xlsx" to "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "ppt" to "application/vnd.ms-powerpoint",
+    "pptx" to "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "mp3" to "audio/mpeg",
+    "wav" to "audio/wav",
+    "mp4" to "video/mp4"
+)
+
+internal fun resolveAcceptedMimeTypes(acceptTypes: Array<String>?): Array<String> {
+    if (acceptTypes.isNullOrEmpty()) return arrayOf("*/*")
+    val resolved = linkedSetOf<String>()
+    val mimeTypeMap = MimeTypeMap.getSingleton()
+    for (rawEntry in acceptTypes) {
+        for (rawToken in rawEntry.split(',')) {
+            val token = rawToken.trim().lowercase(Locale.US)
+            if (token.isEmpty()) continue
+            if (token == "*/*") return arrayOf("*/*")
+            if (token.startsWith('.')) {
+                val ext = token.removePrefix(".")
+                if (ext.isNotEmpty()) {
+                    val mime = mimeTypeMap.getMimeTypeFromExtension(ext)
+                        ?.lowercase(Locale.US)
+                        ?: EXTENSION_MIME_FALLBACK[ext]
+                    if (!mime.isNullOrBlank()) {
+                        resolved.add(mime)
+                    }
+                }
+            } else if (token.contains('/')) {
+                val slashIdx = token.indexOf('/')
+                val type = token.substring(0, slashIdx).trim()
+                val subtype = token.substring(slashIdx + 1).trim()
+                if (type.isNotEmpty() && subtype.isNotEmpty()) {
+                    resolved.add("$type/$subtype")
+                }
+            }
+        }
+    }
+    return if (resolved.isEmpty()) arrayOf("*/*") else resolved.toTypedArray()
 }

@@ -1,16 +1,21 @@
 package com.example.data.local
 
 import android.content.Context
+import org.json.JSONArray
 import org.json.JSONObject
 
 const val SOURCE_CHUNK_TARGET_CHARS = 1000
+const val SOURCE_PAGE_TARGET_CHARS = 3000
 const val SOURCE_NEEDS_OCR_LABEL = "needs OCR"
+const val SOURCE_IMAGE_NOT_SEARCHABLE_LABEL = "not searchable, OCR not added yet"
+const val SOURCE_MULTIPART_RAR_MESSAGE = "Select all parts together, for example part1 and part2."
 
 enum class SourceIndexingStatus(val label: String) {
     PENDING("Pending"),
     INDEXING("Indexing"),
     INDEXED("Indexed"),
     NEEDS_OCR(SOURCE_NEEDS_OCR_LABEL),
+    NOT_SEARCHABLE(SOURCE_IMAGE_NOT_SEARCHABLE_LABEL),
     SKIPPED("Skipped"),
     CANCELLED("Cancelled"),
     FAILED("Failed")
@@ -23,7 +28,8 @@ data class SourceIndexRecord(
     val pageCount: Int = 0,
     val chunkCount: Int = 0,
     val updatedAt: Long = 0L,
-    val message: String = ""
+    val message: String = "",
+    val skippedEntries: List<String> = emptyList()
 )
 
 object SourceTextChunker {
@@ -117,6 +123,61 @@ object SourceTextChunker {
         }
         return chunks
     }
+
+    /**
+     * Splits a large block of plain text into logical pages of roughly [pageTargetChars]
+     * characters so non-paginated formats (TXT, MD, JSON, CSV, DOCX, archive text entries)
+     * can be indexed into page-numbered chunks consistently with PDFs.
+     */
+    fun splitTextIntoLogicalPages(
+        rawText: String,
+        pageTargetChars: Int = SOURCE_PAGE_TARGET_CHARS
+    ): List<String> {
+        val safeTarget = pageTargetChars.coerceAtLeast(200)
+        val normalized = rawText.replace(lineBreaksRegex, "\n").trim()
+        if (normalized.isEmpty()) return emptyList()
+        if (normalized.length <= safeTarget) return listOf(normalized)
+
+        val pages = mutableListOf<String>()
+        var start = 0
+        val len = normalized.length
+        val minSplitOffset = (safeTarget * 2) / 3
+
+        while (start < len) {
+            val remaining = len - start
+            if (remaining <= safeTarget) {
+                val tail = normalized.substring(start).trim()
+                if (tail.isNotEmpty()) pages.add(tail)
+                break
+            }
+
+            val hardEnd = start + safeTarget
+            val minSplit = start + minSplitOffset
+            var splitPos = normalized.lastIndexOf("\n\n", hardEnd)
+            if (splitPos < minSplit) {
+                splitPos = normalized.lastIndexOf('\n', hardEnd)
+            }
+            if (splitPos < minSplit) {
+                splitPos = normalized.lastIndexOf(". ", hardEnd)
+                if (splitPos >= minSplit) splitPos += 1
+            }
+            if (splitPos < minSplit) {
+                splitPos = normalized.lastIndexOf(' ', hardEnd)
+            }
+            if (splitPos <= start) {
+                splitPos = hardEnd
+            }
+
+            val piece = normalized.substring(start, splitPos).trim()
+            if (piece.isNotEmpty()) pages.add(piece)
+
+            start = splitPos
+            while (start < len && normalized[start].isWhitespace()) {
+                start++
+            }
+        }
+        return pages
+    }
 }
 
 class SourceIndexingStatusStore(context: Context) {
@@ -129,6 +190,15 @@ class SourceIndexingStatusStore(context: Context) {
             val status = SourceIndexingStatus.entries.firstOrNull {
                 it.name == obj.optString("status")
             } ?: SourceIndexingStatus.PENDING
+            val skippedArr = obj.optJSONArray("skippedEntries")
+            val skipped = buildList {
+                if (skippedArr != null) {
+                    for (i in 0 until skippedArr.length()) {
+                        val name = skippedArr.optString(i).trim()
+                        if (name.isNotEmpty()) add(name)
+                    }
+                }
+            }
             SourceIndexRecord(
                 sourceId = sourceId,
                 status = status,
@@ -136,7 +206,8 @@ class SourceIndexingStatusStore(context: Context) {
                 pageCount = obj.optInt("pageCount", 0),
                 chunkCount = obj.optInt("chunkCount", 0),
                 updatedAt = obj.optLong("updatedAt", 0L),
-                message = obj.optString("message", "")
+                message = obj.optString("message", ""),
+                skippedEntries = skipped
             )
         }.getOrNull()
     }
@@ -152,6 +223,9 @@ class SourceIndexingStatusStore(context: Context) {
     }
 
     fun setRecord(record: SourceIndexRecord) {
+        val skippedJson = JSONArray().apply {
+            record.skippedEntries.forEach { put(it) }
+        }
         val json = JSONObject().apply {
             put("status", record.status.name)
             put("statusLabel", record.statusLabel)
@@ -159,6 +233,7 @@ class SourceIndexingStatusStore(context: Context) {
             put("chunkCount", record.chunkCount)
             put("updatedAt", record.updatedAt)
             put("message", record.message)
+            put("skippedEntries", skippedJson)
         }.toString()
         prefs.edit().putString(keyFor(record.sourceId), json).apply()
     }

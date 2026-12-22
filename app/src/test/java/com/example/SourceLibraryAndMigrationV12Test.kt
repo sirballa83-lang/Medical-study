@@ -19,6 +19,7 @@ import com.example.data.local.LibrarySummaryUiState
 import com.example.data.local.MedMasteryDatabase
 import com.example.data.local.SOURCE_COPY_CHUNK_BYTES
 import com.example.data.local.SOURCE_MAX_BYTES
+import com.example.data.local.SOURCE_MULTIPART_RAR_MESSAGE
 import com.example.data.local.SOURCE_WARN_BYTES
 import com.example.data.local.SourceFileCandidate
 import com.example.data.local.SourceImportProgress
@@ -294,7 +295,10 @@ class SourceLibraryAndMigrationV12Test {
         helper.close()
 
         val migratedDb = Room.databaseBuilder(context, MedMasteryDatabase::class.java, dbName)
-            .addMigrations(MedMasteryDatabase.MIGRATION_11_12)
+            .addMigrations(
+                MedMasteryDatabase.MIGRATION_11_12,
+                MedMasteryDatabase.MIGRATION_12_13
+            )
             .allowMainThreadQueries()
             .build()
 
@@ -448,18 +452,20 @@ class SourceLibraryAndMigrationV12Test {
             )
             assertTrue(tooLargeResult is SourceImportResult.RefusedTooLarge)
 
-            // 4. RAR is refused as unsupported
+            // 4. Multi-part RAR is refused with the multi-part prompt message
             val rarResult = repoHugeSpace.importCandidate(
                 candidate = SourceFileCandidate(
-                    uri = Uri.parse("content://test/archive.rar"),
-                    name = "archive.rar",
+                    uri = Uri.parse("content://test/archive.part1.rar"),
+                    name = "archive.part1.rar",
                     mimeType = "application/x-rar-compressed",
                     sizeBytes = 1024L
                 ),
-                streamOpener = { error("Stream must not be opened for RAR files") }
+                streamOpener = { error("Stream must not be opened for multi-part RAR files") }
             )
             assertTrue(rarResult is SourceImportResult.RefusedUnsupported)
-            assertTrue((rarResult as SourceImportResult.RefusedUnsupported).isRar)
+            val rarRefused = rarResult as SourceImportResult.RefusedUnsupported
+            assertTrue(rarRefused.isRar)
+            assertEquals(SOURCE_MULTIPART_RAR_MESSAGE, rarRefused.message)
         } finally {
             db.close()
         }
