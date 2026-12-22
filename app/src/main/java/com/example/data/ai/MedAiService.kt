@@ -17,6 +17,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.GenerateContentResponse
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.Schema
@@ -38,6 +39,8 @@ private const val TAG = "MedAiService"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val HIGH_THINKING_TIMEOUT_MS = 45_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
+internal const val SEARCH_HIGH_THINKING_REJECTED_MESSAGE =
+    "Search couldn't run with high thinking on this model. Turn off High thinking to use search."
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -842,6 +845,7 @@ class MedAiService {
                 maxOutputTokens = 8192
                 thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.LOW }
             },
+            tools = listOf(Tool.googleSearch()),
             systemInstruction = socraticDrillAndCaseSystemInstruction
         )
     }
@@ -884,6 +888,7 @@ class MedAiService {
                 maxOutputTokens = 8192
                 thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.LOW }
             },
+            tools = listOf(Tool.googleSearch()),
             systemInstruction = socraticDrillAndCaseSystemInstruction
         )
     }
@@ -901,12 +906,13 @@ class MedAiService {
         )
     }
 
-    suspend fun generateSocraticDrillCase(
+    internal fun buildSocraticDrillPrompt(
         topic: String,
         subjectTrack: SubjectTrack,
-        examTrack: ExamTrack
-    ): SocraticDrillCase {
-        val prompt = """
+        examTrack: ExamTrack,
+        libraryContext: String? = null
+    ): String {
+        val basePrompt = """
             Generate ONE third-order board-style clinical drill case calibrated to ${examTrack.label} (${subjectTrack.displayName}).
             Topic: $topic
 
@@ -923,18 +929,133 @@ class MedAiService {
             - Name guidelines with their year where known, or write "year not verified".
             - Never cite UpToDate; use "consistent with standard tertiary-reference teaching".
         """.trimIndent()
-
-        val jsonStr = runWithFallback(
-            primary = primaryDrillModel,
-            fallback = fallbackDrillModel,
-            primaryTimeoutMs = PRIMARY_TIMEOUT_MS
-        ) { model ->
-            val buffer = StringBuilder()
-            model.generateContentStream(prompt).collect { chunk ->
-                buffer.append(chunk.text.orEmpty())
-            }
-            buffer.toString()
+        val cleanLibraryContext = libraryContext?.trim().orEmpty()
+        if (cleanLibraryContext.isEmpty()) return basePrompt
+        return buildString {
+            append(basePrompt)
+            append("\n\nLIBRARY CONTEXT:\n")
+            append(cleanLibraryContext)
+            append("\n\nLibrary context instructions:\n")
+            append("- Cite the source name and page for each claim that comes from this block.\n")
+            append("- Do not name the diagnosis or the answer in the stem.")
         }
+    }
+
+    internal fun getPrimaryDrillModelForTest(): GenerativeModel = primaryDrillModel
+
+    internal fun getPrimaryCaseAnalysisModelForTest(): GenerativeModel = primaryCaseAnalysisModel
+
+    internal fun extractGroundingSourcesFromChunk(
+        chunk: GenerateContentResponse,
+        sourcesFound: MutableSet<String>
+    ) {
+        chunk.candidates.firstOrNull()?.groundingMetadata?.groundingChunks?.forEach { gChunk ->
+            val web = gChunk.web
+            val title = web?.title
+            val uri = web?.uri
+            if (!uri.isNullOrBlank()) {
+                sourcesFound.add(if (!title.isNullOrBlank()) "$title — $uri" else uri)
+            }
+        }
+    }
+
+    internal fun isCombinedSearchThinkingRejection(e: Throwable): Boolean {
+        val message = generateSequence(e) { it.cause }
+            .mapNotNull { it.message }
+            .joinToString(" ")
+            .lowercase()
+        if ("app check" in message) return false
+        if (e is TimeoutCancellationException || e is RequestTimeoutException || e is QuotaExceededException) {
+            return false
+        }
+        if (e is ServerException && (
+                TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
+                    TRANSIENT_SERVER_ERROR_PHRASES.any { it in message }
+                )
+        ) {
+            return false
+        }
+        val mentionsCombinedRejection = listOf(
+            "thinking",
+            "google_search",
+            "google search",
+            "search",
+            "grounding",
+            "tool",
+            "tools",
+            "response_mime_type",
+            "response_schema",
+            "unsupported",
+            "not supported",
+            "cannot be used",
+            "combination",
+            "invalid argument",
+            "invalid_argument",
+            "400"
+        ).any { it in message }
+        return mentionsCombinedRejection ||
+            (e is ServerException && NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message))
+    }
+
+    internal suspend fun <T> runDrillOrCaseWithGrounding(
+        primaryCall: suspend () -> T,
+        fallbackCall: suspend () -> T,
+        primaryTimeoutMs: Long = PRIMARY_TIMEOUT_MS
+    ): T {
+        try {
+            return withTimeout(primaryTimeoutMs) { primaryCall() }
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Primary drill/case model timed out after ${primaryTimeoutMs}ms; failing over", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (isCombinedSearchThinkingRejection(e)) {
+                Log.e(TAG, "Combined search/thinking request rejected by API: ${e.message}", e)
+                throw IllegalStateException(SEARCH_HIGH_THINKING_REJECTED_MESSAGE, e)
+            }
+            if (!isTransientAiFailure(e)) {
+                throw e
+            }
+            Log.w(TAG, "Primary drill/case model hit transient error; failing over", e)
+        }
+        return withTimeout(FALLBACK_TIMEOUT_MS) { fallbackCall() }
+    }
+
+    suspend fun generateSocraticDrillCase(
+        topic: String,
+        subjectTrack: SubjectTrack,
+        examTrack: ExamTrack,
+        libraryContext: String? = null
+    ): SocraticDrillCase {
+        val prompt = buildSocraticDrillPrompt(
+            topic = topic,
+            subjectTrack = subjectTrack,
+            examTrack = examTrack,
+            libraryContext = libraryContext
+        )
+
+        val (jsonStr, groundingSources) = runDrillOrCaseWithGrounding(
+            primaryCall = {
+                val buffer = StringBuilder()
+                val sourcesFound = linkedSetOf<String>()
+                primaryDrillModel.generateContentStream(prompt).collect { chunk ->
+                    buffer.append(chunk.text.orEmpty())
+                    extractGroundingSourcesFromChunk(chunk, sourcesFound)
+                }
+                buffer.toString() to sourcesFound.toList()
+            },
+            fallbackCall = {
+                val buffer = StringBuilder()
+                val sourcesFound = linkedSetOf<String>()
+                fallbackDrillModel.generateContentStream(prompt).collect { chunk ->
+                    buffer.append(chunk.text.orEmpty())
+                    extractGroundingSourcesFromChunk(chunk, sourcesFound)
+                }
+                buffer.toString() to sourcesFound.toList()
+            },
+            primaryTimeoutMs = PRIMARY_TIMEOUT_MS
+        )
 
         val json = JSONObject(jsonStr)
         val correct = json.optString("correctOption", "A").trim().uppercase().take(1)
@@ -971,16 +1092,18 @@ class MedAiService {
             threeWayDiscrimination = sanitizeUpToDateReferences(json.getString("threeWayDiscrimination").trim()),
             doseAndMonitoring = sanitizeUpToDateReferences(json.getString("doseAndMonitoring").trim()),
             pearl = sanitizeUpToDateReferences(json.getString("pearl").trim()),
-            guidelineSource = sanitizeUpToDateReferences(json.optString("guidelineSource", "").trim())
+            guidelineSource = sanitizeUpToDateReferences(json.optString("guidelineSource", "").trim()),
+            groundingSources = groundingSources
         )
     }
 
-    suspend fun analyzeClinicalCase(
+    internal fun buildCaseAnalysisPrompt(
         caseText: String,
         subjectTrack: SubjectTrack,
-        examTrack: ExamTrack
-    ): CaseAnalysisReport {
-        val prompt = """
+        examTrack: ExamTrack,
+        libraryContext: String? = null
+    ): String {
+        val basePrompt = """
             Analyze the following de-identified clinical case for a medical resident (${examTrack.label} · ${subjectTrack.displayName}).
             Return all 8 required sections with complete clinical rigor:
             1. triageAndRedFlags: Triage priority and red flags.
@@ -1000,18 +1123,51 @@ class MedAiService {
             DE-IDENTIFIED CASE:
             $caseText
         """.trimIndent()
-
-        val jsonStr = runWithFallback(
-            primary = primaryCaseAnalysisModel,
-            fallback = fallbackCaseAnalysisModel,
-            primaryTimeoutMs = PRIMARY_TIMEOUT_MS
-        ) { model ->
-            val buffer = StringBuilder()
-            model.generateContentStream(prompt).collect { chunk ->
-                buffer.append(chunk.text.orEmpty())
-            }
-            buffer.toString()
+        val cleanLibraryContext = libraryContext?.trim().orEmpty()
+        if (cleanLibraryContext.isEmpty()) return basePrompt
+        return buildString {
+            append(basePrompt)
+            append("\n\nLIBRARY CONTEXT:\n")
+            append(cleanLibraryContext)
+            append("\n\nLibrary context instructions:\n")
+            append("- Cite the source name and page for each claim that comes from this block.")
         }
+    }
+
+    suspend fun analyzeClinicalCase(
+        caseText: String,
+        subjectTrack: SubjectTrack,
+        examTrack: ExamTrack,
+        libraryContext: String? = null
+    ): CaseAnalysisReport {
+        val prompt = buildCaseAnalysisPrompt(
+            caseText = caseText,
+            subjectTrack = subjectTrack,
+            examTrack = examTrack,
+            libraryContext = libraryContext
+        )
+
+        val (jsonStr, groundingSources) = runDrillOrCaseWithGrounding(
+            primaryCall = {
+                val buffer = StringBuilder()
+                val sourcesFound = linkedSetOf<String>()
+                primaryCaseAnalysisModel.generateContentStream(prompt).collect { chunk ->
+                    buffer.append(chunk.text.orEmpty())
+                    extractGroundingSourcesFromChunk(chunk, sourcesFound)
+                }
+                buffer.toString() to sourcesFound.toList()
+            },
+            fallbackCall = {
+                val buffer = StringBuilder()
+                val sourcesFound = linkedSetOf<String>()
+                fallbackCaseAnalysisModel.generateContentStream(prompt).collect { chunk ->
+                    buffer.append(chunk.text.orEmpty())
+                    extractGroundingSourcesFromChunk(chunk, sourcesFound)
+                }
+                buffer.toString() to sourcesFound.toList()
+            },
+            primaryTimeoutMs = PRIMARY_TIMEOUT_MS
+        )
 
         val json = JSONObject(jsonStr)
         return CaseAnalysisReport(
@@ -1023,7 +1179,8 @@ class MedAiService {
             severityClassification = json.getString("severityClassification").trim(),
             managementPhasesWithTimeTargets = json.getString("managementPhasesWithTimeTargets").trim(),
             documentationSummary = json.getString("documentationSummary").trim(),
-            guidelineNotes = json.optString("guidelineNotes", "").trim()
+            guidelineNotes = json.optString("guidelineNotes", "").trim(),
+            groundingSources = groundingSources
         ).sanitized()
     }
 

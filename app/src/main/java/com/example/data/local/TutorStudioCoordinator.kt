@@ -39,7 +39,20 @@ class TutorStudioCoordinator(
     private val onLogWrongAnswer: suspend (WrongAnswerLogEntity) -> Unit = {},
     private val onSaveTutorCase: suspend (TutorCaseEntity) -> Unit = {},
     private val activeBlockProvider: () -> ActiveTestBlockState? = { null },
-    private val vignettesByIdProvider: () -> Map<String, VignetteEntity> = { emptyMap() }
+    private val vignettesByIdProvider: () -> Map<String, VignetteEntity> = { emptyMap() },
+    private val sourceLibraryRetriever: SourceLibraryRetriever? = null,
+    private val generateDrillCaseWithLibraryCall: (suspend (
+        topic: String,
+        subjectTrack: SubjectTrack,
+        examTrack: ExamTrack,
+        libraryContext: String?
+    ) -> SocraticDrillCase)? = null,
+    private val analyzeCaseWithLibraryCall: (suspend (
+        caseText: String,
+        subjectTrack: SubjectTrack,
+        examTrack: ExamTrack,
+        libraryContext: String?
+    ) -> CaseAnalysisReport)? = null
 ) {
     private val _drillState = MutableStateFlow<SocraticDrillUiState>(SocraticDrillUiState.Idle)
     val drillState: StateFlow<SocraticDrillUiState> = _drillState.asStateFlow()
@@ -111,7 +124,33 @@ class TutorStudioCoordinator(
 
         _drillState.value = SocraticDrillUiState.Loading(cleanTopic)
         try {
-            val rawCase = generateDrillCaseCall(cleanTopic, subjectTrack, examTrack)
+            val retrieval = sourceLibraryRetriever?.retrieveForQuestion(
+                question = cleanTopic,
+                topLimit = TOP_RETRIEVAL_CHUNKS_LIMIT
+            )
+            val matchingChunks = if (retrieval != null && retrieval.libraryHasIndexedChunks) {
+                retrieval.chunks
+            } else {
+                emptyList()
+            }
+            val libraryContext = if (matchingChunks.isNotEmpty()) {
+                formatChunksForPrompt(matchingChunks)
+            } else {
+                null
+            }
+            val librarySourceCount = matchingChunks.map { it.sourceId }.distinct().size
+            val libraryDisplayBlock = formatLibraryBlockForDisplay(matchingChunks)
+
+            val rawCase = if (generateDrillCaseWithLibraryCall != null) {
+                generateDrillCaseWithLibraryCall.invoke(
+                    cleanTopic,
+                    subjectTrack,
+                    examTrack,
+                    libraryContext
+                )
+            } else {
+                generateDrillCaseCall(cleanTopic, subjectTrack, examTrack)
+            }
             val sanitizedCase = rawCase.copy(
                 stem = sanitizeUpToDateReferences(rawCase.stem),
                 diagnosisAndMechanism = sanitizeUpToDateReferences(rawCase.diagnosisAndMechanism),
@@ -121,7 +160,9 @@ class TutorStudioCoordinator(
                 threeWayDiscrimination = sanitizeUpToDateReferences(rawCase.threeWayDiscrimination),
                 doseAndMonitoring = sanitizeUpToDateReferences(rawCase.doseAndMonitoring),
                 pearl = sanitizeUpToDateReferences(rawCase.pearl),
-                guidelineSource = sanitizeUpToDateReferences(rawCase.guidelineSource)
+                guidelineSource = sanitizeUpToDateReferences(rawCase.guidelineSource),
+                librarySourceCount = if (librarySourceCount > 0) librarySourceCount else rawCase.librarySourceCount,
+                libraryContextBlock = if (libraryDisplayBlock.isNotEmpty()) libraryDisplayBlock else rawCase.libraryContextBlock
             )
             _drillRemainingToday.value = quotaStore.recordRequestUsed(
                 QUOTA_KEY_SOCRATIC_DRILL,
@@ -245,8 +286,38 @@ class TutorStudioCoordinator(
 
         _caseAnalysisState.value = CaseAnalysisUiState.Loading
         try {
-            val rawReport = analyzeCaseCall(cleanText, subjectTrack, examTrack)
-            val sanitized = rawReport.sanitized()
+            val retrieval = sourceLibraryRetriever?.retrieveForQuestion(
+                question = cleanText,
+                topLimit = TOP_RETRIEVAL_CHUNKS_LIMIT
+            )
+            val matchingChunks = if (retrieval != null && retrieval.libraryHasIndexedChunks) {
+                retrieval.chunks
+            } else {
+                emptyList()
+            }
+            val libraryContext = if (matchingChunks.isNotEmpty()) {
+                formatChunksForPrompt(matchingChunks)
+            } else {
+                null
+            }
+            val librarySourceCount = matchingChunks.map { it.sourceId }.distinct().size
+            val libraryDisplayBlock = formatLibraryBlockForDisplay(matchingChunks)
+
+            val rawReport = if (analyzeCaseWithLibraryCall != null) {
+                analyzeCaseWithLibraryCall.invoke(
+                    cleanText,
+                    subjectTrack,
+                    examTrack,
+                    libraryContext
+                )
+            } else {
+                analyzeCaseCall(cleanText, subjectTrack, examTrack)
+            }
+            val sanitizedBase = rawReport.sanitized()
+            val sanitized = sanitizedBase.copy(
+                librarySourceCount = if (librarySourceCount > 0) librarySourceCount else sanitizedBase.librarySourceCount,
+                libraryContextBlock = if (libraryDisplayBlock.isNotEmpty()) libraryDisplayBlock else sanitizedBase.libraryContextBlock
+            )
             _caseRemainingToday.value = quotaStore.recordRequestUsed(
                 QUOTA_KEY_CASE_ANALYSIS,
                 DAILY_CASE_ANALYSIS_LIMIT,
@@ -286,6 +357,13 @@ class TutorStudioCoordinator(
     fun clearCaseAnalysisError() {
         if (_caseAnalysisState.value is CaseAnalysisUiState.Error) {
             _caseAnalysisState.value = CaseAnalysisUiState.Idle
+        }
+    }
+
+    private fun formatLibraryBlockForDisplay(chunks: List<RetrievedSourceChunk>): String {
+        if (chunks.isEmpty()) return ""
+        return chunks.take(10).joinToString("\n\n") { chunk ->
+            "${chunk.sourceName} · p. ${chunk.pageNumber}\n${chunk.text.trim()}"
         }
     }
 }
