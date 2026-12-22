@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -52,7 +53,9 @@ import com.example.data.model.DAILY_SOCRATIC_DRILL_LIMIT
 import com.example.data.model.SocraticDrillUiState
 import com.example.data.model.SubjectTrack
 import com.example.data.model.TEST_BLOCK_SPOILER_BLOCK_MESSAGE
+import com.example.data.model.formatTutorSourceLabel
 import com.example.data.model.sanitizeUpToDateReferences
+import com.example.ui.util.ExternalLinkOpener
 
 @Composable
 fun SocraticDrillPanel(
@@ -65,6 +68,7 @@ fun SocraticDrillPanel(
     modifier: Modifier = Modifier
 ) {
     var topicInput by remember { mutableStateOf("") }
+    val context = LocalContext.current
 
     LazyColumn(
         modifier = modifier
@@ -310,6 +314,23 @@ fun SocraticDrillPanel(
                                         modifier = Modifier.testTag("tutor_drill_verdict")
                                     )
 
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                        shape = MaterialTheme.shapes.extraSmall
+                                    ) {
+                                        Text(
+                                            text = formatTutorSourceLabel(
+                                                librarySourceCount = c.librarySourceCount,
+                                                groundingSourceCount = c.groundingSources.size
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier
+                                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                                .testTag("tutor_drill_source_label")
+                                        )
+                                    }
+
                                     StructuredSectionBlock(
                                         title = "DIAGNOSIS AND MECHANISM:",
                                         body = sanitizeUpToDateReferences(c.diagnosisAndMechanism),
@@ -342,11 +363,47 @@ fun SocraticDrillPanel(
                                         tag = "tutor_drill_section_pearl"
                                     )
 
-                                    if (c.guidelineSource.isNotBlank()) {
+                                    if (!isTestBlockActive && c.guidelineSource.isNotBlank()) {
                                         Text(
                                             text = "Source: ${sanitizeUpToDateReferences(c.guidelineSource)}",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.testTag("tutor_drill_guideline_notes")
+                                        )
+                                    }
+
+                                    if (!isTestBlockActive && c.libraryContextBlock.isNotBlank()) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                            shape = MaterialTheme.shapes.small,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("tutor_drill_library_block")
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Text(
+                                                    text = "LIBRARY CONTEXT",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                                Text(
+                                                    text = c.libraryContextBlock,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    if (!isTestBlockActive && c.groundingSources.isNotEmpty()) {
+                                        GroundingSourcesBlock(
+                                            sources = c.groundingSources,
+                                            tag = "tutor_drill_grounding_sources",
+                                            onOpenUrl = { url -> ExternalLinkOpener.open(context, url) }
                                         )
                                     }
 
@@ -558,6 +615,22 @@ fun CaseAnalysisPanel(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                Surface(
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    shape = MaterialTheme.shapes.extraSmall
+                                ) {
+                                    Text(
+                                        text = formatTutorSourceLabel(
+                                            librarySourceCount = r.librarySourceCount,
+                                            groundingSourceCount = r.groundingSources.size
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier
+                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                            .testTag("tutor_case_source_label")
+                                    )
+                                }
                                 StructuredSectionBlock("TRIAGE AND RED FLAGS", r.triageAndRedFlags, "case_sec_triage")
                                 StructuredSectionBlock("HISTORY", r.history, "case_sec_history")
                                 StructuredSectionBlock("EXAMINATION WITH VITAL SIGNS", r.examinationWithVitals, "case_sec_exam")
@@ -567,11 +640,47 @@ fun CaseAnalysisPanel(
                                 StructuredSectionBlock("MANAGEMENT PHASES WITH TIME TARGETS", r.managementPhasesWithTimeTargets, "case_sec_mgmt")
                                 StructuredSectionBlock("DOCUMENTATION SUMMARY", r.documentationSummary, "case_sec_doc")
 
-                                if (r.guidelineNotes.isNotBlank()) {
+                                if (!isTestBlockActive && r.guidelineNotes.isNotBlank()) {
                                     Text(
                                         text = "Guidelines: ${r.guidelineNotes}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.testTag("tutor_case_guideline_notes")
+                                    )
+                                }
+
+                                if (!isTestBlockActive && r.libraryContextBlock.isNotBlank()) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                        shape = MaterialTheme.shapes.small,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("tutor_case_library_block")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = "LIBRARY CONTEXT",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Text(
+                                                text = r.libraryContextBlock,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (!isTestBlockActive && r.groundingSources.isNotEmpty()) {
+                                    GroundingSourcesBlock(
+                                        sources = r.groundingSources,
+                                        tag = "tutor_case_grounding_sources",
+                                        onOpenUrl = { url -> ExternalLinkOpener.open(context, url) }
                                     )
                                 }
 
@@ -650,5 +759,68 @@ private fun StructuredSectionBlock(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface
         )
+    }
+}
+
+@Composable
+private fun GroundingSourcesBlock(
+    sources: List<String>,
+    tag: String,
+    onOpenUrl: (String) -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
+        shape = MaterialTheme.shapes.small,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(tag)
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = "SEARCH SOURCES",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onTertiaryContainer
+            )
+            sources.forEach { raw ->
+                val (label, url) = parseGroundingSourceEntry(raw)
+                Text(
+                    text = "• $label",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                )
+                if (url != null) {
+                    AssistChip(
+                        onClick = { onOpenUrl(url) },
+                        label = { Text("Open source") },
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun parseGroundingSourceEntry(raw: String): Pair<String, String?> {
+    val trimmed = raw.trim()
+    val sep = trimmed.indexOf(" — ")
+    return if (sep >= 0) {
+        val title = trimmed.substring(0, sep).trim().ifEmpty { trimmed }
+        val candidateUrl = trimmed.substring(sep + 3).trim()
+        val url = candidateUrl.takeIf {
+            it.startsWith("http://", ignoreCase = true) ||
+                it.startsWith("https://", ignoreCase = true)
+        }
+        title to url
+    } else if (
+        trimmed.startsWith("http://", ignoreCase = true) ||
+        trimmed.startsWith("https://", ignoreCase = true)
+    ) {
+        trimmed to trimmed
+    } else {
+        trimmed to null
     }
 }

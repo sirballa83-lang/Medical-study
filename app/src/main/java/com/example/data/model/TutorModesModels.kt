@@ -65,7 +65,10 @@ data class SocraticDrillCase(
     val threeWayDiscrimination: String,
     val doseAndMonitoring: String,
     val pearl: String,
-    val guidelineSource: String = ""
+    val guidelineSource: String = "",
+    val librarySourceCount: Int = 0,
+    val libraryContextBlock: String = "",
+    val groundingSources: List<String> = emptyList()
 ) {
     fun orderedExplanationAfterChoice(selectedLetter: String): String {
         val isCorrect = selectedLetter.equals(correctOption, ignoreCase = true)
@@ -102,7 +105,10 @@ data class CaseAnalysisReport(
     val severityClassification: String,
     val managementPhasesWithTimeTargets: String,
     val documentationSummary: String,
-    val guidelineNotes: String = ""
+    val guidelineNotes: String = "",
+    val librarySourceCount: Int = 0,
+    val libraryContextBlock: String = "",
+    val groundingSources: List<String> = emptyList()
 ) {
     fun sanitized(): CaseAnalysisReport = copy(
         triageAndRedFlags = sanitizeUpToDateReferences(triageAndRedFlags),
@@ -113,7 +119,10 @@ data class CaseAnalysisReport(
         severityClassification = sanitizeUpToDateReferences(severityClassification),
         managementPhasesWithTimeTargets = sanitizeUpToDateReferences(managementPhasesWithTimeTargets),
         documentationSummary = sanitizeUpToDateReferences(documentationSummary),
-        guidelineNotes = sanitizeUpToDateReferences(guidelineNotes)
+        guidelineNotes = sanitizeUpToDateReferences(guidelineNotes),
+        librarySourceCount = librarySourceCount,
+        libraryContextBlock = libraryContextBlock,
+        groundingSources = groundingSources
     )
 
     fun toCopyableText(): String = buildString {
@@ -157,6 +166,30 @@ sealed interface CaseAnalysisUiState {
 fun sanitizeUpToDateReferences(text: String): String {
     if (text.isBlank()) return text
     return UPTODATE_REGEX.replace(text, UPTODATE_REPLACEMENT_PHRASE)
+}
+
+fun formatTutorSourceLabel(librarySourceCount: Int): String =
+    if (librarySourceCount > 0) "Library: $librarySourceCount sources" else "Model only"
+
+fun formatTutorSourceLabel(
+    librarySourceCount: Int,
+    groundingSourceCount: Int
+): String {
+    val groundedPart = when {
+        groundingSourceCount == 1 -> "Grounded: 1 source"
+        groundingSourceCount > 1 -> "Grounded: $groundingSourceCount sources"
+        else -> null
+    }
+    return when {
+        librarySourceCount > 0 && groundedPart != null ->
+            "Library: $librarySourceCount sources · $groundedPart"
+        librarySourceCount > 0 ->
+            "Library: $librarySourceCount sources"
+        groundedPart != null ->
+            groundedPart
+        else ->
+            "Model only"
+    }
 }
 
 fun formatWrongAnswerPipeEntry(

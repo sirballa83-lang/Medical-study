@@ -43,6 +43,7 @@ import com.example.data.local.LibraryImportOutcome
 import com.example.data.local.LibrarySummaryCoordinator
 import com.example.data.local.LibrarySummaryUiState
 import com.example.data.local.LibraryUriInspection
+import com.example.data.local.MedMasteryDatabase
 import com.example.data.local.MedRepository
 import com.example.data.local.NotebookNoteEntity
 import com.example.data.local.PdfDocumentSession
@@ -58,6 +59,7 @@ import com.example.data.local.SeedNotebookData
 import com.example.data.local.SendToAiCoordinator
 import com.example.data.local.SendToAiDispatchResult
 import com.example.data.local.SendToAiUiState
+import com.example.data.local.SourceLibraryRetriever
 import com.example.data.local.StudyPreferencesStore
 import com.example.data.local.SummaryQuotaStore
 import com.example.data.local.TopicTreeLoader
@@ -356,7 +358,26 @@ class MedMasteryViewModel(
                 repository.saveTutorCase(tutorCase)
             },
             activeBlockProvider = { _activeBlockState.value },
-            vignettesByIdProvider = { vignettes.value.associateBy { it.id } }
+            vignettesByIdProvider = { vignettes.value.associateBy { it.id } },
+            sourceLibraryRetriever = SourceLibraryRetriever.fromDatabase(
+                MedMasteryDatabase.getInstance(appContext)
+            ),
+            generateDrillCaseWithLibraryCall = { topic, subject, exam, libraryContext ->
+                aiService.generateSocraticDrillCase(
+                    topic = topic,
+                    subjectTrack = subject,
+                    examTrack = exam,
+                    libraryContext = libraryContext
+                )
+            },
+            analyzeCaseWithLibraryCall = { caseText, subject, exam, libraryContext ->
+                aiService.analyzeClinicalCase(
+                    caseText = caseText,
+                    subjectTrack = subject,
+                    examTrack = exam,
+                    libraryContext = libraryContext
+                )
+            }
         )
     }
 
