@@ -87,11 +87,27 @@ object ClinicalAmbiguityEngine {
         return when {
             listOf("most likely diagnosis", "underlying diagnosis", "cause of", "most likely pathogen", "most likely etiology").any { it in lower } ->
                 QuestionIntent.DIAGNOSIS
-            listOf("diagnostic", "confirm", "confirmatory", "most accurate test", "which test", "which investigation", "gold standard", "imaging", "culture", "biopsy", "workup").any { it in lower } ->
+            listOf("pathophysiology", "pathophysiologic").any { it in lower } ->
+                QuestionIntent.PATHOPHYSIOLOGY
+            listOf("mechanism of", "molecular mechanism", "underlying mechanism", "pharmacologic mechanism", "how does this").any { it in lower } ->
+                QuestionIntent.MECHANISM
+            listOf("treatment response", "response to therapy", "response to treatment", "assess response", "indicator of response", "evidence of response").any { it in lower } ->
+                QuestionIntent.TREATMENT_RESPONSE
+            listOf("interpret", "what does this finding", "what do these results", "explain the finding").any { it in lower } ->
+                QuestionIntent.INTERPRETATION
+            listOf("confirmatory test", "gold standard", "most accurate confirmatory", "best test to confirm", "definitive test", "definitive diagnostic test").any { it in lower } ->
+                QuestionIntent.CONFIRMATORY_INVESTIGATION
+            listOf("diagnostic", "confirm", "confirmatory", "most accurate test", "which test", "which investigation", "imaging", "culture", "biopsy", "workup").any { it in lower } ->
                 QuestionIntent.INVESTIGATION
+            listOf("long-term", "long term", "maintenance therapy", "maintenance regimen", "chronic management", "outpatient follow-up regimen").any { it in lower } ->
+                QuestionIntent.LONG_TERM_MANAGEMENT
+            listOf("initial stabilization", "immediate stabilization", "first stabilization", "resuscit", "stabilize the patient").any { it in lower } ->
+                QuestionIntent.INITIAL_STABILIZATION
             listOf("initial management", "most appropriate initial", "immediate step", "first step", "stabiliz", "initial empiric", "initial treatment", "initial therapy", "initial regimen", "which treatment should be started").any { it in lower } ->
                 QuestionIntent.INITIAL_MANAGEMENT
-            listOf("definitive", "long-term management", "maintenance therapy", "curative").any { it in lower } ->
+            listOf("which medication", "which drug", "most appropriate antibiotic", "most appropriate pharmacotherapy", "most appropriate agent", "best medication", "best drug").any { it in lower } ->
+                QuestionIntent.MEDICATION_SELECTION
+            listOf("definitive", "curative").any { it in lower } ->
                 QuestionIntent.DEFINITIVE_TREATMENT
             listOf("complication", "adverse effect", "toxicity", "treatment failure", "resistant", "resistance").any { it in lower } ->
                 QuestionIntent.COMPLICATION
@@ -105,6 +121,26 @@ object ClinicalAmbiguityEngine {
                 QuestionIntent.NEXT_BEST_STEP
             else -> QuestionIntent.UNSPECIFIED
         }
+    }
+
+    internal fun areIntentsCompatible(inferred: QuestionIntent, declared: QuestionIntent): Boolean {
+        if (inferred == QuestionIntent.UNSPECIFIED || declared == QuestionIntent.UNSPECIFIED) return true
+        if (inferred == declared) return true
+        if (inferred == QuestionIntent.NEXT_BEST_STEP &&
+            declared in setOf(
+                QuestionIntent.INITIAL_MANAGEMENT,
+                QuestionIntent.INITIAL_STABILIZATION,
+                QuestionIntent.INVESTIGATION,
+                QuestionIntent.CONFIRMATORY_INVESTIGATION,
+                QuestionIntent.MEDICATION_SELECTION
+            )
+        ) return true
+        val pair = setOf(inferred, declared)
+        return pair == setOf(QuestionIntent.INVESTIGATION, QuestionIntent.CONFIRMATORY_INVESTIGATION) ||
+            pair == setOf(QuestionIntent.INITIAL_MANAGEMENT, QuestionIntent.INITIAL_STABILIZATION) ||
+            pair == setOf(QuestionIntent.DEFINITIVE_TREATMENT, QuestionIntent.MEDICATION_SELECTION) ||
+            pair == setOf(QuestionIntent.INITIAL_MANAGEMENT, QuestionIntent.MEDICATION_SELECTION) ||
+            pair == setOf(QuestionIntent.MECHANISM, QuestionIntent.PATHOPHYSIOLOGY)
     }
 
     fun analyzeDrillCase(
@@ -171,12 +207,7 @@ object ClinicalAmbiguityEngine {
         }
 
         // Rule 2: Intent vs lead-in conflict
-        if (inferredIntent != QuestionIntent.UNSPECIFIED &&
-            drillCase.questionIntent != QuestionIntent.UNSPECIFIED &&
-            inferredIntent != drillCase.questionIntent &&
-            !(inferredIntent == QuestionIntent.NEXT_BEST_STEP &&
-                drillCase.questionIntent in setOf(QuestionIntent.INITIAL_MANAGEMENT, QuestionIntent.INVESTIGATION))
-        ) {
+        if (!areIntentsCompatible(inferredIntent, drillCase.questionIntent)) {
             warnings.add(
                 "Lead-in suggests '${inferredIntent.label}' while declared intent is '${drillCase.questionIntent.label}'."
             )
@@ -202,15 +233,16 @@ object ClinicalAmbiguityEngine {
             }
         }
 
-        // Rule 4: Presumptive diagnosis vs confirmed diagnosis confusion check
+        // Rule 4: Presumptive diagnosis vs confirmed diagnosis confusion check.
+        // AFB smear positivity alone does NOT definitively confirm M. tuberculosis (NTM possible; no rifampin DST).
         val lowerStem = cleanStem.lowercase(Locale.US)
         val hasTbSuspectNoMicroConfirm =
-            (listOf("tuberculosis", "tb ", "cough", "hemoptysis", "night sweats", "upper lobe", "cavitary").count { it in lowerStem } >= 2) &&
-                !listOf("xpert", "genexpert", "mtb detected", "culture positive", "afb positive", "smear positive").any { it in lowerStem }
+            (listOf("tuberculosis", "tb ", "cough", "hemoptysis", "night sweats", "upper lobe", "cavitary", "afb positive", "smear positive").count { it in lowerStem } >= 2) &&
+                !ClinicalCorrectnessValidator.hasMtbSpecificConfirmation(cleanStem)
         val resolvedCertainty = if (hasTbSuspectNoMicroConfirm &&
             drillCase.clinicalCertainty == ClinicalCertainty.CONFIRMED_DIAGNOSIS
         ) {
-            warnings.add("Presumptive TB presentation without microbiologic confirmation downgraded from CONFIRMED to PROBABLE_DIAGNOSIS.")
+            warnings.add("Presumptive TB presentation (including AFB smear alone without MTB-specific molecular/culture confirmation) downgraded from CONFIRMED to PROBABLE_DIAGNOSIS.")
             ClinicalCertainty.PROBABLE_DIAGNOSIS
         } else {
             drillCase.clinicalCertainty
@@ -233,7 +265,7 @@ object ClinicalAmbiguityEngine {
             .orEmpty()
         if (resolvedLeadIn.isNotBlank() && declaredIntent == QuestionIntent.INITIAL_MANAGEMENT) {
             val looksPurelyDiagnostic = listOf("order ", "obtain ", "send sputum", "perform biopsy", "ct scan").any { it in selectedCorrectText } &&
-                !listOf("start", "initiate", "administer", "give", "isolate", "oxygen", "fluid", "aspirin", "antibiotic", "rize", "rhze").any { it in selectedCorrectText }
+                !listOf("start", "initiate", "administer", "give", "isolate", "oxygen", "fluid", "aspirin", "antibiotic", "ripe", "rhze").any { it in selectedCorrectText }
             if (looksPurelyDiagnostic) {
                 warnings.add("Question asks for initial treatment/management, yet keyed option ($normalizedCorrect) appears diagnostic.")
                 if (status == AmbiguityStatus.VALID_SINGLE_BEST_ANSWER) {
@@ -263,6 +295,40 @@ object ClinicalAmbiguityEngine {
         drillCase.defensibleOptions.forEach {
             val up = it.trim().uppercase(Locale.US)
             if (up in setOf("A", "B", "C", "D", "E")) defensible.add(up)
+        }
+
+        // Delegate shared answer-key consistency, medication safety, and TB proportionality checks
+        val correctness = ClinicalCorrectnessValidator.validateDrillCase(
+            drillCase = drillCase.copy(
+                questionLeadIn = resolvedLeadIn,
+                questionIntent = declaredIntent,
+                clinicalCertainty = resolvedCertainty,
+                isGroundingFallback = finalFallback
+            )
+        )
+        correctness.findings.forEach { finding ->
+            if (finding.severity == ValidationSeverity.CRITICAL) {
+                if (finding.code in setOf(
+                        "AUDIT_VERDICT_KEY_MISMATCH",
+                        "MULTIPLE_OPTIONS_MARKED_CORRECT",
+                        "EXPLANATION_KEY_CONTRADICTION",
+                        "CONTRAINDICATION_RECOMMENDED",
+                        "MUTUALLY_INCOMPATIBLE_DISPOSITION",
+                        "TB_AFB_SMEAR_NOT_DEFINITIVE",
+                        "IMPLAUSIBLE_CLINICAL_FINDING",
+                        "ANSWER_LETTER_LEAKED",
+                        "NO_DEFENSIBLE_ANSWER_EMERGENCY",
+                        "UNSAFE_KEY_IN_EMERGENCY"
+                    )
+                ) {
+                    structuralErrors.add("${finding.summaryLabel}: ${finding.detail}")
+                }
+            }
+            if (finding.severity != ValidationSeverity.INFO &&
+                finding.code !in setOf("MISSING_WEIGHT", "MISSING_RENAL_FUNCTION", "DOSE_UNVERIFIED_BY_EVIDENCE")
+            ) {
+                warnings.add("${finding.summaryLabel}: ${finding.detail}")
+            }
         }
 
         val isVerified = structuralErrors.isEmpty() &&
@@ -313,9 +379,17 @@ object ClinicalAmbiguityEngine {
         if (report.managementPhasesWithTimeTargets.isBlank()) structuralErrors.add("Missing managementPhasesWithTimeTargets.")
         if (report.documentationSummary.isBlank()) structuralErrors.add("Missing documentationSummary.")
 
+        val missingAssessment = ClinicalCorrectnessValidator.validateMissingVariablesAndSeverity(
+            inputText = cleanInput,
+            outputText = "${report.severityClassification}\n${report.managementPhasesWithTimeTargets}"
+        )
         val missingVars = mutableListOf<String>()
         if (!VITALS_REGEX.containsMatchIn(cleanInput)) {
             missingVars.add("vital signs (BP, HR, RR, Temp, SpO2)")
+        } else {
+            missingAssessment.missingVariables.filter {
+                it in setOf("blood pressure (BP)", "heart rate (HR)", "respiratory rate (RR)", "oxygen saturation (SpO2)", "temperature", "mental status / GCS")
+            }.forEach { missingVars.add(it) }
         }
         if (!WEIGHT_SUPPLIED_REGEX.containsMatchIn(cleanInput) &&
             WEIGHT_BASED_DOSE_REGEX.containsMatchIn(report.managementPhasesWithTimeTargets)
@@ -328,16 +402,45 @@ object ClinicalAmbiguityEngine {
         ) {
             missingVars.add("baseline renal function / Cr / eGFR")
         }
+        missingAssessment.missingVariables.filter { it == "pregnancy status" }.forEach {
+            missingVars.add(it)
+        }
 
-        // Guard against fabricated CTAS/ESI/NEWS2/CURB-65/qSOFA score when vitals/labs are missing
+        // Guard against fabricated CTAS/ESI/NEWS2/CURB-65/qSOFA/SOFA score when required vitals/labs are missing
         var adjustedSeverity = report.severityClassification
-        if (!VITALS_REGEX.containsMatchIn(cleanInput) &&
-            SEVERITY_SCORE_REGEX.containsMatchIn(report.severityClassification) &&
+        val hasBlockedScore = missingAssessment.blockedFormalScores.isNotEmpty() ||
+            (!VITALS_REGEX.containsMatchIn(cleanInput) && SEVERITY_SCORE_REGEX.containsMatchIn(report.severityClassification))
+        if (hasBlockedScore &&
             !report.severityClassification.contains(INSUFFICIENT_SEVERITY_STATEMENT, ignoreCase = true)
         ) {
-            warnings.add("Severity score claimed despite missing vitals/inputs in submitted case.")
-            adjustedSeverity = "$INSUFFICIENT_SEVERITY_STATEMENT\n\nNeeded variables before formal scoring: ${missingVars.joinToString(", ").ifBlank { "complete vital signs and organ-dysfunction labs" }}.\n\n[Review note]: ${report.severityClassification}"
+            val blockedLabel = missingAssessment.blockedFormalScores.joinToString(", ").ifBlank { "formal score" }
+            warnings.add("Severity score ($blockedLabel) claimed despite missing required vitals/inputs in submitted case.")
+            adjustedSeverity = "$INSUFFICIENT_SEVERITY_STATEMENT\n\nNeeded variables before formal scoring: ${missingVars.distinct().joinToString(", ").ifBlank { "complete vital signs and organ-dysfunction labs" }}.\n\n[Review note]: ${report.severityClassification}"
         }
+
+        val caseCorrectness = ClinicalCorrectnessValidator.validateCaseAnalysis(
+            caseInput = cleanInput,
+            severityText = adjustedSeverity,
+            managementText = report.managementPhasesWithTimeTargets,
+            fullOutputText = report.copy(severityClassification = adjustedSeverity).toCopyableText(),
+            provenance = report.evidenceProvenance,
+            differentialText = report.differential
+        )
+        caseCorrectness.findings
+            .filter { it.severity != ValidationSeverity.INFO && it.code != "MISSING_ESSENTIAL_VARIABLES" }
+            .forEach { finding ->
+                warnings.add("${finding.summaryLabel}: ${finding.detail}")
+                if (finding.severity == ValidationSeverity.CRITICAL &&
+                    finding.code in setOf(
+                        "STABILITY_OVERCLAIMED_WITHOUT_VITALS",
+                        "EMERGENCY_STABILIZATION_MISSING",
+                        "NEGATIVE_TEST_EXCLUSION_OVERCLAIM",
+                        "IMPLAUSIBLE_CLINICAL_FINDING"
+                    )
+                ) {
+                    structuralErrors.add("${finding.summaryLabel}: ${finding.detail}")
+                }
+            }
 
         var status = report.ambiguityStatus
         val finalFallback = groundingFallbackUsed || report.isGroundingFallback
@@ -351,7 +454,7 @@ object ClinicalAmbiguityEngine {
         }
 
         val missingNote = report.missingVariablesNote.ifBlank {
-            if (missingVars.isEmpty()) "" else "Missing from input: ${missingVars.joinToString(", ")}. Do not assume or fabricate these values."
+            if (missingVars.isEmpty()) "" else "Missing from input: ${missingVars.distinct().joinToString(", ")}. Do not assume or fabricate these values."
         }
 
         val certaintySummary = report.clinicalCertaintySummary.ifBlank {
@@ -429,7 +532,7 @@ object ClinicalAmbiguityEngine {
             if (isUnsafe) return@forEach
 
             val isDx = listOf("xpert", "genexpert", "mtb", "molecular", "sputum", "afb", "culture", "ctpa", "ecg", "troponin", "lactate", "ultrasound", "biopsy").any { it in lower }
-            val isTxOrCtrl = listOf("isolat", "airborne", "mask", "start", "initiate", "empiric", "rhze", "rize", "anti-tb", "antibiotic", "heparin", "aspirin", "crystalloid", "fluid", "insulin", "oxytocin", "magnesium").any { it in lower }
+            val isTxOrCtrl = listOf("isolat", "airborne", "mask", "start", "initiate", "empiric", "rhze", "ripe", "anti-tb", "antibiotic", "heparin", "aspirin", "crystalloid", "fluid", "insulin", "oxytocin", "magnesium").any { it in lower }
 
             if (isDx && !isTxOrCtrl) diagnosticOpts.add(letter)
             if (isTxOrCtrl && !isDx) therapeuticOrControlOpts.add(letter)

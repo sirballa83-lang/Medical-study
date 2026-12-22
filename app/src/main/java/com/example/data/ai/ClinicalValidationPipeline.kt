@@ -75,10 +75,24 @@ object ClinicalValidationPipeline {
                 combinedSources,
                 usedFallback
             )
-            ClinicalAmbiguityEngine.analyzeDrillCase(
+            val rechecked = ClinicalAmbiguityEngine.analyzeDrillCase(
                 drillCase = parsedRepair,
                 groundingFallbackUsed = usedFallback
-            ).validatedCase
+            )
+            if (rechecked.structuralErrors.isNotEmpty()) {
+                rechecked.validatedCase.copy(
+                    isClinicallyVerified = false,
+                    ambiguityStatus = if (rechecked.validatedCase.ambiguityStatus == AmbiguityStatus.VALID_SINGLE_BEST_ANSWER) {
+                        AmbiguityStatus.REQUIRES_GUIDELINE_VERIFICATION
+                    } else {
+                        rechecked.validatedCase.ambiguityStatus
+                    },
+                    clinicalValidationWarnings = (rechecked.validatedCase.clinicalValidationWarnings +
+                        rechecked.structuralErrors.map { "Unresolved after repair: $it" }).distinct()
+                )
+            } else {
+                rechecked.validatedCase
+            }
         }.getOrElse {
             firstCheck.validatedCase.copy(
                 isClinicallyVerified = false,
@@ -117,7 +131,8 @@ object ClinicalValidationPipeline {
             return attachCaseProvenance(
                 report = annotateCaseFallbackIfNeeded(firstCheck.validatedReport),
                 usedFallback = usedFallback,
-                libraryContext = libraryContext
+                libraryContext = libraryContext,
+                caseText = caseText
             )
         }
 
@@ -143,11 +158,35 @@ object ClinicalValidationPipeline {
                 combinedSources,
                 usedFallback
             )
-            ClinicalAmbiguityEngine.analyzeCaseReport(
+            val rechecked = ClinicalAmbiguityEngine.analyzeCaseReport(
                 caseText = caseText,
                 report = parsedRepair,
                 groundingFallbackUsed = usedFallback
-            ).validatedReport
+            )
+            if (rechecked.structuralErrors.isNotEmpty()) {
+                rechecked.validatedReport.copy(
+                    validationWarnings = (rechecked.validatedReport.validationWarnings +
+                        rechecked.structuralErrors.map { "Unresolved after repair: $it" }).distinct()
+                )
+            } else {
+                val preservedPriorWarnings = firstCheck.validatedReport.validationWarnings.filter { prior ->
+                    prior.startsWith("Stability overclaim") ||
+                        prior.startsWith("Immediate stabilization missing") ||
+                        prior.startsWith("Overstated negative-test exclusion") ||
+                        prior.startsWith("Severity score")
+                }
+                val stillRelevant = preservedPriorWarnings.filter { prior ->
+                    rechecked.validatedReport.validationWarnings.any { it == prior }
+                }
+                if (stillRelevant.isNotEmpty()) {
+                    rechecked.validatedReport.copy(
+                        validationWarnings = (rechecked.validatedReport.validationWarnings +
+                            stillRelevant.map { "Unresolved after repair: $it" }).distinct()
+                    )
+                } else {
+                    rechecked.validatedReport
+                }
+            }
         }.getOrElse {
             firstCheck.validatedReport.copy(
                 validationWarnings = (firstCheck.validatedReport.validationWarnings +
@@ -158,7 +197,8 @@ object ClinicalValidationPipeline {
         return attachCaseProvenance(
             report = annotateCaseFallbackIfNeeded(repairedReport),
             usedFallback = usedFallback,
-            libraryContext = libraryContext
+            libraryContext = libraryContext,
+            caseText = caseText
         )
     }
 
@@ -215,12 +255,13 @@ object ClinicalValidationPipeline {
             append("\nDefects detected during clinical validation:\n")
             append(defects.joinToString("\n") { "- $it" })
             append("\n\nRepair rules:\n")
-            append("1. Preserve original clinical topic, question intent, and all retrieved local library citations (source name, page number, chunk ID, guideline tier).\n")
+            append("1. Preserve original clinical topic, question intent, reasoningLevel, progressive hints (`hint1`..`hint4`), external evidence metadata, and all retrieved local library citations (source name, page number, chunk ID, guideline tier).\n")
             append("2. Keep local retrieved library sources strictly distinct from live external Google Search grounding. Do NOT fabricate citations, guideline years, page numbers, chapter numbers, or drug doses (write \"year not verified\" or \"not verified [CHECK]\" if uncertain).\n")
-            append("3. Ensure `questionLeadIn` is an explicit board-style question matching `questionIntent`, and ensure `stem` ends with that explicit question without revealing the diagnosis.\n")
-            append("4. Ensure ONLY ONE option (A-E) is best under that exact question wording, OR set `ambiguityStatus` to MULTIPLE_DEFENSIBLE_OPTIONS / AMBIGUOUS and explain parallel clinical actions honestly.\n")
-            append("5. Ensure every distractor explains why it is wrong here, why it is tempting, and when it would be correct.\n")
-            append("6. Tag every dose, cut-off, and time window as [HIGH], [CHECK], or [CONTESTED]. Never cite UpToDate.\n\n")
+            append("3. Ensure `questionLeadIn` is an explicit board-style question matching `questionIntent`, and ensure `stem` ends with that explicit question without revealing the diagnosis or answer letter.\n")
+            append("4. Ensure ONLY ONE option (A-E) is best under that exact question wording, OR set `ambiguityStatus` to MULTIPLE_DEFENSIBLE_OPTIONS / AMBIGUOUS and explain parallel clinical actions honestly. Keep options comparable in length/structure without absolute-word clues.\n")
+            append("5. Ensure every distractor explains why it is wrong here, why it is tempting, and when it would be correct. Resolve any implausible vital/lab values, acute-vs-chronic timeline conflicts, or 3rd-vs-4th-order complexity mismatches.\n")
+            append("6. Ensure progressive hints (`hint1`..`hint4`) escalate gently from key finding -> syndrome/mechanism -> differential/decision principle -> reasoning cue WITHOUT giving away the answer letter, keyed option verbatim text, or diagnosis.\n")
+            append("7. Tag every dose, cut-off, and time window as [HIGH], [CHECK], or [CONTESTED]. Never cite UpToDate.\n\n")
             append("ORIGINAL JSON:\n")
             append(originalJson)
         }
@@ -263,11 +304,12 @@ object ClinicalValidationPipeline {
             append("\nDefects detected during clinical validation:\n")
             append(defects.joinToString("\n") { "- $it" })
             append("\n\nRepair rules:\n")
-            append("1. Preserve all relevant clinical details from the submitted case and retrieved local library citations (source name, page number, chunk ID, guideline tier).\n")
-            append("2. Keep local retrieved library sources strictly distinct from live external Google Search grounding. NEVER invent citations, guideline years, vitals, weight, or lab results absent from the submitted case.\n")
-            append("3. Fill all 8 sections completely without fabricating missing inputs.\n")
-            append("4. If input lacks sufficient variables for CTAS/ESI/NEWS2/CURB-65/qSOFA, state verbatim: \"${ClinicalAmbiguityEngine.INSUFFICIENT_SEVERITY_STATEMENT}\"\n")
-            append("5. Never cite UpToDate.\n\n")
+            append("1. Preserve all relevant clinical details from the submitted case, all optional Step 8 reasoning fields (problemRepresentation, dominantSyndrome, mostLikelyDiagnosisAndCertainty, findingsInterpretation, decisionPoints, monitoringAndEscalation, followUpAndPrevention, learningPoints), external evidence metadata, and retrieved local library citations (source name, page number, chunk ID, guideline tier).\n")
+            append("2. Keep local retrieved library sources strictly distinct from live external Google Search grounding. NEVER invent citations, guideline years, vitals, weight, pregnancy status, or lab results absent from the submitted case.\n")
+            append("3. Fill all 8 core sections completely without fabricating missing inputs. Do NOT label a patient 'confirmed stable' when vitals are missing — state 'no evidence of instability provided' instead.\n")
+            append("4. If input lacks sufficient variables for CTAS/ESI/NEWS2/CURB-65/qSOFA/SOFA, state verbatim: \"${ClinicalAmbiguityEngine.INSUFFICIENT_SEVERITY_STATEMENT}\"\n")
+            append("5. Prioritize differential diagnoses (most likely, alternatives, dangerous must-not-miss) with supporting/refuting clues and certainty tier. Never claim a negative screening/low-sensitivity test definitively excludes disease.\n")
+            append("6. In emergencies, address immediate stabilization (ABCDE) before routine workup. Tag unverified drug doses/durations [CHECK] and do not cite UpToDate.\n\n")
             append("SUBMITTED CASE:\n")
             append(caseText)
             append("\n\nORIGINAL JSON:\n")
@@ -283,7 +325,7 @@ object ClinicalValidationPipeline {
         val librarySources = extractLibraryCitationLabels(libraryContext)
         val effectiveLibraryCount = maxOf(drillCase.librarySourceCount, librarySources.size)
         val existingProv = drillCase.evidenceProvenance
-        val provenance = EvidenceProvenanceResolver.resolve(
+        val baseProvenance = EvidenceProvenanceResolver.resolve(
             primaryModelName = existingProv?.primaryModelName ?: "gemini-4-hydrogen",
             fallbackModelName = existingProv?.fallbackModelName ?: "gemini-3.5-flash-lite",
             usedFallbackModel = usedFallback,
@@ -298,8 +340,14 @@ object ClinicalValidationPipeline {
             retrievalUnavailable = existingProv?.externalRetrievalUnavailable ?: false,
             externalReferences = existingProv?.externalReferences.orEmpty(),
             claimVerificationSummary = existingProv?.claimVerificationSummary,
-            guidelineConflicts = existingProv?.guidelineConflicts.orEmpty()
+            guidelineConflicts = existingProv?.guidelineConflicts.orEmpty(),
+            retrievalFromCache = existingProv?.retrievalFromCache ?: false
         )
+        val correctness = ClinicalCorrectnessValidator.validateDrillCase(
+            drillCase = drillCase.copy(evidenceProvenance = baseProvenance),
+            pathway = "socratic_drill"
+        )
+        val provenance = baseProvenance.copy(clinicalValidationReport = correctness)
         return drillCase.copy(
             groundingSources = provenance.externalSources,
             evidenceProvenance = provenance
@@ -309,12 +357,13 @@ object ClinicalValidationPipeline {
     private fun attachCaseProvenance(
         report: CaseAnalysisReport,
         usedFallback: Boolean,
-        libraryContext: String?
+        libraryContext: String?,
+        caseText: String = ""
     ): CaseAnalysisReport {
         val librarySources = extractLibraryCitationLabels(libraryContext)
         val effectiveLibraryCount = maxOf(report.librarySourceCount, librarySources.size)
         val existingProv = report.evidenceProvenance
-        val provenance = EvidenceProvenanceResolver.resolve(
+        val baseProvenance = EvidenceProvenanceResolver.resolve(
             primaryModelName = existingProv?.primaryModelName ?: "gemini-4-hydrogen",
             fallbackModelName = existingProv?.fallbackModelName ?: "gemini-3.5-flash-lite",
             usedFallbackModel = usedFallback,
@@ -329,8 +378,19 @@ object ClinicalValidationPipeline {
             retrievalUnavailable = existingProv?.externalRetrievalUnavailable ?: false,
             externalReferences = existingProv?.externalReferences.orEmpty(),
             claimVerificationSummary = existingProv?.claimVerificationSummary,
-            guidelineConflicts = existingProv?.guidelineConflicts.orEmpty()
+            guidelineConflicts = existingProv?.guidelineConflicts.orEmpty(),
+            retrievalFromCache = existingProv?.retrievalFromCache ?: false
         )
+        val correctness = ClinicalCorrectnessValidator.validateCaseAnalysis(
+            caseInput = caseText.ifBlank { report.history },
+            severityText = report.severityClassification,
+            managementText = report.managementPhasesWithTimeTargets,
+            fullOutputText = report.toCopyableText(),
+            provenance = baseProvenance,
+            pathway = "case_analysis",
+            differentialText = report.differential
+        )
+        val provenance = baseProvenance.copy(clinicalValidationReport = correctness)
         return report.copy(
             groundingSources = provenance.externalSources,
             evidenceProvenance = provenance

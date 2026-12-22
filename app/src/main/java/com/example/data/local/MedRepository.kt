@@ -766,6 +766,7 @@ class MedRepository(
             if (provenance.snippetOnlyWarning) {
                 add("access_warning:Snippet or metadata only — full guideline NOT reviewed")
             }
+            provenance.clinicalValidationReport?.toAuditEntries()?.forEach { add(it) }
         }.distinct()
         val conflictSuffix = if (provenance.guidelineConflicts.isNotEmpty()) {
             " ${provenance.guidelineConflicts.size} guideline conflict(s) flagged."

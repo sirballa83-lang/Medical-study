@@ -46,14 +46,22 @@ enum class TutorPanelMode(val label: String) {
 
 enum class QuestionIntent(val label: String) {
     DIAGNOSIS("Diagnosis"),
-    INVESTIGATION("Investigation"),
-    INITIAL_MANAGEMENT("Initial management"),
+    INVESTIGATION("Next investigation"),
+    CONFIRMATORY_INVESTIGATION("Confirmatory investigation"),
+    INITIAL_STABILIZATION("Initial stabilization"),
+    INITIAL_MANAGEMENT("Immediate management"),
     NEXT_BEST_STEP("Next best step"),
-    DEFINITIVE_TREATMENT("Definitive treatment"),
+    MEDICATION_SELECTION("Medication / treatment"),
+    DEFINITIVE_TREATMENT("Definitive management"),
+    LONG_TERM_MANAGEMENT("Long-term management"),
+    TREATMENT_RESPONSE("Treatment response"),
+    INTERPRETATION("Interpretation"),
+    MECHANISM("Mechanism of disease"),
+    PATHOPHYSIOLOGY("Pathophysiology"),
     COMPLICATION("Complication"),
     MONITORING("Monitoring"),
     PROGNOSIS("Prognosis"),
-    PREVENTION("Prevention"),
+    PREVENTION("Prevention & screening"),
     UNSPECIFIED("Unspecified");
 
     companion object {
@@ -62,15 +70,23 @@ enum class QuestionIntent(val label: String) {
             return when {
                 norm.isEmpty() -> UNSPECIFIED
                 entries.any { it.name == norm } -> entries.first { it.name == norm }
+                "CONFIRMAT" in norm || "GOLD_STANDARD" in norm -> CONFIRMATORY_INVESTIGATION
+                "STABILIZ" in norm -> INITIAL_STABILIZATION
+                "TREATMENT_RESPONSE" in norm || "RESPONSE_TO" in norm -> TREATMENT_RESPONSE
+                "PATHOPHYS" in norm -> PATHOPHYSIOLOGY
+                "MECHANISM" in norm -> MECHANISM
+                "MEDICATION" in norm || "DRUG_SELECTION" in norm || "PHARMACOL" in norm -> MEDICATION_SELECTION
                 "DIAGNOS" in norm -> DIAGNOSIS
-                "INVESTIGAT" in norm || "CONFIRMAT" in norm || "TEST" in norm -> INVESTIGATION
-                "INITIAL" in norm || "IMMEDIATE" in norm || "STABILIZ" in norm -> INITIAL_MANAGEMENT
+                "INTERPRET" in norm -> INTERPRETATION
+                "INVESTIGAT" in norm || "TEST" in norm -> INVESTIGATION
+                "INITIAL" in norm || "IMMEDIATE" in norm -> INITIAL_MANAGEMENT
+                "LONG_TERM" in norm || "MAINTENANCE" in norm || "CHRONIC" in norm -> LONG_TERM_MANAGEMENT
                 "NEXT" in norm -> NEXT_BEST_STEP
                 "DEFINITIVE" in norm || "TREATMENT" in norm || "THERAPY" in norm || "REGIMEN" in norm -> DEFINITIVE_TREATMENT
                 "COMPLICAT" in norm -> COMPLICATION
                 "MONITOR" in norm || "FOLLOW" in norm -> MONITORING
                 "PROGNOS" in norm -> PROGNOSIS
-                "PREVENT" in norm || "PROPHYLAX" in norm || "INFECTION_CONTROL" in norm -> PREVENTION
+                "PREVENT" in norm || "PROPHYLAX" in norm || "SCREEN" in norm || "INFECTION_CONTROL" in norm -> PREVENTION
                 else -> UNSPECIFIED
             }
         }
@@ -193,8 +209,12 @@ data class SocraticDrillCase(
     val clinicalValidationWarnings: List<String> = emptyList(),
     val isGroundingFallback: Boolean = false,
     val isClinicallyVerified: Boolean = true,
-    val evidenceProvenance: AiEvidenceProvenance? = null
+    val evidenceProvenance: AiEvidenceProvenance? = null,
+    val socraticHints: List<String> = emptyList()
 ) {
+    fun resolvedProgressiveHints(): List<String> =
+        com.example.data.ai.QuestionQualityEngine.buildProgressiveHints(this)
+
     fun resolvedProvenance(): AiEvidenceProvenance = evidenceProvenance ?: EvidenceProvenanceResolver.resolve(
         primaryModelName = "gemini-4-hydrogen",
         usedFallbackModel = isGroundingFallback,
@@ -356,7 +376,15 @@ data class CaseAnalysisReport(
     val ambiguityStatus: AmbiguityStatus = AmbiguityStatus.VALID_SINGLE_BEST_ANSWER,
     val validationWarnings: List<String> = emptyList(),
     val isGroundingFallback: Boolean = false,
-    val evidenceProvenance: AiEvidenceProvenance? = null
+    val evidenceProvenance: AiEvidenceProvenance? = null,
+    val problemRepresentation: String = "",
+    val dominantSyndrome: String = "",
+    val mostLikelyDiagnosisAndCertainty: String = "",
+    val findingsInterpretation: String = "",
+    val decisionPoints: String = "",
+    val monitoringAndEscalation: String = "",
+    val followUpAndPrevention: String = "",
+    val learningPoints: String = ""
 ) {
     fun resolvedProvenance(): AiEvidenceProvenance = evidenceProvenance ?: EvidenceProvenanceResolver.resolve(
         primaryModelName = "gemini-4-hydrogen",
@@ -387,11 +415,22 @@ data class CaseAnalysisReport(
         clinicalCertaintySummary = sanitizeUpToDateReferences(clinicalCertaintySummary),
         missingVariablesNote = sanitizeUpToDateReferences(missingVariablesNote),
         validationWarnings = validationWarnings.map { sanitizeUpToDateReferences(it) },
-        evidenceProvenance = evidenceProvenance
+        evidenceProvenance = evidenceProvenance,
+        problemRepresentation = sanitizeUpToDateReferences(problemRepresentation),
+        dominantSyndrome = sanitizeUpToDateReferences(dominantSyndrome),
+        mostLikelyDiagnosisAndCertainty = sanitizeUpToDateReferences(mostLikelyDiagnosisAndCertainty),
+        findingsInterpretation = sanitizeUpToDateReferences(findingsInterpretation),
+        decisionPoints = sanitizeUpToDateReferences(decisionPoints),
+        monitoringAndEscalation = sanitizeUpToDateReferences(monitoringAndEscalation),
+        followUpAndPrevention = sanitizeUpToDateReferences(followUpAndPrevention),
+        learningPoints = sanitizeUpToDateReferences(learningPoints)
     )
 
     fun toCopyableText(): String = buildString {
         append(AI_GENERATED_NOTICE).append("\n\n")
+        if (problemRepresentation.isNotBlank()) {
+            append("CASE SUMMARY & PROBLEM REPRESENTATION\n").append(problemRepresentation).append("\n\n")
+        }
         if (clinicalCertaintySummary.isNotBlank()) {
             append("CLINICAL CERTAINTY: ").append(clinicalCertaintySummary).append("\n")
         }
@@ -402,13 +441,34 @@ data class CaseAnalysisReport(
             append("\n")
         }
         append("TRIAGE AND RED FLAGS\n").append(triageAndRedFlags).append("\n\n")
+        if (dominantSyndrome.isNotBlank()) {
+            append("DOMINANT CLINICAL SYNDROME\n").append(dominantSyndrome).append("\n\n")
+        }
+        if (mostLikelyDiagnosisAndCertainty.isNotBlank()) {
+            append("MOST LIKELY DIAGNOSIS & CERTAINTY\n").append(mostLikelyDiagnosisAndCertainty).append("\n\n")
+        }
         append("HISTORY\n").append(history).append("\n\n")
         append("EXAMINATION WITH VITAL SIGNS\n").append(examinationWithVitals).append("\n\n")
         append("DIFFERENTIAL (SUPPORTING & REFUTING FEATURES)\n").append(differential).append("\n\n")
+        if (findingsInterpretation.isNotBlank()) {
+            append("INTERPRETATION OF KEY FINDINGS\n").append(findingsInterpretation).append("\n\n")
+        }
         append("INVESTIGATIONS IN TIERS\n").append(investigationsInTiers).append("\n\n")
         append("SEVERITY CLASSIFICATION\n").append(severityClassification).append("\n\n")
         append("MANAGEMENT PHASES WITH TIME TARGETS\n").append(managementPhasesWithTimeTargets).append("\n\n")
+        if (decisionPoints.isNotBlank()) {
+            append("CLINICAL DECISION POINTS & ALTERNATIVES\n").append(decisionPoints).append("\n\n")
+        }
+        if (monitoringAndEscalation.isNotBlank()) {
+            append("MONITORING, ESCALATION & DISPOSITION\n").append(monitoringAndEscalation).append("\n\n")
+        }
+        if (followUpAndPrevention.isNotBlank()) {
+            append("FOLLOW-UP & PREVENTION\n").append(followUpAndPrevention).append("\n\n")
+        }
         append("DOCUMENTATION SUMMARY\n").append(documentationSummary)
+        if (learningPoints.isNotBlank()) {
+            append("\n\nLEARNING POINTS & PITFALLS\n").append(learningPoints)
+        }
         if (guidelineNotes.isNotBlank()) {
             append("\n\nGUIDELINES & REFERENCES\n").append(guidelineNotes)
         }

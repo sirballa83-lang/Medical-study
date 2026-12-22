@@ -39,7 +39,8 @@ data class AiEvidenceProvenance(
     val abstractOnlyCount: Int = 0,
     val verifiedOfficialCount: Int = 0,
     val rejectedUnverifiedCount: Int = 0,
-    val retrievalFromCache: Boolean = false
+    val retrievalFromCache: Boolean = false,
+    val clinicalValidationReport: ClinicalCorrectnessReport? = null
 ) {
     val provenanceLabel: String
         get() = provenanceStatus.label
@@ -77,6 +78,7 @@ data class AiEvidenceProvenance(
         put("verifiedOfficialCount", verifiedOfficialCount)
         put("rejectedUnverifiedCount", rejectedUnverifiedCount)
         put("retrievalFromCache", retrievalFromCache)
+        clinicalValidationReport?.let { put("clinicalValidationReport", it.toJsonObject()) }
     }.toString()
 
     companion object {
@@ -122,7 +124,10 @@ data class AiEvidenceProvenance(
                     abstractOnlyCount = obj.optInt("abstractOnlyCount", 0),
                     verifiedOfficialCount = obj.optInt("verifiedOfficialCount", 0),
                     rejectedUnverifiedCount = obj.optInt("rejectedUnverifiedCount", 0),
-                    retrievalFromCache = obj.optBoolean("retrievalFromCache", false)
+                    retrievalFromCache = obj.optBoolean("retrievalFromCache", false),
+                    clinicalValidationReport = obj.optJSONObject("clinicalValidationReport")?.let {
+                        ClinicalCorrectnessReport.fromJsonObject(it)
+                    }
                 )
             }.getOrNull()
         }
@@ -157,7 +162,8 @@ object EvidenceProvenanceResolver {
         externalReferences: List<RetrievedEvidenceReference> = emptyList(),
         claimVerificationSummary: ClaimVerificationSummary? = null,
         guidelineConflicts: List<GuidelineConflict> = emptyList(),
-        retrievalFromCache: Boolean = false
+        retrievalFromCache: Boolean = false,
+        clinicalValidationReport: ClinicalCorrectnessReport? = null
     ): AiEvidenceProvenance {
         val cleanExternal = if (usedFallbackModel) {
             emptyList()
@@ -248,7 +254,8 @@ object EvidenceProvenanceResolver {
             abstractOnlyCount = abstractCount,
             verifiedOfficialCount = officialCount,
             rejectedUnverifiedCount = rejectedCount,
-            retrievalFromCache = retrievalFromCache
+            retrievalFromCache = retrievalFromCache,
+            clinicalValidationReport = clinicalValidationReport
         )
     }
 }

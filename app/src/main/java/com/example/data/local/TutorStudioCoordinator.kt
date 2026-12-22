@@ -200,12 +200,18 @@ class TutorStudioCoordinator(
                 retrievalUnavailable = baseProv?.externalRetrievalUnavailable ?: false,
                 externalReferences = baseProv?.externalReferences.orEmpty(),
                 claimVerificationSummary = baseProv?.claimVerificationSummary,
-                guidelineConflicts = baseProv?.guidelineConflicts.orEmpty()
+                guidelineConflicts = baseProv?.guidelineConflicts.orEmpty(),
+                retrievalFromCache = baseProv?.retrievalFromCache ?: false
             )
+            val drillCorrectness = com.example.data.ai.ClinicalCorrectnessValidator.validateDrillCase(
+                drillCase = ambiguityChecked.copy(evidenceProvenance = resolvedProv),
+                pathway = "socratic_drill"
+            )
+            val enrichedProv = resolvedProv.copy(clinicalValidationReport = drillCorrectness)
             val sanitizedCase = ambiguityChecked.copy(
-                groundingSources = resolvedProv.externalSources,
-                isGroundingFallback = resolvedProv.usedFallbackModel,
-                evidenceProvenance = resolvedProv
+                groundingSources = enrichedProv.externalSources,
+                isGroundingFallback = enrichedProv.usedFallbackModel,
+                evidenceProvenance = enrichedProv
             )
             _drillRemainingToday.value = quotaStore.recordRequestUsed(
                 QUOTA_KEY_SOCRATIC_DRILL,
@@ -395,12 +401,23 @@ class TutorStudioCoordinator(
                 retrievalUnavailable = baseProv?.externalRetrievalUnavailable ?: false,
                 externalReferences = baseProv?.externalReferences.orEmpty(),
                 claimVerificationSummary = baseProv?.claimVerificationSummary,
-                guidelineConflicts = baseProv?.guidelineConflicts.orEmpty()
+                guidelineConflicts = baseProv?.guidelineConflicts.orEmpty(),
+                retrievalFromCache = baseProv?.retrievalFromCache ?: false
             )
+            val caseCorrectness = com.example.data.ai.ClinicalCorrectnessValidator.validateCaseAnalysis(
+                caseInput = cleanText,
+                severityText = ambiguityChecked.severityClassification,
+                managementText = ambiguityChecked.managementPhasesWithTimeTargets,
+                fullOutputText = ambiguityChecked.toCopyableText(),
+                provenance = resolvedProv,
+                pathway = "case_analysis",
+                differentialText = ambiguityChecked.differential
+            )
+            val enrichedProv = resolvedProv.copy(clinicalValidationReport = caseCorrectness)
             val sanitized = ambiguityChecked.copy(
-                groundingSources = resolvedProv.externalSources,
-                isGroundingFallback = resolvedProv.usedFallbackModel,
-                evidenceProvenance = resolvedProv
+                groundingSources = enrichedProv.externalSources,
+                isGroundingFallback = enrichedProv.usedFallbackModel,
+                evidenceProvenance = enrichedProv
             )
             _caseRemainingToday.value = quotaStore.recordRequestUsed(
                 QUOTA_KEY_CASE_ANALYSIS,

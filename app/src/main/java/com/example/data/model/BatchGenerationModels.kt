@@ -51,7 +51,11 @@ data class BatchRunSummary(
     val stoppedReason: String? = null,
     val fallbackCount: Int = 0,
     val groundedItemCount: Int = 0,
-    val provenanceSummary: List<String> = emptyList()
+    val provenanceSummary: List<String> = emptyList(),
+    val warningCount: Int = 0,
+    val duplicateCount: Int = 0,
+    val nearDuplicateCount: Int = 0,
+    val validationWarnings: List<String> = emptyList()
 )
 
 sealed interface BatchGenerationState {
