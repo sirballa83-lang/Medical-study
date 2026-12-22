@@ -2,6 +2,7 @@ package com.example.data.local
 
 import com.example.data.ai.BatchGeneratedItemResult
 import com.example.data.ai.EvidenceProvenanceStatus
+import com.example.data.ai.OptionAuditVerdictInput
 import com.example.data.ai.QBankQualityEngine
 import com.example.data.model.BATCH_GENERATION_DAILY_LIMIT
 import com.example.data.model.BATCH_GENERATION_QUOTA_BUCKET
@@ -121,7 +122,7 @@ class BatchGeneratorCoordinator(
         val summariesByLeaf = mutableMapOf<String, List<LeafVignetteSummary>>()
         val currentBatchCandidates = mutableListOf<QBankQualityEngine.BatchItemCandidate>()
 
-        val uniqueLeafIds = slots.map { it.leaf.leafId }.distinct()
+        val uniqueLeafIds = (slots.map { it.leaf.leafId } + leaves.filter { it.specialtyTrack == specialtyTrack }.map { it.leafId }).distinct()
         for (leafId in uniqueLeafIds) {
             val summaries = getSummariesForLeaf(leafId)
             summariesByLeaf[leafId] = summaries
@@ -262,6 +263,26 @@ class BatchGeneratorCoordinator(
                     continue
                 }
 
+                // Cross-leaf duplicate check across all other leaves loaded in this batch run
+                val otherLeafSummaries = summariesByLeaf.filterKeys { it != leafId }.values.flatten()
+                val crossLeafMatch = QBankQualityEngine.checkCrossLeafDuplicate(
+                    candidateTitle = accepted.vignette.title,
+                    candidateStem = accepted.vignette.clinicalVignette,
+                    otherLeafSummaries = otherLeafSummaries,
+                    crossLeafThreshold = 0.75
+                )
+                if (crossLeafMatch != null) {
+                    if (crossLeafMatch.isExact) duplicateCount++ else nearDuplicateCount++
+                    rejectedItems.add(
+                        BatchRejectedItem(
+                            leafId = leafId,
+                            itemIndex = slot.slotNumberInBatch,
+                            reason = "Cross-leaf duplicate: ${crossLeafMatch.reason}"
+                        )
+                    )
+                    continue
+                }
+
                 val withinBatchMatch = currentBatchCandidates.firstOrNull { prior ->
                     QBankQualityEngine.isNearDuplicate(prior.stem, accepted.vignette.clinicalVignette, 0.70) ||
                         QBankQualityEngine.isExactDuplicate(prior.title, accepted.vignette.title)
@@ -292,6 +313,29 @@ class BatchGeneratorCoordinator(
                             leafId = leafId,
                             itemIndex = slot.slotNumberInBatch,
                             reason = diversity.issues.joinToString("; ")
+                        )
+                    )
+                    continue
+                }
+
+                // Answer-key integrity verification in production save path
+                val parsedOptionAudits = try {
+                    CaseDetailJsonCodec.parseOptionAnalysis(accepted.detail.optionAnalysisJson)
+                        .map { OptionAuditVerdictInput(it.optionLetter, it.verdict, it.reason) }
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                val keyAudit = QBankQualityEngine.validateAnswerKeyIntegrity(
+                    correctOption = accepted.vignette.correctOption,
+                    optionAudits = parsedOptionAudits,
+                    explanationText = "${accepted.vignette.phase2DeductiveChain} ${accepted.vignette.phase5SynapseLink}"
+                )
+                if (!keyAudit.isConsistent) {
+                    rejectedItems.add(
+                        BatchRejectedItem(
+                            leafId = leafId,
+                            itemIndex = slot.slotNumberInBatch,
+                            reason = keyAudit.reason
                         )
                     )
                     continue
@@ -389,7 +433,6 @@ class BatchGeneratorCoordinator(
                 } else {
                     saveBatchVignette(vignetteToSave, leafRow)
                 }
-                onCloudSave(vignetteToSave)
 
                 idSet.add(assignedId)
                 titleSet.add(normTitle)
@@ -405,6 +448,14 @@ class BatchGeneratorCoordinator(
                         stem = vignetteToSave.clinicalVignette
                     )
                 )
+
+                try {
+                    onCloudSave(vignetteToSave)
+                } catch (cloudEx: Exception) {
+                    warningCount++
+                    collectedValidationWarnings.add("Cloud save warning for $assignedId: ${cloudEx.localizedMessage ?: "Cloud sync failed"}")
+                }
+
                 if (provenance.usedFallbackModel) {
                     fallbackCount++
                 }
@@ -416,6 +467,13 @@ class BatchGeneratorCoordinator(
                 provenanceCounts[provenance.provenanceLabel] =
                     (provenanceCounts[provenance.provenanceLabel] ?: 0) + 1
             } catch (_: CancellationException) {
+                if (savedCount == 0 && consumeQuota) {
+                    quotaStore.refundRequest(
+                        bucketKey = BATCH_GENERATION_QUOTA_BUCKET,
+                        dailyLimit = BATCH_GENERATION_DAILY_LIMIT,
+                        nowMillis = startMillis
+                    )
+                }
                 return BatchGenerationState.Done(
                     BatchRunSummary(
                         savedCount = savedCount,
@@ -433,6 +491,13 @@ class BatchGeneratorCoordinator(
                     )
                 )
             } catch (e: Exception) {
+                if (savedCount == 0 && consumeQuota) {
+                    quotaStore.refundRequest(
+                        bucketKey = BATCH_GENERATION_QUOTA_BUCKET,
+                        dailyLimit = BATCH_GENERATION_DAILY_LIMIT,
+                        nowMillis = startMillis
+                    )
+                }
                 val reason = e.localizedMessage?.takeIf { it.isNotBlank() } ?: "Network or quota error"
                 return BatchGenerationState.Error(
                     message = "Batch stopped after $savedCount saved: $reason",

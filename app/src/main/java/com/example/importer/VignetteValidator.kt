@@ -578,6 +578,15 @@ object VignetteValidator {
             optionAudits = parsedAudits,
             pathway = "vignette_generation"
         )
+        val keyAudit = com.example.data.ai.QBankQualityEngine.validateAnswerKeyIntegrity(
+            correctOption = vignette.correctOption,
+            optionAudits = parsedAudits,
+            explanationText = "${vignette.phase2DeductiveChain}\n${vignette.phase5SynapseLink}"
+        )
+        if (!keyAudit.isConsistent) {
+            defects.add("Answer-key integrity conflict: ${keyAudit.reason}")
+        }
+
         correctness.findings.forEach { finding ->
             if (finding.severity == com.example.data.ai.ValidationSeverity.CRITICAL) {
                 defects.add("${finding.summaryLabel}: ${finding.detail}")
