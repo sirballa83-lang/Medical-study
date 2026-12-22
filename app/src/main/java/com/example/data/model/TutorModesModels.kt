@@ -1,5 +1,7 @@
 package com.example.data.model
 
+import com.example.data.ai.AiEvidenceProvenance
+import com.example.data.ai.EvidenceProvenanceResolver
 import com.example.data.local.VignetteEntity
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -42,6 +44,109 @@ enum class TutorPanelMode(val label: String) {
     CASES("Tutor cases")
 }
 
+enum class QuestionIntent(val label: String) {
+    DIAGNOSIS("Diagnosis"),
+    INVESTIGATION("Investigation"),
+    INITIAL_MANAGEMENT("Initial management"),
+    NEXT_BEST_STEP("Next best step"),
+    DEFINITIVE_TREATMENT("Definitive treatment"),
+    COMPLICATION("Complication"),
+    MONITORING("Monitoring"),
+    PROGNOSIS("Prognosis"),
+    PREVENTION("Prevention"),
+    UNSPECIFIED("Unspecified");
+
+    companion object {
+        fun fromWire(raw: String): QuestionIntent {
+            val norm = raw.trim().uppercase(Locale.US).replace("-", "_").replace(" ", "_")
+            return when {
+                norm.isEmpty() -> UNSPECIFIED
+                entries.any { it.name == norm } -> entries.first { it.name == norm }
+                "DIAGNOS" in norm -> DIAGNOSIS
+                "INVESTIGAT" in norm || "CONFIRMAT" in norm || "TEST" in norm -> INVESTIGATION
+                "INITIAL" in norm || "IMMEDIATE" in norm || "STABILIZ" in norm -> INITIAL_MANAGEMENT
+                "NEXT" in norm -> NEXT_BEST_STEP
+                "DEFINITIVE" in norm || "TREATMENT" in norm || "THERAPY" in norm || "REGIMEN" in norm -> DEFINITIVE_TREATMENT
+                "COMPLICAT" in norm -> COMPLICATION
+                "MONITOR" in norm || "FOLLOW" in norm -> MONITORING
+                "PROGNOS" in norm -> PROGNOSIS
+                "PREVENT" in norm || "PROPHYLAX" in norm || "INFECTION_CONTROL" in norm -> PREVENTION
+                else -> UNSPECIFIED
+            }
+        }
+    }
+}
+
+enum class ReasoningLevel(val label: String) {
+    THIRD_ORDER("3rd-order"),
+    FOURTH_ORDER("4th-order"),
+    MULTISTEP_LINKED("Multistep linked");
+
+    companion object {
+        fun fromWire(raw: String): ReasoningLevel {
+            val norm = raw.trim().uppercase(Locale.US).replace("-", "_").replace(" ", "_")
+            return when {
+                "4" in norm || "FOURTH" in norm -> FOURTH_ORDER
+                "MULTI" in norm || "LINKED" in norm -> MULTISTEP_LINKED
+                else -> THIRD_ORDER
+            }
+        }
+    }
+}
+
+enum class ClinicalCertainty(val label: String) {
+    CONFIRMED_DIAGNOSIS("Confirmed diagnosis"),
+    PROBABLE_DIAGNOSIS("Probable diagnosis"),
+    WORKING_DIAGNOSIS("Working diagnosis"),
+    DIFFERENTIAL_DIAGNOSIS("Differential diagnosis"),
+    UNCONFIRMED_FINDINGS("Unconfirmed findings"),
+    PENDING_INVESTIGATIONS("Pending investigations");
+
+    companion object {
+        fun fromWire(raw: String): ClinicalCertainty {
+            val norm = raw.trim().uppercase(Locale.US).replace("-", "_").replace(" ", "_")
+            return when {
+                entries.any { it.name == norm } -> entries.first { it.name == norm }
+                "CONFIRM" in norm && "UNCONFIRM" !in norm -> CONFIRMED_DIAGNOSIS
+                "PROBABLE" in norm || "PRESUMPT" in norm || "SUSPECT" in norm -> PROBABLE_DIAGNOSIS
+                "DIFFERENTIAL" in norm -> DIFFERENTIAL_DIAGNOSIS
+                "PENDING" in norm -> PENDING_INVESTIGATIONS
+                "UNCONFIRM" in norm -> UNCONFIRMED_FINDINGS
+                else -> WORKING_DIAGNOSIS
+            }
+        }
+    }
+}
+
+enum class AmbiguityStatus(val label: String) {
+    VALID_SINGLE_BEST_ANSWER("Validated single best answer"),
+    AMBIGUOUS("Ambiguous question"),
+    INSUFFICIENT_INFORMATION("Insufficient clinical information"),
+    MULTIPLE_DEFENSIBLE_OPTIONS("Multiple defensible options"),
+    REQUIRES_GUIDELINE_VERIFICATION("Requires guideline verification");
+
+    companion object {
+        fun fromWire(raw: String): AmbiguityStatus {
+            val norm = raw.trim().uppercase(Locale.US).replace("-", "_").replace(" ", "_")
+            return entries.firstOrNull { it.name == norm } ?: VALID_SINGLE_BEST_ANSWER
+        }
+    }
+}
+
+enum class DrillVerdictStatus {
+    CORRECT,
+    INCORRECT,
+    DEFENSIBLE_REASONING,
+    AMBIGUOUS_REVIEW
+}
+
+data class LearnerChoiceEvaluation(
+    val verdictStatus: DrillVerdictStatus,
+    val verdictHeader: String,
+    val isWrongForLog: Boolean,
+    val explanationBanner: String = ""
+)
+
 data class SocraticDrillOption(
     val letter: String,
     val text: String
@@ -50,6 +155,13 @@ data class SocraticDrillOption(
 data class SocraticDistractorNote(
     val letter: String,
     val whenCorrect: String
+)
+
+data class SocraticDistractorDetail(
+    val letter: String,
+    val whyWrongHere: String = "",
+    val whyTempting: String = "",
+    val whenCorrect: String = ""
 )
 
 data class SocraticDrillCase(
@@ -68,17 +180,147 @@ data class SocraticDrillCase(
     val guidelineSource: String = "",
     val librarySourceCount: Int = 0,
     val libraryContextBlock: String = "",
-    val groundingSources: List<String> = emptyList()
+    val groundingSources: List<String> = emptyList(),
+    val questionLeadIn: String = "",
+    val questionIntent: QuestionIntent = QuestionIntent.UNSPECIFIED,
+    val reasoningLevel: ReasoningLevel = ReasoningLevel.THIRD_ORDER,
+    val clinicalCertainty: ClinicalCertainty = ClinicalCertainty.WORKING_DIAGNOSIS,
+    val ambiguityStatus: AmbiguityStatus = AmbiguityStatus.VALID_SINGLE_BEST_ANSWER,
+    val ambiguityReason: String = "",
+    val defensibleOptions: List<String> = emptyList(),
+    val parallelInterventionsNote: String = "",
+    val distractorDetails: List<SocraticDistractorDetail> = emptyList(),
+    val clinicalValidationWarnings: List<String> = emptyList(),
+    val isGroundingFallback: Boolean = false,
+    val isClinicallyVerified: Boolean = true,
+    val evidenceProvenance: AiEvidenceProvenance? = null
 ) {
+    fun resolvedProvenance(): AiEvidenceProvenance = evidenceProvenance ?: EvidenceProvenanceResolver.resolve(
+        primaryModelName = "gemini-4-hydrogen",
+        usedFallbackModel = isGroundingFallback,
+        searchToolAttached = !isGroundingFallback,
+        searchInvoked = !isGroundingFallback,
+        groundingMetadataReturned = !isGroundingFallback && groundingSources.isNotEmpty(),
+        externalSources = groundingSources,
+        librarySources = emptyList(),
+        libraryChunksCount = librarySourceCount,
+        structurallyValid = ambiguityStatus == AmbiguityStatus.VALID_SINGLE_BEST_ANSWER,
+        clinicallyReviewed = false
+    )
+    fun effectiveLeadIn(): String {
+        val explicit = questionLeadIn.trim()
+        if (explicit.isNotBlank()) return explicit
+        val cleanStem = stem.trim()
+        if (!cleanStem.contains("?")) return ""
+        val lastSentence = cleanStem.substringAfterLast(". ", cleanStem).trim()
+        return if (lastSentence.endsWith("?")) lastSentence else ""
+    }
+
+    fun evaluateChoice(selectedLetter: String): LearnerChoiceEvaluation {
+        val normalized = selectedLetter.trim().uppercase(Locale.US)
+        val normalizedCorrect = correctOption.trim().uppercase(Locale.US)
+        val normalizedDefensible = defensibleOptions.map { it.trim().uppercase(Locale.US) }.toSet()
+
+        if (ambiguityStatus == AmbiguityStatus.VALID_SINGLE_BEST_ANSWER) {
+            return if (normalized == normalizedCorrect) {
+                LearnerChoiceEvaluation(
+                    verdictStatus = DrillVerdictStatus.CORRECT,
+                    verdictHeader = "VERDICT: Correct",
+                    isWrongForLog = false
+                )
+            } else {
+                LearnerChoiceEvaluation(
+                    verdictStatus = DrillVerdictStatus.INCORRECT,
+                    verdictHeader = "VERDICT: Incorrect",
+                    isWrongForLog = true
+                )
+            }
+        }
+
+        if (ambiguityStatus == AmbiguityStatus.REQUIRES_GUIDELINE_VERIFICATION) {
+            val isDefensibleMulti = normalizedDefensible.size > 1 && normalized in normalizedDefensible
+            val banner = buildString {
+                if (ambiguityReason.isNotBlank()) append(ambiguityReason.trim())
+                if (parallelInterventionsNote.isNotBlank()) {
+                    if (isNotEmpty()) append("\n")
+                    append(parallelInterventionsNote.trim())
+                }
+            }
+            return when {
+                isDefensibleMulti -> LearnerChoiceEvaluation(
+                    verdictStatus = DrillVerdictStatus.DEFENSIBLE_REASONING,
+                    verdictHeader = "VERDICT: Clinically Defensible (Verify Guideline)",
+                    isWrongForLog = false,
+                    explanationBanner = banner
+                )
+                normalized == normalizedCorrect -> LearnerChoiceEvaluation(
+                    verdictStatus = DrillVerdictStatus.CORRECT,
+                    verdictHeader = "VERDICT: Correct (Verify Guideline)",
+                    isWrongForLog = false,
+                    explanationBanner = banner
+                )
+                else -> LearnerChoiceEvaluation(
+                    verdictStatus = DrillVerdictStatus.INCORRECT,
+                    verdictHeader = "VERDICT: Incorrect (Verify Guideline)",
+                    isWrongForLog = true,
+                    explanationBanner = banner
+                )
+            }
+        }
+
+        val banner = buildString {
+            if (ambiguityReason.isNotBlank()) {
+                append(ambiguityReason.trim())
+            } else {
+                append("This case cannot be graded as a strict single-best-answer question without clarifying intent or missing clinical parameters.")
+            }
+            if (parallelInterventionsNote.isNotBlank()) {
+                append("\nParallel clinical actions: ").append(parallelInterventionsNote.trim())
+            }
+        }
+        val isDefensible = normalized in normalizedDefensible || normalized == normalizedCorrect
+        return if (isDefensible) {
+            LearnerChoiceEvaluation(
+                verdictStatus = DrillVerdictStatus.DEFENSIBLE_REASONING,
+                verdictHeader = "VERDICT: Defensible Clinical Reasoning (Ambiguous Case)",
+                isWrongForLog = false,
+                explanationBanner = banner
+            )
+        } else {
+            LearnerChoiceEvaluation(
+                verdictStatus = DrillVerdictStatus.AMBIGUOUS_REVIEW,
+                verdictHeader = "VERDICT: Ambiguous Case — Review Reasoning",
+                isWrongForLog = false,
+                explanationBanner = banner
+            )
+        }
+    }
+
     fun orderedExplanationAfterChoice(selectedLetter: String): String {
-        val isCorrect = selectedLetter.equals(correctOption, ignoreCase = true)
-        val verdict = if (isCorrect) "Correct" else "Incorrect"
+        val evaluation = evaluateChoice(selectedLetter)
+        val detailsByLetter = distractorDetails.associateBy { it.letter.trim().uppercase(Locale.US) }
         val distractors = distractorEliminations
             .filterNot { it.letter.equals(correctOption, ignoreCase = true) }
-            .joinToString("\n") { "- ${it.letter}: ${sanitizeUpToDateReferences(it.whenCorrect)}" }
+            .joinToString("\n") { note ->
+                val detail = detailsByLetter[note.letter.trim().uppercase(Locale.US)]
+                buildString {
+                    append("- ").append(note.letter).append(": ")
+                    if (detail != null && detail.whyWrongHere.isNotBlank()) {
+                        append(sanitizeUpToDateReferences(detail.whyWrongHere)).append(" ")
+                    }
+                    if (detail != null && detail.whyTempting.isNotBlank()) {
+                        append("Why tempting: ").append(sanitizeUpToDateReferences(detail.whyTempting)).append(" ")
+                    }
+                    append("Correct if: ").append(sanitizeUpToDateReferences(note.whenCorrect))
+                }
+            }
             .ifBlank { "- See scenario comparison for each distractor." }
         return buildString {
-            append("VERDICT: ").append(verdict).append("\n\n")
+            append(evaluation.verdictHeader).append("\n\n")
+            if (evaluation.explanationBanner.isNotBlank()) {
+                append("CLINICAL AMBIGUITY / VERIFICATION NOTE:\n")
+                append(sanitizeUpToDateReferences(evaluation.explanationBanner)).append("\n\n")
+            }
             append("DIAGNOSIS AND MECHANISM:\n")
             append(sanitizeUpToDateReferences(diagnosisAndMechanism)).append("\n\n")
             append("DISTRACTOR ELIMINATION:\n")
@@ -108,8 +350,27 @@ data class CaseAnalysisReport(
     val guidelineNotes: String = "",
     val librarySourceCount: Int = 0,
     val libraryContextBlock: String = "",
-    val groundingSources: List<String> = emptyList()
+    val groundingSources: List<String> = emptyList(),
+    val clinicalCertaintySummary: String = "",
+    val missingVariablesNote: String = "",
+    val ambiguityStatus: AmbiguityStatus = AmbiguityStatus.VALID_SINGLE_BEST_ANSWER,
+    val validationWarnings: List<String> = emptyList(),
+    val isGroundingFallback: Boolean = false,
+    val evidenceProvenance: AiEvidenceProvenance? = null
 ) {
+    fun resolvedProvenance(): AiEvidenceProvenance = evidenceProvenance ?: EvidenceProvenanceResolver.resolve(
+        primaryModelName = "gemini-4-hydrogen",
+        usedFallbackModel = isGroundingFallback,
+        searchToolAttached = !isGroundingFallback,
+        searchInvoked = !isGroundingFallback,
+        groundingMetadataReturned = !isGroundingFallback && groundingSources.isNotEmpty(),
+        externalSources = groundingSources,
+        librarySources = emptyList(),
+        libraryChunksCount = librarySourceCount,
+        structurallyValid = true,
+        clinicallyReviewed = false
+    )
+
     fun sanitized(): CaseAnalysisReport = copy(
         triageAndRedFlags = sanitizeUpToDateReferences(triageAndRedFlags),
         history = sanitizeUpToDateReferences(history),
@@ -122,11 +383,24 @@ data class CaseAnalysisReport(
         guidelineNotes = sanitizeUpToDateReferences(guidelineNotes),
         librarySourceCount = librarySourceCount,
         libraryContextBlock = libraryContextBlock,
-        groundingSources = groundingSources
+        groundingSources = groundingSources,
+        clinicalCertaintySummary = sanitizeUpToDateReferences(clinicalCertaintySummary),
+        missingVariablesNote = sanitizeUpToDateReferences(missingVariablesNote),
+        validationWarnings = validationWarnings.map { sanitizeUpToDateReferences(it) },
+        evidenceProvenance = evidenceProvenance
     )
 
     fun toCopyableText(): String = buildString {
         append(AI_GENERATED_NOTICE).append("\n\n")
+        if (clinicalCertaintySummary.isNotBlank()) {
+            append("CLINICAL CERTAINTY: ").append(clinicalCertaintySummary).append("\n")
+        }
+        if (missingVariablesNote.isNotBlank()) {
+            append("MISSING INFORMATION: ").append(missingVariablesNote).append("\n")
+        }
+        if (clinicalCertaintySummary.isNotBlank() || missingVariablesNote.isNotBlank()) {
+            append("\n")
+        }
         append("TRIAGE AND RED FLAGS\n").append(triageAndRedFlags).append("\n\n")
         append("HISTORY\n").append(history).append("\n\n")
         append("EXAMINATION WITH VITAL SIGNS\n").append(examinationWithVitals).append("\n\n")
@@ -150,8 +424,11 @@ sealed interface SocraticDrillUiState {
         val wrongAnswerLogged: Boolean = false
     ) : SocraticDrillUiState {
         val hasAnswered: Boolean get() = selectedOption != null
-        val isCorrect: Boolean get() = selectedOption != null &&
-            selectedOption.equals(drillCase.correctOption, ignoreCase = true)
+        val evaluation: LearnerChoiceEvaluation?
+            get() = selectedOption?.let { drillCase.evaluateChoice(it) }
+        val isCorrect: Boolean
+            get() = selectedOption != null &&
+                selectedOption.equals(drillCase.correctOption, ignoreCase = true)
     }
     data class Error(val message: String) : SocraticDrillUiState
 }
@@ -174,7 +451,24 @@ fun formatTutorSourceLabel(librarySourceCount: Int): String =
 fun formatTutorSourceLabel(
     librarySourceCount: Int,
     groundingSourceCount: Int
+): String = formatTutorSourceLabel(
+    librarySourceCount = librarySourceCount,
+    groundingSourceCount = groundingSourceCount,
+    isGroundingFallback = false
+)
+
+fun formatTutorSourceLabel(
+    librarySourceCount: Int,
+    groundingSourceCount: Int,
+    isGroundingFallback: Boolean
 ): String {
+    if (isGroundingFallback) {
+        return if (librarySourceCount > 0) {
+            "Library: $librarySourceCount sources · Fallback Model – Verification Required"
+        } else {
+            "Fallback Model – Verification Required"
+        }
+    }
     val groundedPart = when {
         groundingSourceCount == 1 -> "Grounded: 1 source"
         groundingSourceCount > 1 -> "Grounded: $groundingSourceCount sources"

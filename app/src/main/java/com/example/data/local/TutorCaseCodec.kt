@@ -1,7 +1,13 @@
 package com.example.data.local
 
+import com.example.data.ai.AiEvidenceProvenance
+import com.example.data.model.AmbiguityStatus
 import com.example.data.model.CaseAnalysisReport
+import com.example.data.model.ClinicalCertainty
 import com.example.data.model.ConfidenceTag
+import com.example.data.model.QuestionIntent
+import com.example.data.model.ReasoningLevel
+import com.example.data.model.SocraticDistractorDetail
 import com.example.data.model.SocraticDistractorNote
 import com.example.data.model.SocraticDrillCase
 import com.example.data.model.SocraticDrillOption
@@ -19,7 +25,21 @@ data class StoredDrillDetails(
     val threeWayDiscrimination: String,
     val doseAndMonitoring: String,
     val pearl: String,
-    val guidelineSource: String
+    val guidelineSource: String,
+    val questionLeadIn: String = "",
+    val questionIntent: QuestionIntent = QuestionIntent.UNSPECIFIED,
+    val reasoningLevel: ReasoningLevel = ReasoningLevel.THIRD_ORDER,
+    val clinicalCertainty: ClinicalCertainty = ClinicalCertainty.WORKING_DIAGNOSIS,
+    val ambiguityStatus: AmbiguityStatus = AmbiguityStatus.VALID_SINGLE_BEST_ANSWER,
+    val ambiguityReason: String = "",
+    val defensibleOptions: List<String> = emptyList(),
+    val parallelInterventionsNote: String = "",
+    val distractorDetails: List<SocraticDistractorDetail> = emptyList(),
+    val clinicalValidationWarnings: List<String> = emptyList(),
+    val isGroundingFallback: Boolean = false,
+    val isClinicallyVerified: Boolean = true,
+    val groundingSources: List<String> = emptyList(),
+    val evidenceProvenance: AiEvidenceProvenance? = null
 )
 
 object TutorCaseCodec {
@@ -58,6 +78,19 @@ object TutorCaseCodec {
             }
         }
 
+        val distractorDetailsArray = JSONArray().apply {
+            drillCase.distractorDetails.forEach { detail ->
+                put(
+                    JSONObject().apply {
+                        put("letter", detail.letter.trim().uppercase())
+                        put("whyWrongHere", sanitizeUpToDateReferences(detail.whyWrongHere.trim()))
+                        put("whyTempting", sanitizeUpToDateReferences(detail.whyTempting.trim()))
+                        put("whenCorrect", sanitizeUpToDateReferences(detail.whenCorrect.trim()))
+                    }
+                )
+            }
+        }
+
         val fullJson = JSONObject().apply {
             put("mode", TutorCaseMode.DRILL)
             put("subjectTrackId", drillCase.subjectTrack.id)
@@ -68,6 +101,26 @@ object TutorCaseCodec {
             put("doseAndMonitoring", sanitizeUpToDateReferences(drillCase.doseAndMonitoring.trim()))
             put("pearl", sanitizeUpToDateReferences(drillCase.pearl.trim()))
             put("guidelineSource", sanitizeUpToDateReferences(drillCase.guidelineSource.trim()))
+            put("questionLeadIn", sanitizeUpToDateReferences(drillCase.questionLeadIn.trim()))
+            put("questionIntent", drillCase.questionIntent.name)
+            put("reasoningLevel", drillCase.reasoningLevel.name)
+            put("clinicalCertainty", drillCase.clinicalCertainty.name)
+            put("ambiguityStatus", drillCase.ambiguityStatus.name)
+            put("ambiguityReason", sanitizeUpToDateReferences(drillCase.ambiguityReason.trim()))
+            put("defensibleOptions", JSONArray().apply { drillCase.defensibleOptions.forEach { put(it) } })
+            put("parallelInterventionsNote", sanitizeUpToDateReferences(drillCase.parallelInterventionsNote.trim()))
+            put("distractorDetails", distractorDetailsArray)
+            put("clinicalValidationWarnings", JSONArray().apply {
+                drillCase.clinicalValidationWarnings.forEach { put(sanitizeUpToDateReferences(it)) }
+            })
+            put("isGroundingFallback", drillCase.isGroundingFallback)
+            put("isClinicallyVerified", drillCase.isClinicallyVerified)
+            put("groundingSources", JSONArray().apply {
+                drillCase.groundingSources.forEach { put(it) }
+            })
+            drillCase.resolvedProvenance().let { prov ->
+                put("evidenceProvenance", prov.toJsonString())
+            }
         }
 
         return TutorCaseEntity(
@@ -118,6 +171,17 @@ object TutorCaseCodec {
             put("managementPhasesWithTimeTargets", cleanReport.managementPhasesWithTimeTargets)
             put("documentationSummary", cleanReport.documentationSummary)
             put("guidelineNotes", cleanReport.guidelineNotes)
+            put("clinicalCertaintySummary", cleanReport.clinicalCertaintySummary)
+            put("missingVariablesNote", cleanReport.missingVariablesNote)
+            put("ambiguityStatus", cleanReport.ambiguityStatus.name)
+            put("validationWarnings", JSONArray().apply { cleanReport.validationWarnings.forEach { put(it) } })
+            put("isGroundingFallback", cleanReport.isGroundingFallback)
+            put("groundingSources", JSONArray().apply {
+                cleanReport.groundingSources.forEach { put(it) }
+            })
+            cleanReport.resolvedProvenance().let { prov ->
+                put("evidenceProvenance", prov.toJsonString())
+            }
         }
 
         return TutorCaseEntity(
@@ -168,6 +232,24 @@ object TutorCaseCodec {
                     }
                 }
             }
+            val detailsArr = obj.optJSONArray("distractorDetails")
+            val distractorDetails = buildList {
+                if (detailsArr != null) {
+                    for (i in 0 until detailsArr.length()) {
+                        val entry = detailsArr.optJSONObject(i) ?: continue
+                        add(
+                            SocraticDistractorDetail(
+                                letter = entry.optString("letter").trim().uppercase(),
+                                whyWrongHere = entry.optString("whyWrongHere").trim(),
+                                whyTempting = entry.optString("whyTempting").trim(),
+                                whenCorrect = entry.optString("whenCorrect").trim()
+                            )
+                        )
+                    }
+                }
+            }
+            val defensibleOpts = parseStringArray(obj.optJSONArray("defensibleOptions"))
+            val warnings = parseStringArray(obj.optJSONArray("clinicalValidationWarnings"))
             StoredDrillDetails(
                 subjectTrackId = obj.optString("subjectTrackId", SubjectTrack.INTERNAL_MEDICINE.id),
                 examTrackLabel = obj.optString("examTrackLabel", "USMLE Step 3, ERMP 2027"),
@@ -176,7 +258,21 @@ object TutorCaseCodec {
                 threeWayDiscrimination = obj.optString("threeWayDiscrimination").trim(),
                 doseAndMonitoring = obj.optString("doseAndMonitoring").trim(),
                 pearl = obj.optString("pearl").trim(),
-                guidelineSource = obj.optString("guidelineSource").trim()
+                guidelineSource = obj.optString("guidelineSource").trim(),
+                questionLeadIn = obj.optString("questionLeadIn").trim(),
+                questionIntent = QuestionIntent.fromWire(obj.optString("questionIntent")),
+                reasoningLevel = ReasoningLevel.fromWire(obj.optString("reasoningLevel")),
+                clinicalCertainty = ClinicalCertainty.fromWire(obj.optString("clinicalCertainty")),
+                ambiguityStatus = AmbiguityStatus.fromWire(obj.optString("ambiguityStatus")),
+                ambiguityReason = obj.optString("ambiguityReason").trim(),
+                defensibleOptions = defensibleOpts,
+                parallelInterventionsNote = obj.optString("parallelInterventionsNote").trim(),
+                distractorDetails = distractorDetails,
+                clinicalValidationWarnings = warnings,
+                isGroundingFallback = obj.optBoolean("isGroundingFallback", false),
+                isClinicallyVerified = obj.optBoolean("isClinicallyVerified", true),
+                groundingSources = parseStringArray(obj.optJSONArray("groundingSources")),
+                evidenceProvenance = AiEvidenceProvenance.fromJsonString(obj.optString("evidenceProvenance"))
             )
         }.getOrNull()
     }
@@ -197,7 +293,14 @@ object TutorCaseCodec {
                 severityClassification = obj.optString("severityClassification").trim(),
                 managementPhasesWithTimeTargets = obj.optString("managementPhasesWithTimeTargets").trim(),
                 documentationSummary = doc,
-                guidelineNotes = obj.optString("guidelineNotes").trim()
+                guidelineNotes = obj.optString("guidelineNotes").trim(),
+                clinicalCertaintySummary = obj.optString("clinicalCertaintySummary").trim(),
+                missingVariablesNote = obj.optString("missingVariablesNote").trim(),
+                ambiguityStatus = AmbiguityStatus.fromWire(obj.optString("ambiguityStatus")),
+                validationWarnings = parseStringArray(obj.optJSONArray("validationWarnings")),
+                isGroundingFallback = obj.optBoolean("isGroundingFallback", false),
+                groundingSources = parseStringArray(obj.optJSONArray("groundingSources")),
+                evidenceProvenance = AiEvidenceProvenance.fromJsonString(obj.optString("evidenceProvenance"))
             ).sanitized()
         }.getOrNull()
     }
@@ -208,6 +311,16 @@ object TutorCaseCodec {
             val rawId = JSONObject(fullResponseJson).optString("subjectTrackId").trim()
             QuestionJsonImporter.resolveSubjectTrack(rawId)
         }.getOrNull()
+    }
+
+    private fun parseStringArray(arr: JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val item = arr.optString(i).trim()
+                if (item.isNotEmpty()) add(item)
+            }
+        }
     }
 
     /**
@@ -372,6 +485,15 @@ object TutorCaseCodec {
 
         if (pearlText.isNotBlank()) {
             itemObj.put("pearl", pearlText)
+        }
+
+        if (details.groundingSources.isNotEmpty() && !details.isGroundingFallback) {
+            itemObj.put("retrieved_grounding_sources", JSONArray().apply {
+                details.groundingSources.forEach { put(it) }
+            })
+        }
+        details.evidenceProvenance?.let { prov ->
+            itemObj.put("ai_provenance_json", prov.toJsonString())
         }
 
         return JSONArray().put(itemObj).toString()

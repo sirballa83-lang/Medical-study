@@ -49,10 +49,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.ai.EvidenceProvenanceStatus
 import com.example.data.local.TutorCaseCodec
 import com.example.data.local.TutorCaseEntity
 import com.example.data.local.TutorCaseMode
 import com.example.data.model.AI_GENERATED_NOTICE
+import com.example.data.model.AmbiguityStatus
+import com.example.data.model.QuestionIntent
+import com.example.data.model.sanitizeUpToDateReferences
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -344,15 +348,80 @@ private fun TutorCaseCard(
                                 )
                             }
                             if (details != null) {
+                                val metaParts = buildList {
+                                    add(details.reasoningLevel.label)
+                                    if (details.questionIntent != QuestionIntent.UNSPECIFIED) {
+                                        add(details.questionIntent.label)
+                                    }
+                                    add(details.clinicalCertainty.label)
+                                }
+                                Text(
+                                    text = metaParts.joinToString(" · "),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                val savedProvLabel = details.evidenceProvenance?.provenanceLabel
+                                    ?: if (details.isGroundingFallback) {
+                                        EvidenceProvenanceStatus.FALLBACK_MODEL_VERIFICATION_REQUIRED.label
+                                    } else {
+                                        null
+                                    }
+                                if (!savedProvLabel.isNullOrBlank()) {
+                                    Text(
+                                        text = "Evidence provenance: $savedProvLabel",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (details.isGroundingFallback) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.testTag("tutor_case_saved_provenance_${item.id}")
+                                    )
+                                }
+                                if (details.questionLeadIn.isNotBlank() &&
+                                    !item.stemOrCase.contains(details.questionLeadIn, ignoreCase = true)
+                                ) {
+                                    CaseDetailRow("Question Lead-In", details.questionLeadIn)
+                                }
+                                if (details.ambiguityStatus != AmbiguityStatus.VALID_SINGLE_BEST_ANSWER ||
+                                    details.ambiguityReason.isNotBlank() ||
+                                    details.parallelInterventionsNote.isNotBlank() ||
+                                    details.isGroundingFallback ||
+                                    !details.isClinicallyVerified
+                                ) {
+                                    val statusText = buildList {
+                                        add(details.ambiguityStatus.label)
+                                        if (details.ambiguityReason.isNotBlank()) add(details.ambiguityReason)
+                                        if (details.parallelInterventionsNote.isNotBlank()) {
+                                            add("Parallel actions: ${details.parallelInterventionsNote}")
+                                        }
+                                        details.clinicalValidationWarnings.forEach { add(it) }
+                                    }.distinct().joinToString("\n")
+                                    CaseDetailRow("Clinical Reasoning & Verification", sanitizeUpToDateReferences(statusText))
+                                }
                                 if (details.diagnosisAndMechanism.isNotBlank()) {
                                     CaseDetailRow("Diagnosis & Mechanism", details.diagnosisAndMechanism)
                                 }
                                 if (details.distractorEliminations.isNotEmpty()) {
+                                    val detailsMap = details.distractorDetails.associateBy { it.letter.uppercase() }
                                     val distractorText = details.distractorEliminations
                                         .filterNot { it.letter.equals(item.answerLetter, ignoreCase = true) }
-                                        .joinToString("\n") { "${it.letter}: ${it.whenCorrect}" }
+                                        .joinToString("\n") { note ->
+                                            val d = detailsMap[note.letter.uppercase()]
+                                            if (d != null && (d.whyWrongHere.isNotBlank() || d.whyTempting.isNotBlank())) {
+                                                buildString {
+                                                    append("${note.letter}: ")
+                                                    if (d.whyWrongHere.isNotBlank()) append(d.whyWrongHere).append(" ")
+                                                    if (d.whyTempting.isNotBlank()) append("Why tempting: ${d.whyTempting} ")
+                                                    append("Correct if: ${note.whenCorrect}")
+                                                }
+                                            } else {
+                                                "${note.letter}: ${note.whenCorrect}"
+                                            }
+                                        }
                                     if (distractorText.isNotBlank()) {
-                                        CaseDetailRow("Distractor Elimination", distractorText)
+                                        CaseDetailRow("Distractor Elimination", sanitizeUpToDateReferences(distractorText))
                                     }
                                 }
                                 if (details.threeWayDiscrimination.isNotBlank()) {
@@ -381,6 +450,28 @@ private fun TutorCaseCard(
                     if (report != null) {
                         SelectionContainer {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                val caseProv = report.resolvedProvenance()
+                                Text(
+                                    text = "Evidence provenance: ${caseProv.provenanceLabel}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (caseProv.usedFallbackModel) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.testTag("tutor_case_saved_provenance_${item.id}")
+                                )
+                                ExpandableEvidenceDetailsCard(
+                                    provenance = caseProv,
+                                    testTagPrefix = "tutor_case_saved_${item.id}"
+                                )
+                                if (report.clinicalCertaintySummary.isNotBlank()) {
+                                    CaseDetailRow("Clinical Certainty", report.clinicalCertaintySummary)
+                                }
+                                if (report.missingVariablesNote.isNotBlank()) {
+                                    CaseDetailRow("Missing Information", report.missingVariablesNote)
+                                }
                                 CaseDetailRow("Triage & Red Flags", report.triageAndRedFlags)
                                 CaseDetailRow("History", report.history)
                                 CaseDetailRow("Examination & Vitals", report.examinationWithVitals)

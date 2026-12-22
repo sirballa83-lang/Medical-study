@@ -621,7 +621,7 @@ class Phase4ChangeControlImportAndMigrationTest {
     }
 
     @Test
-    fun `citation audit allows unverified page chapter or year non-blockingly and passes not verified`() {
+    fun `citation audit flags unverified page chapter year and not verified citations honestly`() {
         val batch = """
             [
               ${buildValidQuestionJson(
@@ -647,7 +647,7 @@ class Phase4ChangeControlImportAndMigrationTest {
         assertTrue(result.rejected.isEmpty())
 
         val cleanAudit = result.accepted.first { it.vignette.id == "q_clean_cite" }.citationAudit!!
-        assertEquals(VignetteCitationAuditStatus.VERIFIED, cleanAudit.citationStatus)
+        assertEquals(VignetteCitationAuditStatus.UNVERIFIED_CITATION, cleanAudit.citationStatus)
 
         val flaggedAudit = result.accepted.first { it.vignette.id == "q_flagged_cite" }.citationAudit!!
         assertEquals(VignetteCitationAuditStatus.UNVERIFIED_CITATION, flaggedAudit.citationStatus)
@@ -655,8 +655,9 @@ class Phase4ChangeControlImportAndMigrationTest {
         assertTrue(flaggedAudit.flaggedCitationsJson.contains("Ch. 19"))
         assertTrue(flaggedAudit.flaggedCitationsJson.contains("p. 412"))
 
-        assertEquals(1, result.citationWarnings.size)
-        assertEquals("q_flagged_cite", result.citationWarnings.first().questionId)
+        assertEquals(2, result.citationWarnings.size)
+        assertTrue(result.citationWarnings.any { it.questionId == "q_clean_cite" })
+        assertTrue(result.citationWarnings.any { it.questionId == "q_flagged_cite" })
     }
 
     @Test
@@ -693,7 +694,7 @@ class Phase4ChangeControlImportAndMigrationTest {
             assertEquals(1, report2.replacedCount)
             assertEquals("Updated Draft Title", db.vignetteDao().getById("q_flow_1")?.title)
             assertEquals(
-                VignetteCitationAuditStatus.VERIFIED,
+                VignetteCitationAuditStatus.UNVERIFIED_CITATION,
                 db.vignetteCitationAuditDao().getById("q_flow_1")?.citationStatus
             )
 

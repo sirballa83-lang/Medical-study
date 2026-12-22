@@ -46,16 +46,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.AI_GENERATED_NOTICE
+import com.example.data.model.AmbiguityStatus
 import com.example.data.model.CASE_ANALYSIS_PRIVACY_WARNING
 import com.example.data.model.CaseAnalysisUiState
 import com.example.data.model.DAILY_CASE_ANALYSIS_LIMIT
 import com.example.data.model.DAILY_SOCRATIC_DRILL_LIMIT
+import com.example.data.model.DrillVerdictStatus
+import com.example.data.model.QuestionIntent
 import com.example.data.model.SocraticDrillUiState
 import com.example.data.model.SubjectTrack
 import com.example.data.model.TEST_BLOCK_SPOILER_BLOCK_MESSAGE
 import com.example.data.model.formatTutorSourceLabel
 import com.example.data.model.sanitizeUpToDateReferences
 import com.example.ui.util.ExternalLinkOpener
+import java.util.Locale
 
 @Composable
 fun SocraticDrillPanel(
@@ -173,7 +177,7 @@ fun SocraticDrillPanel(
                         ) {
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                             Text(
-                                text = "Generating third-order case for \"${drillState.topic}\"...",
+                                text = "Generating 3rd/4th-order clinical case for \"${drillState.topic}\"...",
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         }
@@ -222,28 +226,81 @@ fun SocraticDrillPanel(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary
                             )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.testTag("tutor_drill_metadata_row")
+                            ) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    shape = MaterialTheme.shapes.extraSmall
+                                ) {
+                                    Text(
+                                        text = c.reasoningLevel.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                                if (c.questionIntent != QuestionIntent.UNSPECIFIED) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                                        shape = MaterialTheme.shapes.extraSmall
+                                    ) {
+                                        Text(
+                                            text = c.questionIntent.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                            modifier = Modifier
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                .testTag("tutor_drill_intent_badge")
+                                        )
+                                    }
+                                }
+                            }
                             SelectionContainer {
-                                Text(
-                                    text = sanitizeUpToDateReferences(c.stem),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.testTag("tutor_drill_stem")
-                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = sanitizeUpToDateReferences(c.stem),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.testTag("tutor_drill_stem")
+                                    )
+                                    val leadIn = c.questionLeadIn.trim()
+                                    if (leadIn.isNotBlank() && !c.stem.contains(leadIn, ignoreCase = true)) {
+                                        Text(
+                                            text = sanitizeUpToDateReferences(leadIn),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.testTag("tutor_drill_lead_in")
+                                        )
+                                    }
+                                }
                             }
 
                             Spacer(Modifier.height(2.dp))
 
+                            val defensibleSet = remember(c.defensibleOptions) {
+                                c.defensibleOptions.map { it.trim().uppercase(Locale.US) }.toSet()
+                            }
+
                             c.options.forEach { option ->
+                                val optUpper = option.letter.trim().uppercase(Locale.US)
                                 val isSelected = drillState.selectedOption.equals(option.letter, ignoreCase = true)
                                 val isCorrectOpt = option.letter.equals(c.correctOption, ignoreCase = true)
                                 val showOutcome = drillState.hasAnswered && !isTestBlockActive
+                                val isDefensibleOpt = showOutcome &&
+                                    c.ambiguityStatus != AmbiguityStatus.VALID_SINGLE_BEST_ANSWER &&
+                                    optUpper in defensibleSet
 
                                 val containerColor = when {
                                     showOutcome && isCorrectOpt -> MaterialTheme.colorScheme.primaryContainer
+                                    showOutcome && isDefensibleOpt -> MaterialTheme.colorScheme.tertiaryContainer
                                     showOutcome && isSelected && !isCorrectOpt -> MaterialTheme.colorScheme.errorContainer
                                     else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
                                 }
                                 val contentColor = when {
                                     showOutcome && isCorrectOpt -> MaterialTheme.colorScheme.onPrimaryContainer
+                                    showOutcome && isDefensibleOpt -> MaterialTheme.colorScheme.onTertiaryContainer
                                     showOutcome && isSelected && !isCorrectOpt -> MaterialTheme.colorScheme.onErrorContainer
                                     else -> MaterialTheme.colorScheme.onSurface
                                 }
@@ -286,11 +343,14 @@ fun SocraticDrillPanel(
 
                 if (drillState.hasAnswered && !isTestBlockActive) {
                     val chosen = drillState.selectedOption.orEmpty()
-                    val verdictWord = if (drillState.isCorrect) "Correct" else "Incorrect"
+                    val evaluation = drillState.evaluation ?: c.evaluateChoice(chosen)
                     val distractors = c.distractorEliminations
                         .filterNot { it.letter.equals(c.correctOption, ignoreCase = true) }
 
                     item {
+                        val detailsByLetter = remember(c.distractorDetails) {
+                            c.distractorDetails.associateBy { it.letter.trim().uppercase(Locale.US) }
+                        }
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             modifier = Modifier
@@ -303,32 +363,132 @@ fun SocraticDrillPanel(
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Text(
-                                        text = "VERDICT: $verdictWord",
+                                        text = evaluation.verdictHeader,
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (drillState.isCorrect) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.error
+                                        color = when (evaluation.verdictStatus) {
+                                            DrillVerdictStatus.CORRECT -> MaterialTheme.colorScheme.primary
+                                            DrillVerdictStatus.DEFENSIBLE_REASONING -> MaterialTheme.colorScheme.tertiary
+                                            DrillVerdictStatus.AMBIGUOUS_REVIEW -> MaterialTheme.colorScheme.secondary
+                                            DrillVerdictStatus.INCORRECT -> MaterialTheme.colorScheme.error
                                         },
                                         modifier = Modifier.testTag("tutor_drill_verdict")
                                     )
 
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.secondaryContainer,
+                                            shape = MaterialTheme.shapes.extraSmall
+                                        ) {
+                                            Text(
+                                                text = formatTutorSourceLabel(
+                                                    librarySourceCount = c.librarySourceCount,
+                                                    groundingSourceCount = c.groundingSources.size,
+                                                    isGroundingFallback = c.isGroundingFallback
+                                                ),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier
+                                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                                                    .testTag("tutor_drill_source_label")
+                                            )
+                                        }
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surfaceVariant,
+                                            shape = MaterialTheme.shapes.extraSmall
+                                        ) {
+                                            Text(
+                                                text = c.clinicalCertainty.label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier
+                                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                                                    .testTag("tutor_drill_certainty_label")
+                                            )
+                                        }
+                                    }
+
+                                    val drillProvenance = remember(c) { c.resolvedProvenance() }
                                     Surface(
-                                        color = MaterialTheme.colorScheme.secondaryContainer,
-                                        shape = MaterialTheme.shapes.extraSmall
+                                        color = if (drillProvenance.usedFallbackModel) {
+                                            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceVariant
+                                        },
+                                        shape = MaterialTheme.shapes.extraSmall,
+                                        modifier = Modifier.testTag("tutor_drill_provenance_badge")
                                     ) {
                                         Text(
-                                            text = formatTutorSourceLabel(
-                                                librarySourceCount = c.librarySourceCount,
-                                                groundingSourceCount = c.groundingSources.size
-                                            ),
+                                            text = drillProvenance.provenanceLabel,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            modifier = Modifier
-                                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                                                .testTag("tutor_drill_source_label")
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (drillProvenance.usedFallbackModel) {
+                                                MaterialTheme.colorScheme.onErrorContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                         )
+                                    }
+                                    ExpandableEvidenceDetailsCard(
+                                        provenance = drillProvenance,
+                                        testTagPrefix = "tutor_drill"
+                                    )
+
+                                    val noticeLines = remember(c, evaluation) {
+                                        buildList {
+                                            if (evaluation.explanationBanner.isNotBlank()) {
+                                                add(sanitizeUpToDateReferences(evaluation.explanationBanner))
+                                            }
+                                            if (c.isGroundingFallback && !evaluation.explanationBanner.contains("search grounding", ignoreCase = true)) {
+                                                add("Live search grounding was unavailable; verify recent guideline updates and drug doses before relying [CHECK].")
+                                            }
+                                            c.clinicalValidationWarnings.forEach { warn ->
+                                                val cleanWarn = sanitizeUpToDateReferences(warn)
+                                                if (cleanWarn.isNotBlank() && none { it.equals(cleanWarn, ignoreCase = true) }) {
+                                                    add(cleanWarn)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if (noticeLines.isNotEmpty() || !c.isClinicallyVerified) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+                                            shape = MaterialTheme.shapes.small,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("tutor_drill_ambiguity_banner")
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Text(
+                                                    text = stringResource(id = R.string.tutor_drill_ambiguity_title),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                                                )
+                                                noticeLines.forEach { line ->
+                                                    Text(
+                                                        text = "• $line",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                                                    )
+                                                }
+                                                if (!c.isClinicallyVerified && noticeLines.isEmpty()) {
+                                                    Text(
+                                                        text = "• Verify clinical wording, dose cut-offs, and guideline alignment before relying.",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
 
                                     StructuredSectionBlock(
@@ -339,8 +499,22 @@ fun SocraticDrillPanel(
 
                                     StructuredSectionBlock(
                                         title = "DISTRACTOR ELIMINATION:",
-                                        body = distractors.joinToString("\n") {
-                                            "• ${it.letter}: ${sanitizeUpToDateReferences(it.whenCorrect)}"
+                                        body = distractors.joinToString("\n") { note ->
+                                            val detail = detailsByLetter[note.letter.trim().uppercase(Locale.US)]
+                                            if (detail != null && (detail.whyWrongHere.isNotBlank() || detail.whyTempting.isNotBlank())) {
+                                                buildString {
+                                                    append("• ${note.letter}: ")
+                                                    if (detail.whyWrongHere.isNotBlank()) {
+                                                        append(sanitizeUpToDateReferences(detail.whyWrongHere)).append(" ")
+                                                    }
+                                                    if (detail.whyTempting.isNotBlank()) {
+                                                        append("Why tempting: ").append(sanitizeUpToDateReferences(detail.whyTempting)).append(" ")
+                                                    }
+                                                    append("Correct if: ").append(sanitizeUpToDateReferences(note.whenCorrect))
+                                                }
+                                            } else {
+                                                "• ${note.letter}: ${sanitizeUpToDateReferences(note.whenCorrect)}"
+                                            }
                                         },
                                         tag = "tutor_drill_section_distractors"
                                     )
@@ -399,7 +573,7 @@ fun SocraticDrillPanel(
                                         }
                                     }
 
-                                    if (!isTestBlockActive && c.groundingSources.isNotEmpty()) {
+                                    if (!isTestBlockActive && !c.isGroundingFallback && c.groundingSources.isNotEmpty()) {
                                         GroundingSourcesBlock(
                                             sources = c.groundingSources,
                                             tag = "tutor_drill_grounding_sources",
@@ -615,6 +789,7 @@ fun CaseAnalysisPanel(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                val caseProvenance = remember(r) { r.resolvedProvenance() }
                                 Surface(
                                     color = MaterialTheme.colorScheme.secondaryContainer,
                                     shape = MaterialTheme.shapes.extraSmall
@@ -622,7 +797,8 @@ fun CaseAnalysisPanel(
                                     Text(
                                         text = formatTutorSourceLabel(
                                             librarySourceCount = r.librarySourceCount,
-                                            groundingSourceCount = r.groundingSources.size
+                                            groundingSourceCount = r.groundingSources.size,
+                                            isGroundingFallback = r.isGroundingFallback
                                         ),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -630,6 +806,87 @@ fun CaseAnalysisPanel(
                                             .padding(horizontal = 8.dp, vertical = 3.dp)
                                             .testTag("tutor_case_source_label")
                                     )
+                                }
+                                Surface(
+                                    color = if (caseProvenance.usedFallbackModel) {
+                                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                    },
+                                    shape = MaterialTheme.shapes.extraSmall,
+                                    modifier = Modifier.testTag("tutor_case_provenance_badge")
+                                ) {
+                                    Text(
+                                        text = caseProvenance.provenanceLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (caseProvenance.usedFallbackModel) {
+                                            MaterialTheme.colorScheme.onErrorContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                                ExpandableEvidenceDetailsCard(
+                                    provenance = caseProvenance,
+                                    testTagPrefix = "tutor_case"
+                                )
+                                if (r.clinicalCertaintySummary.isNotBlank() ||
+                                    r.missingVariablesNote.isNotBlank() ||
+                                    r.isGroundingFallback ||
+                                    r.validationWarnings.isNotEmpty()
+                                ) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f),
+                                        shape = MaterialTheme.shapes.small,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("tutor_case_clinical_status_banner")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                text = stringResource(id = R.string.tutor_case_clinical_status_title),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                                            )
+                                            if (r.clinicalCertaintySummary.isNotBlank()) {
+                                                Text(
+                                                    text = "• Certainty: ${sanitizeUpToDateReferences(r.clinicalCertaintySummary)}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                                                )
+                                            }
+                                            if (r.missingVariablesNote.isNotBlank()) {
+                                                Text(
+                                                    text = "• ${sanitizeUpToDateReferences(r.missingVariablesNote)}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                                                )
+                                            }
+                                            if (r.isGroundingFallback) {
+                                                Text(
+                                                    text = "• Live search grounding was unavailable; verify recent guideline thresholds and dosing [CHECK].",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                                                )
+                                            }
+                                            r.validationWarnings.forEach { warn ->
+                                                val cleanWarn = sanitizeUpToDateReferences(warn)
+                                                if (cleanWarn.isNotBlank()) {
+                                                    Text(
+                                                        text = "• $cleanWarn",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                                 StructuredSectionBlock("TRIAGE AND RED FLAGS", r.triageAndRedFlags, "case_sec_triage")
                                 StructuredSectionBlock("HISTORY", r.history, "case_sec_history")
@@ -676,7 +933,7 @@ fun CaseAnalysisPanel(
                                     }
                                 }
 
-                                if (!isTestBlockActive && r.groundingSources.isNotEmpty()) {
+                                if (!isTestBlockActive && !r.isGroundingFallback && r.groundingSources.isNotEmpty()) {
                                     GroundingSourcesBlock(
                                         sources = r.groundingSources,
                                         tag = "tutor_case_grounding_sources",

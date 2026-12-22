@@ -57,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.ai.EvidenceProvenanceStatus
 import com.example.data.ai.MedAiService
 import com.example.data.local.LibraryAskUiState
 import com.example.data.local.LibraryRetrievalTurn
@@ -170,7 +171,9 @@ fun LibraryAskBottomSheet(
                     modeLabel = answer.modeLabel,
                     sourceUsedSummary = answer.sourceUsedSummary,
                     groundingSources = answer.groundingSources,
-                    allowWebSearch = state.allowGeneralKnowledge
+                    allowWebSearch = state.allowGeneralKnowledge,
+                    usedFallbackModel = answer.usedFallbackModel,
+                    provenance = answer.provenance
                 )
                 retrievalTurns = (retrievalTurns + newTurn).takeLast(MAX_ASK_CHAT_TURNS)
                 retrievalConfirmed = true
@@ -718,11 +721,27 @@ private fun LibraryRetrievalTurnCard(
     onOpenUrl: (String) -> Unit,
     onSaveAsNote: () -> Unit
 ) {
-    val isGrounded = turn.groundingSources.isNotEmpty()
-    val groundingLabel = when (turn.groundingSources.size) {
-        0 -> "Not grounded: verify before relying."
-        1 -> "Grounded: 1 source"
-        else -> "Grounded: ${turn.groundingSources.size} sources"
+    val isFallback = turn.usedFallbackModel ||
+        turn.provenance?.usedFallbackModel == true ||
+        turn.modeLabel.contains("Fallback Model", ignoreCase = true)
+    val effectiveSources = if (isFallback) emptyList() else turn.groundingSources
+    val isGrounded = !isFallback && effectiveSources.isNotEmpty()
+    val groundingLabel = when {
+        isFallback -> EvidenceProvenanceStatus.FALLBACK_MODEL_VERIFICATION_REQUIRED.label
+        effectiveSources.isEmpty() -> "Not grounded: verify before relying."
+        effectiveSources.size == 1 -> "Grounded: 1 source"
+        else -> "Grounded: ${effectiveSources.size} sources"
+    }
+    val provenanceBadge = turn.provenance?.provenanceLabel ?: when {
+        isFallback -> EvidenceProvenanceStatus.FALLBACK_MODEL_VERIFICATION_REQUIRED.label
+        turn.modeLabel.contains("Indexed Library", ignoreCase = true) &&
+            effectiveSources.any { it.contains("http", ignoreCase = true) } ->
+            EvidenceProvenanceStatus.LIBRARY_AND_GOOGLE_SEARCH.label
+        turn.modeLabel.contains("Indexed Library", ignoreCase = true) ->
+            EvidenceProvenanceStatus.LIBRARY_SOURCES_RETRIEVED.label
+        effectiveSources.isNotEmpty() ->
+            EvidenceProvenanceStatus.GOOGLE_SEARCH_GROUNDED.label
+        else -> EvidenceProvenanceStatus.MODEL_ONLY_NOT_EXTERNALLY_VERIFIED.label
     }
 
     Card(
@@ -780,6 +799,17 @@ private fun LibraryRetrievalTurnCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
+                        text = provenanceBadge,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isGrounded) {
+                            MaterialTheme.colorScheme.onTertiaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onErrorContainer
+                        },
+                        modifier = Modifier.testTag("ask_retrieval_provenance_${turn.id}")
+                    )
+                    Text(
                         text = groundingLabel,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
@@ -798,7 +828,7 @@ private fun LibraryRetrievalTurnCard(
                             MaterialTheme.colorScheme.onErrorContainer
                         }
                     )
-                    turn.groundingSources.forEach { srcLine ->
+                    effectiveSources.forEach { srcLine ->
                         val urlPart = srcLine.substringAfter(" — ", "")
                             .takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
                         Text(
@@ -816,6 +846,13 @@ private fun LibraryRetrievalTurnCard(
                         }
                     }
                 }
+            }
+
+            turn.provenance?.let { prov ->
+                ExpandableEvidenceDetailsCard(
+                    provenance = prov,
+                    testTagPrefix = "ask_retrieval_${turn.id}"
+                )
             }
 
             SelectionContainer {

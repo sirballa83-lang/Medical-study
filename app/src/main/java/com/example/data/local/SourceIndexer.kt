@@ -1246,6 +1246,9 @@ class SourceIndexer(
     }
 
     companion object {
+        fun classifyGuidelineTier(sourceName: String): com.example.data.ai.GuidelineSourceTier =
+            com.example.data.ai.GuidelineReferenceRegistry.classifySourceTier(sourceName)
+
         fun create(context: Context, database: MedMasteryDatabase): SourceIndexer {
             val appCtx = context.applicationContext
             return SourceIndexer(

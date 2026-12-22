@@ -144,6 +144,8 @@
     <string name="tutor_case_title">Case-Analysis Mode</string>
     <string name="tutor_case_analyze_button">Analyze case</string>
     <string name="tutor_case_copy_doc">Copy documentation summary</string>
+    <string name="tutor_drill_ambiguity_title">Clinical Reasoning &amp; Verification Notice</string>
+    <string name="tutor_case_clinical_status_title">Clinical Certainty &amp; Missing Information</string>
     <string name="qbank_labs_title">Lab Reference Values</string>
     <string name="qbank_labs_search_placeholder">Search sodium, ABG, TSH, CSF…</string>
     <string name="qbank_labs_button">Labs</string>

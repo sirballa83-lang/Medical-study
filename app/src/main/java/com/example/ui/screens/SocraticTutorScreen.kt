@@ -63,6 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.ai.EvidenceProvenanceStatus
 import com.example.data.ai.MedAiService
 import com.example.data.local.AiVerificationKeys
 import com.example.data.local.MedMasteryDatabase
@@ -91,6 +92,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 @Composable
 fun SocraticTutorScreen(
@@ -268,7 +270,7 @@ fun SocraticTutorScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Exam: ${selectedExamTrack.label} · Probes Next Best Step",
+                                text = "Exam: ${selectedExamTrack.label} · 8-Stage Socratic Coaching",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -585,7 +587,11 @@ fun SocraticTutorScreen(
                                         switchTestTag = "verify_tutor_${msg.id}"
                                     )
 
-                                    val isGrounded = groundingSources.isNotEmpty()
+                                    val groundingDisplay = remember(msg.modeLabel, groundingSources) {
+                                        resolveTutorMessageGroundingDisplay(msg.modeLabel, groundingSources)
+                                    }
+                                    val isGrounded = groundingDisplay.isGrounded
+                                    val effectiveGroundingSources = if (isGrounded) groundingSources else emptyList()
                                     Surface(
                                         color = if (isGrounded) {
                                             MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
@@ -602,7 +608,18 @@ fun SocraticTutorScreen(
                                             verticalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
                                             Text(
-                                                text = groundingStatusLabel(groundingSources),
+                                                text = groundingDisplay.provenanceLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isGrounded) {
+                                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onErrorContainer
+                                                },
+                                                modifier = Modifier.testTag("tutor_provenance_badge_${msg.id}")
+                                            )
+                                            Text(
+                                                text = groundingDisplay.statusLabel,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = if (isGrounded) {
@@ -613,7 +630,7 @@ fun SocraticTutorScreen(
                                             )
                                             if (hasSensitiveClaim) {
                                                 Text(
-                                                    text = formatClaimSourceSummary(groundingSources),
+                                                    text = formatClaimSourceSummary(effectiveGroundingSources),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = if (isGrounded) {
                                                         MaterialTheme.colorScheme.onTertiaryContainer
@@ -628,7 +645,7 @@ fun SocraticTutorScreen(
                                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                                     modifier = Modifier.testTag("tutor_grounding_sources_${msg.id}")
                                                 ) {
-                                                    groundingSources.forEach { src ->
+                                                    effectiveGroundingSources.forEach { src ->
                                                         val label = formatSourceDisplay(src, includeUnverifiedYear = hasSensitiveClaim)
                                                         SelectionContainer {
                                                             Text(
@@ -773,7 +790,7 @@ fun SocraticTutorScreen(
             title = { Text("OnCourse Socratic Mentor") },
             text = {
                 Text(
-                    text = "Ask a clinical question or launch a Socratic drill. Search Grounding uses Gemini 4 Hydrogen with live Google Search; High Thinking uses Gemini 4 Carbon (ThinkingLevel.HIGH) for deep differential chains."
+                    text = "Progressive 8-stage Socratic coaching (problem representation through synthesis), 3rd/4th-order board drills, and structured case analysis. Search Grounding uses Gemini 4 Hydrogen with live Google Search; High Thinking uses Gemini 4 Carbon (ThinkingLevel.HIGH) for deep differential chains."
                 )
             },
             confirmButton = {
@@ -837,6 +854,49 @@ internal fun parseTutorGroundingSources(groundingSources: String): List<TutorGro
             )
         }
         .toList()
+}
+
+internal data class TutorMessageGroundingDisplay(
+    val isGrounded: Boolean,
+    val statusLabel: String,
+    val provenanceLabel: String
+)
+
+internal fun resolveTutorMessageGroundingDisplay(
+    modeLabel: String,
+    sources: List<TutorGroundingSource>
+): TutorMessageGroundingDisplay {
+    val lower = modeLabel.lowercase(Locale.ROOT)
+    val isFallback = lower.contains("fallback model") ||
+        lower.contains("verification required") ||
+        lower.contains("ungrounded fallback")
+    val isUnavailable = lower.contains("evidence retrieval unavailable")
+    val isLibraryRetrieved = lower.contains("indexed library") || lower.contains("library sources retrieved")
+    val effectiveSources = if (isFallback) emptyList() else sources
+
+    val provenanceLabel = when {
+        isFallback -> EvidenceProvenanceStatus.FALLBACK_MODEL_VERIFICATION_REQUIRED.label
+        isUnavailable -> EvidenceProvenanceStatus.EVIDENCE_RETRIEVAL_UNAVAILABLE.label
+        isLibraryRetrieved && effectiveSources.any { it.url != null } ->
+            EvidenceProvenanceStatus.LIBRARY_AND_GOOGLE_SEARCH.label
+        isLibraryRetrieved ->
+            EvidenceProvenanceStatus.LIBRARY_SOURCES_RETRIEVED.label
+        effectiveSources.isNotEmpty() ->
+            EvidenceProvenanceStatus.GOOGLE_SEARCH_GROUNDED.label
+        else ->
+            EvidenceProvenanceStatus.MODEL_ONLY_NOT_EXTERNALLY_VERIFIED.label
+    }
+    val isGrounded = !isFallback && !isUnavailable && effectiveSources.isNotEmpty()
+    val statusLabel = if (isFallback) {
+        EvidenceProvenanceStatus.FALLBACK_MODEL_VERIFICATION_REQUIRED.label
+    } else {
+        groundingStatusLabel(effectiveSources)
+    }
+    return TutorMessageGroundingDisplay(
+        isGrounded = isGrounded,
+        statusLabel = statusLabel,
+        provenanceLabel = provenanceLabel
+    )
 }
 
 internal fun groundingStatusLabel(sources: List<TutorGroundingSource>): String {

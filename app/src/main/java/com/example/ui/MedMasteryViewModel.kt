@@ -610,7 +610,20 @@ class MedMasteryViewModel(
                     acuity = slot.acuity,
                     existingTitles = existingTitles
                 )
-            }
+            },
+            generateItemWithProvenance = { slot, existingTitles ->
+                aiService.generateBatchItemWithProvenance(
+                    leafId = slot.leaf.leafId,
+                    leafName = slot.leaf.name,
+                    specialtyTrackId = slot.leaf.specialtyTrack,
+                    examFamilies = slot.leaf.examFamilies,
+                    difficultyTier = slot.difficultyTier,
+                    trapClass = slot.trapClass,
+                    acuity = slot.acuity,
+                    existingTitles = existingTitles
+                )
+            },
+            saveBatchVignetteWithMetadata = repository::saveBatchVignetteWithMetadata
         )
     }
 
@@ -1421,17 +1434,17 @@ class MedMasteryViewModel(
         }
 
         viewModelScope.launch {
-            val modeLabel = when {
-                useHighThinking -> "High Thinking (Gemini 4 Carbon)"
-                useSearchGrounding -> "Search Grounded (Gemini 4 Hydrogen)"
-                else -> "Socratic Mentor (Gemini 4 Hydrogen)"
+            val requestLabel = when {
+                useHighThinking -> "Socratic Mentor · High Thinking Requested"
+                useSearchGrounding -> "Socratic Mentor · Search Requested"
+                else -> "Socratic Mentor"
             }
-            _tutorState.value = AiTaskState.Loading(modeLabel)
+            _tutorState.value = AiTaskState.Loading(requestLabel)
             val currentHistory = tutorMessages.value
             val userMsg = TutorMessageEntity(
                 role = "user",
                 content = trimmed,
-                modeLabel = modeLabel
+                modeLabel = requestLabel
             )
             repository.saveTutorMessage(userMsg)
             firestoreRepository?.let { cloudRepo ->
@@ -1447,14 +1460,24 @@ class MedMasteryViewModel(
                     useSearchGrounding = useSearchGrounding,
                     useHighThinking = useHighThinking,
                     onStreamingUpdate = { partial ->
-                        _tutorState.value = AiTaskState.Streaming(partial, modeLabel)
+                        _tutorState.value = AiTaskState.Streaming(partial, requestLabel)
                     }
                 )
+                val savedSources = buildList {
+                    addAll(reply.groundingSources)
+                    reply.provenance?.externalReferences
+                        ?.filter {
+                            it.retrievalMethod == com.example.data.ai.EvidenceRetrievalMethod.PUBMED_EUTILS_API ||
+                                it.retrievalMethod == com.example.data.ai.EvidenceRetrievalMethod.EUROPE_PMC_API
+                        }
+                        ?.take(4)
+                        ?.forEach { add(it.toDisplayCitation()) }
+                }.distinct()
                 val modelMsg = TutorMessageEntity(
                     role = "model",
                     content = reply.text,
                     modeLabel = reply.modeLabel,
-                    groundingSources = reply.groundingSources.joinToString("\n")
+                    groundingSources = savedSources.joinToString("\n")
                 )
                 repository.saveTutorMessage(modelMsg)
                 firestoreRepository?.let { cloudRepo ->
@@ -1605,17 +1628,23 @@ class MedMasteryViewModel(
             }
             _generatorState.value = AiTaskState.Loading(label)
             try {
-                val vignette = aiService.generateThirdOrderVignette(
+                val result = aiService.generateThirdOrderVignetteWithProvenance(
                     topicPrompt = trimmed,
                     subjectTrack = subjectTrack,
                     examTrack = _selectedExamTrack.value,
                     useHighThinking = useHighThinking
                 )
-                repository.saveVignette(vignette)
+                repository.saveAiGeneratedVignette(
+                    vignette = result.vignette,
+                    provenance = result.provenance,
+                    validationWarnings = (result.validationReport.defects + result.validationReport.warnings).distinct()
+                )
                 firestoreRepository?.let { cloudRepo ->
-                    handleWriteResult(cloudRepo.saveCustomVignette(vignette))
+                    handleWriteResult(cloudRepo.saveCustomVignette(result.vignette))
                 }
-                _generatorState.value = AiTaskState.Success("Generated 3rd-order vignette: ${vignette.title}")
+                _generatorState.value = AiTaskState.Success(
+                    "Generated ${result.vignette.title} (${result.provenance.provenanceLabel})"
+                )
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Vignette generation timed out", e)
                 _generatorState.value = AiTaskState.Error("Vignette generation timed out. Please retry.")

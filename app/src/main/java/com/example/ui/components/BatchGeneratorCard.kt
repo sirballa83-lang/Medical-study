@@ -333,6 +333,24 @@ private fun BatchSummaryBlock(summary: BatchRunSummary) {
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold
             )
+            if (summary.savedCount > 0 || summary.provenanceSummary.isNotEmpty() || summary.fallbackCount > 0) {
+                val breakdownText = if (summary.provenanceSummary.isNotEmpty()) {
+                    "Provenance: ${summary.provenanceSummary.joinToString(" · ")}"
+                } else {
+                    "Provenance: ${summary.groundedItemCount} Google Search grounded · ${summary.fallbackCount} fallback"
+                }
+                Text(
+                    text = breakdownText,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = if (summary.fallbackCount > 0) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.testTag("batch_provenance_summary")
+                )
+            }
             if (!summary.stoppedReason.isNullOrBlank()) {
                 Text(
                     text = summary.stoppedReason,

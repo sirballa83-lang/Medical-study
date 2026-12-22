@@ -34,11 +34,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.util.ExternalLinkOpener
 import com.example.data.local.VignetteCaseDetailEntity
 import com.example.data.local.VignetteCaseDetailStatus
 import com.example.data.local.VignetteCitationAuditEntity
@@ -353,12 +357,143 @@ fun VignetteGovernanceBanner(
                 )
             }
 
+            val flaggedList = remember(citationAudit?.flaggedCitationsJson) {
+                CaseDetailJsonCodec.parseStringList(citationAudit?.flaggedCitationsJson.orEmpty())
+            }
+            val provenanceLabel = remember(detail?.sourceFile, flaggedList) {
+                flaggedList.firstOrNull { it.startsWith("provenance:") }
+                    ?.removePrefix("provenance:")
+                    ?.trim()
+                    ?: detail?.sourceFile
+                        ?.split("|")
+                        ?.map { it.trim() }
+                        ?.firstOrNull { part ->
+                            part.contains("Google Search", ignoreCase = true) ||
+                                part.contains("Library", ignoreCase = true) ||
+                                part.contains("Model Only", ignoreCase = true) ||
+                                part.contains("Fallback Model", ignoreCase = true) ||
+                                part.contains("Evidence Retrieval", ignoreCase = true)
+                        }
+            }
+            val retrievedSources = remember(flaggedList) {
+                flaggedList.filter { it.startsWith("source:") }
+                    .map { it.removePrefix("source:").trim() }
+                    .filter { it.isNotEmpty() }
+            }
+
+            if (!provenanceLabel.isNullOrBlank()) {
+                Surface(
+                    color = if (provenanceLabel.contains("Fallback", ignoreCase = true)) {
+                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    },
+                    shape = MaterialTheme.shapes.extraSmall,
+                    modifier = Modifier.testTag("vignette_provenance_badge_$vignetteId")
+                ) {
+                    Text(
+                        text = provenanceLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (provenanceLabel.contains("Fallback", ignoreCase = true)) {
+                            MaterialTheme.colorScheme.onErrorContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
             if (hasUnverifiedCitation && !citationAudit?.summary.isNullOrBlank()) {
                 Text(
                     text = citationAudit!!.summary,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+
+            val extendedEvidenceItems = remember(flaggedList) {
+                flaggedList.filter {
+                    it.startsWith("ref:") ||
+                        it.startsWith("conflict:") ||
+                        it.startsWith("claim_check:") ||
+                        it.startsWith("access_warning:")
+                }
+            }
+            var showAuditEvidence by remember(vignetteId) { mutableStateOf(false) }
+            val context = LocalContext.current
+
+            if (retrievedSources.isNotEmpty() || extendedEvidenceItems.isNotEmpty()) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.testTag("vignette_provenance_sources_$vignetteId")
+                ) {
+                    retrievedSources.take(4).forEach { src ->
+                        Text(
+                            text = "• Source: $src",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    if (extendedEvidenceItems.isNotEmpty()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                            shape = MaterialTheme.shapes.extraSmall,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .clickable { showAuditEvidence = !showAuditEvidence }
+                                .testTag("vignette_evidence_toggle_$vignetteId")
+                        ) {
+                            Text(
+                                text = if (showAuditEvidence) {
+                                    "Hide saved evidence details (${extendedEvidenceItems.size})"
+                                } else {
+                                    "Show saved evidence details (${extendedEvidenceItems.size})"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                            )
+                        }
+                        AnimatedVisibility(visible = showAuditEvidence) {
+                            Column(
+                                modifier = Modifier.padding(top = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                extendedEvidenceItems.forEach { entry ->
+                                    val cleanEntry = entry
+                                        .removePrefix("ref:")
+                                        .removePrefix("conflict:")
+                                        .removePrefix("claim_check:")
+                                        .removePrefix("access_warning:")
+                                        .trim()
+                                    val urlMatch = Regex("""https?://\S+""").find(cleanEntry)?.value
+                                        ?.trimEnd('.', ',', ';', ')')
+                                    Text(
+                                        text = "• $cleanEntry",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (entry.startsWith("conflict:") || entry.startsWith("access_warning:")) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                    if (urlMatch != null) {
+                                        TextButton(
+                                            onClick = { ExternalLinkOpener.open(context, urlMatch) },
+                                            modifier = Modifier.minimumInteractiveComponentSize()
+                                        ) {
+                                            Text("Open source", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
