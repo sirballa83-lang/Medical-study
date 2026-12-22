@@ -518,7 +518,8 @@ class MedAiService(
         reply: GroundedReply,
         preRetrievedBundle: ExternalEvidenceBundle,
         subjectTrack: SubjectTrack,
-        topicOrCase: String
+        topicOrCase: String,
+        pathway: String = "socratic_chat"
     ): GroundedReply {
         val groundingRefs = if (reply.usedFallbackModel) {
             emptyList()
@@ -545,7 +546,7 @@ class MedAiService(
             scenarioContext = topicOrCase
         )
         val baseProv = reply.provenance
-        val enrichedProv = EvidenceProvenanceResolver.resolve(
+        val intermediateProv = EvidenceProvenanceResolver.resolve(
             primaryModelName = baseProv?.primaryModelName ?: reply.activeModelName.ifBlank { "gemini-4-hydrogen" },
             fallbackModelName = baseProv?.fallbackModelName ?: "gemini-3.5-flash-lite",
             usedFallbackModel = reply.usedFallbackModel,
@@ -563,7 +564,13 @@ class MedAiService(
             guidelineConflicts = conflicts,
             retrievalFromCache = preRetrievedBundle.isFromCache
         )
-        return reply.copy(provenance = enrichedProv)
+        val correctness = ClinicalCorrectnessValidator.validateConversationalReply(
+            userPrompt = topicOrCase,
+            replyText = reply.text,
+            provenance = intermediateProv,
+            pathway = pathway
+        )
+        return reply.copy(provenance = intermediateProv.copy(clinicalValidationReport = correctness))
     }
 
     suspend fun cleanAndAuditTranscript(
@@ -792,13 +799,17 @@ class MedAiService(
                 $guidelineBlock
 
                 Mandatory clinical reasoning & MCQ construction rules:
-                1. ClinicalVignette MUST end with an explicit, unambiguous board-style question lead-in (specifying Diagnosis, Investigation, Initial Management, Next Best Step, Definitive Treatment, Complication, or Monitoring) without naming the diagnosis or cueing the answer, and without buzzwords ("classic", "classically", "textbook", "pathognomonic").
-                2. Ensure ONLY ONE option (A-E) is clinically defensible under the exact lead-in wording. Do not treat presumptive diagnoses as bacteriologically confirmed.
-                3. Follow the 5-Phase OnCourse Engine strictly:
-                   - Phase 1 (Probe): Socratic hint before showing options.
-                   - Phase 2 (Solve): Multistep Deductive Reasoning Chain (Problem Representation -> Discriminating Clues -> Certainty Calibration -> Next Action / Linked 4th-order step).
+                1. ClinicalVignette MUST end with an explicit, unambiguous board-style question lead-in (specifying Diagnosis, Next Investigation, Confirmatory Investigation, Initial Stabilization, Immediate Management, Next Best Step, Medication Selection, Definitive Treatment, Long-Term Management, Treatment Response, Interpretation, Mechanism, Pathophysiology, Complication, Monitoring, Prognosis, or Prevention) without naming the diagnosis, revealing the answer letter, or cueing the answer, and without buzzwords ("classic", "classically", "textbook", "pathognomonic").
+                2. Cognitive depth (${if (useHighThinking) "4th-order" else "3rd-order"}):
+                   - 3rd-order integrates multiple clinical findings (history + exam/vitals + labs/imaging) to reach diagnosis, differential, best investigation, mechanism, or complication.
+                   - 4th-order requires multistage reasoning (e.g., treatment response/failure, contraindications, organ impairment, competing comorbidities, severity/escalation thresholds, or conflicting findings) — do NOT inflate stem length artificially without adding a real clinical decision step.
+                3. Realism & internal consistency: keep vitals, labs, age, sex, and acute-vs-chronic timeline physiologically plausible and mutually consistent. Explicitly frame acute-on-chronic exacerbations when both appear.
+                4. Option & distractor quality: provide 5 mutually exclusive, plausible, distinct options (A-E) matched to the exact intent category with comparable length and phrasing structure. Avoid absolute-word clues ("always", "never", "100%"). Ensure ONLY ONE option is clinically defensible under the exact lead-in wording; do not treat presumptive diagnoses as bacteriologically confirmed.
+                5. Follow the 5-Phase OnCourse Engine strictly:
+                   - Phase 1 (Probe): Socratic hint before showing options (must NOT reveal the answer letter or diagnosis).
+                   - Phase 2 (Solve): Multistep Deductive Reasoning Chain (Problem Representation -> Discriminating Clues -> Certainty Calibration -> Pathophysiology/Reasoning -> Linked next-step/4th-order decision).
                    - Phase 3 (Audit): For EVERY option A-E explain why it is right/wrong here, why tempting, and the scenario where it would be correct.
-                   - Phase 4 (Revision): 2 high-yield comparison rows formatted as Parameter||International Standard||Local Adaptation or Exam Pearl, prioritizing international evidence (Tier 1-5) and noting local adaptation only where relevant. Write "year not verified" where uncertain; never invent citations or mention UpToDate.
+                   - Phase 4 (Revision): 2 high-yield comparison rows formatted as Parameter||International Standard||Local Adaptation or Exam Pearl, prioritizing international evidence (Tier 1-5) and noting local adaptation only where relevant. Do not force guideline citations for basic anatomy, physiology, or established pathology facts. Write "year not verified" where uncertain; never invent citations or mention UpToDate.
                    - Phase 5 (Synapses): Gamified concept link + Similar Concept follow-up mini-case.
             """.trimIndent())
             if (externalBlock != null) {
@@ -839,7 +850,7 @@ class MedAiService(
             references = externalBundle.references,
             scenarioContext = "${result.vignette.clinicalVignette} $topicPrompt"
         )
-        val enrichedProv = EvidenceProvenanceResolver.resolve(
+        val baseEnrichedProv = EvidenceProvenanceResolver.resolve(
             primaryModelName = result.provenance.primaryModelName,
             fallbackModelName = result.provenance.fallbackModelName,
             usedFallbackModel = result.usedFallbackModel,
@@ -857,7 +868,25 @@ class MedAiService(
             guidelineConflicts = externalBundle.conflicts,
             retrievalFromCache = externalBundle.isFromCache
         )
-        return result.copy(provenance = enrichedProv)
+        val vignetteCorrectness = ClinicalCorrectnessValidator.validateMcq(
+            stem = result.vignette.clinicalVignette,
+            questionLeadIn = ClinicalAmbiguityEngine.extractQuestionLeadIn(result.vignette.clinicalVignette),
+            declaredIntent = QuestionIntent.UNSPECIFIED,
+            options = listOf(
+                "A" to result.vignette.optionA,
+                "B" to result.vignette.optionB,
+                "C" to result.vignette.optionC,
+                "D" to result.vignette.optionD,
+                "E" to result.vignette.optionE
+            ),
+            correctOption = result.vignette.correctOption,
+            explanationText = "${result.vignette.phase2DeductiveChain}\n${result.vignette.phase5SynapseLink}",
+            doseText = result.vignette.ethiopianVsInternational,
+            provenance = baseEnrichedProv,
+            pathway = if (useHighThinking) "vignette_generation_4th_order" else "vignette_generation_3rd_order",
+            reasoningLevel = if (useHighThinking) ReasoningLevel.FOURTH_ORDER else ReasoningLevel.THIRD_ORDER
+        )
+        return result.copy(provenance = baseEnrichedProv.copy(clinicalValidationReport = vignetteCorrectness))
     }
 
     suspend fun generateThirdOrderVignette(
@@ -1001,11 +1030,13 @@ class MedAiService(
             Existing titles already saved for this leaf (DO NOT reuse or closely mimic these scenarios):
             $avoidBlock
 
-            Diversity & clinical accuracy rules:
+            Diversity, reasoning depth & distractor quality rules:
             - Vary patient age, sex, pregnancy status (when clinically appropriate), setting (rural primary center vs urban tertiary hospital), and resource level.
-            - Distinguish presumptive/working diagnoses from confirmed diagnoses.
+            - Distinguish presumptive/working diagnoses from confirmed diagnoses, and keep vitals, labs, and acute-vs-chronic timelines physiologically plausible and internally consistent.
+            - Match declared difficulty to true reasoning depth: 3rd-order integrates multiple clues for diagnosis/investigation/complication; 4th-order adds a real multistage step (treatment response/failure, contraindication, organ dysfunction, competing comorbidity, or escalation threshold) — never inflate stem length artificially.
+            - Provide 5 mutually exclusive, plausible, distinct options (A-E) matched to the exact lead-in intent, comparable in length and phrasing structure, with no absolute-word clues ("always", "never", "100%") and no answer leakage in the stem/probe.
             - Ensure ONLY ONE option is clinically defensible under the exact lead-in question; do not create false choices among parallel interventions.
-            - Include multistep linked reasoning when appropriate (e.g., initial diagnosis -> drug resistance/complication -> regimen change; or treatment failure -> adherence/resistance/alternative diagnosis).
+            - Prioritize Tier 1-5 international guidelines (local/national adaptation secondary). Do not force guideline citations for basic anatomy, physiology, or established pathology facts.
 
             Schema rules (strict — must pass automated validator):
             - Return ONE JSON object with these EXACT keys:
@@ -1110,7 +1141,7 @@ class MedAiService(
             references = combinedRefs,
             scenarioContext = leafName
         )
-        val enrichedProv = EvidenceProvenanceResolver.resolve(
+        val baseEnrichedProv = EvidenceProvenanceResolver.resolve(
             primaryModelName = batchResult.primaryModelName,
             fallbackModelName = batchResult.fallbackModelName,
             usedFallbackModel = batchResult.usedFallbackModel,
@@ -1125,7 +1156,25 @@ class MedAiService(
             guidelineConflicts = conflicts,
             retrievalFromCache = externalBundle.isFromCache
         )
-        return batchResult.copy(provenance = enrichedProv)
+        val batchCorrectness = runCatching {
+            val adapted = com.example.importer.VignetteImportAdapter.adaptBatch("[${batchResult.rawJson.trim()}]")
+            val item = adapted.items.firstOrNull()
+            if (item != null) {
+                ClinicalCorrectnessValidator.validateMcq(
+                    stem = item.stem,
+                    questionLeadIn = ClinicalAmbiguityEngine.extractQuestionLeadIn(item.stem),
+                    declaredIntent = QuestionIntent.UNSPECIFIED,
+                    options = listOf("A", "B", "C", "D", "E").map { it to item.optionsMap[it].orEmpty() },
+                    correctOption = item.correctOption,
+                    explanationText = item.deductiveChainSteps.joinToString(". ") + ". " + item.pearl,
+                    doseText = item.doseMonitoring?.let { "${it.agent} ${it.dose} ${it.route} ${it.duration} ${it.monitoring}" }.orEmpty(),
+                    optionAudits = item.optionAnalysisItems.map { OptionAuditVerdictInput(it.optionLetter, it.verdict, it.reason) },
+                    provenance = baseEnrichedProv,
+                    pathway = "batch_generation"
+                )
+            } else null
+        }.getOrNull()
+        return batchResult.copy(provenance = baseEnrichedProv.copy(clinicalValidationReport = batchCorrectness))
     }
 
     suspend fun generateBatchItem(
@@ -1316,9 +1365,17 @@ class MedAiService(
                     listOf(
                         "DIAGNOSIS",
                         "INVESTIGATION",
+                        "CONFIRMATORY_INVESTIGATION",
+                        "INITIAL_STABILIZATION",
                         "INITIAL_MANAGEMENT",
                         "NEXT_BEST_STEP",
+                        "MEDICATION_SELECTION",
                         "DEFINITIVE_TREATMENT",
+                        "LONG_TERM_MANAGEMENT",
+                        "TREATMENT_RESPONSE",
+                        "INTERPRETATION",
+                        "MECHANISM",
+                        "PATHOPHYSIOLOGY",
                         "COMPLICATION",
                         "MONITORING",
                         "PROGNOSIS",
@@ -1378,7 +1435,11 @@ class MedAiService(
                 "threeWayDiscrimination" to Schema.string("Explicitly distinguish: (1) Immediate stabilization / infection control, (2) Next best diagnostic step vs. confirmatory test, (3) Next best therapeutic step vs. definitive management, plus parallel actions."),
                 "doseAndMonitoring" to Schema.string("Patient-specific agent, dose, route, duration, monitoring, and contraindication that changes choice (state 'patient weight/renal function needed' if absent; never invent weight). Tag every dose/cut-off/window [HIGH], [CHECK], or [CONTESTED]."),
                 "pearl" to Schema.string("One single concise board-exam takeaway sentence."),
-                "guidelineSource" to Schema.string("Reconciled Ethiopian national / WHO / specialty guideline names and years (or 'year not verified'). Never cite UpToDate.")
+                "guidelineSource" to Schema.string("International-first evidence: WHO / CDC / NIH / specialty-society guidelines and major textbooks with years (or 'year not verified'); local/national guidelines as secondary adaptation where relevant. Do not force guideline citations for basic science facts. Never cite UpToDate."),
+                "hint1" to Schema.string("Progressive non-spoiler Hint 1: highlight the key clinical finding or clue to focus on (NO answer letter, NO diagnosis reveal)."),
+                "hint2" to Schema.string("Progressive non-spoiler Hint 2: link the finding to a broader syndrome or pathophysiology/mechanism (NO answer letter, NO diagnosis reveal)."),
+                "hint3" to Schema.string("Progressive non-spoiler Hint 3: narrow the differential or clarify the key decision principle (NO answer letter, NO option verbatim text)."),
+                "hint4" to Schema.string("Progressive non-spoiler Hint 4: final reasoning cue guiding how to compare the top remaining options without giving away the answer letter or solution.")
             )
         )
     }
@@ -1413,17 +1474,25 @@ class MedAiService(
     private val caseAnalysisSchema by lazy {
         Schema.obj(
             properties = mapOf(
-                "clinicalCertaintySummary" to Schema.string("Explicitly distinguish confirmed, probable/presumptive, working, differential, unconfirmed, and pending items."),
-                "missingVariablesNote" to Schema.string("List missing vital signs, patient weight, renal/hepatic function, or key history needed before scoring or weight-based dosing; empty if complete."),
-                "triageAndRedFlags" to Schema.string("Distinguish immediate life threats, physiologic instability, infection control/isolation, emergency stabilization, and admission criteria. Do NOT assign CTAS/ESI/NEWS2 or invent time targets without protocol basis. Tag windows [HIGH]/[CHECK]/[CONTESTED]."),
+                "problemRepresentation" to Schema.string("Concise case summary & problem representation (age, sex, tempo, dominant positive/negative clues, comorbidities, prior meds). Clearly separate explicitly provided vs. reasonably inferred vs. missing vs. needing clarification. Never invent facts."),
+                "clinicalCertaintySummary" to Schema.string("Explicitly distinguish confirmed, strongly suspected, probable, possible, unlikely, cannot-exclude, and pending items."),
+                "missingVariablesNote" to Schema.string("List missing vital signs, patient weight, renal/hepatic function, pregnancy status, allergies, or key history needed before scoring or weight-based dosing; empty if complete."),
+                "triageAndRedFlags" to Schema.string("Immediate stability & urgency assessment (ABCDE, perfusion, mental status, organ dysfunction, time-sensitive emergencies, isolation). If vitals are missing, state 'no evidence of instability provided' rather than 'confirmed stable'. Do NOT invent time targets or assign CTAS/ESI/NEWS2 without complete inputs. Tag windows [HIGH]/[CHECK]/[CONTESTED]."),
+                "dominantSyndrome" to Schema.string("Dominant clinical syndrome(s) with supporting and missing clues, or state 'Insufficient data to assign a dominant syndrome.'"),
+                "mostLikelyDiagnosisAndCertainty" to Schema.string("Most likely working diagnosis with explicit certainty tier (Confirmed / Strongly suspected / Probable / Possible / Unlikely / Cannot currently be excluded) without artificial numerical probabilities."),
                 "history" to Schema.string("Focused history questions that shift diagnostic probability or change immediate management."),
-                "examinationWithVitals" to Schema.string("Separate actually reported exam findings/vitals from needed bedside examinations. NEVER invent missing vital signs."),
-                "differential" to Schema.string("Ranked differential diagnosis with supporting and refuting features; never dismiss a diagnosis based on a non-specific or low-sensitivity screening test."),
-                "investigationsInTiers" to Schema.string("Group into Immediate bedside, Confirmatory, Treatment-guiding, Baseline safety, and Follow-up tests; explain how each changes management and avoid low-value testing."),
-                "severityClassification" to Schema.string("Validated severity classification when criteria are supplied; if data is insufficient, state verbatim: 'Formal severity classification cannot be reliably assigned from the available information.' Distinguish radiologic extent from physiologic severity."),
-                "managementPhasesWithTimeTargets" to Schema.string("Immediate stabilization, Infection control, Initial empiric, Definitive, Supportive care, Monitoring, Complications & treatment failure. Never invent weight; mark unverified doses [CHECK]."),
+                "examinationWithVitals" to Schema.string("Separate actually reported exam findings/vitals from needed bedside examinations. NEVER invent missing vital signs or convert absent documentation into confirmed negatives."),
+                "differential" to Schema.string("Prioritized differential: (1) most likely, (2) important alternatives, (3) dangerous must-not-miss, (4) mimics. For each: supporting findings, findings against, missing data, discriminating clue/test, and ranking rationale. Do not produce an unranked laundry list."),
+                "findingsInterpretation" to Schema.string("Interpret key vitals, exam, labs, ECG, imaging, or micro using: Finding -> pathophysiology -> diagnostic implication -> management consequence. Distinguish abnormal vs. clinically significant vs. diagnostic vs. management-changing."),
+                "investigationsInTiers" to Schema.string("Targeted strategy grouped by Immediate/urgent, Initial diagnostic, Confirmatory/discriminating, Severity/complication, Etiologic, and Monitoring tests. Explain indication, what positive/negative results mean (including false-negatives / inability to exclude), and whether it changes immediate management."),
+                "severityClassification" to Schema.string("Validated severity classification only when all required criteria are supplied; otherwise state verbatim: 'Formal severity classification cannot be reliably assigned from the available information.' Distinguish radiologic extent from physiologic severity."),
+                "managementPhasesWithTimeTargets" to Schema.string("Sequenced plan: Immediate stabilization, Initial empiric therapy, Definitive targeted treatment, Supportive care, and key medication safety considerations (indication, route, allergy, pregnancy, renal/hepatic, weight, contraindications). Never invent missing dosing variables; mark unverified doses [CHECK]."),
+                "decisionPoints" to Schema.string("Selective conditional branches: if initial test negative, if patient deteriorates, if non-response to first-line therapy, if contraindication present, or if competing diagnoses persist."),
+                "monitoringAndEscalation" to Schema.string("What to monitor and why, reassessment triggers, plus escalation/referral/critical-care/transfer/surgical disposition criteria."),
+                "followUpAndPrevention" to Schema.string("Clinical/lab/imaging follow-up, treatment-response assessment, recurrence prevention, long-term risk reduction, and patient education where relevant."),
                 "documentationSummary" to Schema.string("Clean copyable de-identified clinical note separating completed, ordered, pending, working, confirmed, proposed, and administered items without inventing documentation."),
-                "guidelineNotes" to Schema.string("Prioritized Ethiopian national -> WHO -> specialty society guidelines with year (or 'year not verified'). Compare differences explicitly. Never cite UpToDate.")
+                "learningPoints" to Schema.string("Concise board-relevant & bedside teaching pearls: reasoning lessons, discriminating clues, common diagnostic/management pitfalls, and relevant pathophysiology."),
+                "guidelineNotes" to Schema.string("International-first evidence: Tier 1-5 WHO / CDC / NIH / FDA / EMA / specialty-society guidelines and major textbooks with year (or 'year not verified'); local/national guidelines noted as secondary adaptation where relevant. Do not force guideline citations for basic science facts. Explain conflicts explicitly. Never cite UpToDate.")
             )
         )
     }
@@ -1469,18 +1538,19 @@ class MedAiService(
             $guidelineBlock
 
             Strict requirements:
-            - stem: Present the patient vignette with no hint, no diagnosis reveal, and no buzzwords ("classic", "textbook", "pathognomonic"), ending cleanly with the explicit questionLeadIn.
-            - questionLeadIn & questionIntent: State an explicit, unambiguous question ending with '?' matched to ONE questionIntent (DIAGNOSIS, INVESTIGATION, INITIAL_MANAGEMENT, NEXT_BEST_STEP, DEFINITIVE_TREATMENT, COMPLICATION, MONITORING, PROGNOSIS, or PREVENTION).
-            - reasoningLevel & clinicalCertainty: Explicitly classify 3rd/4th-order level and distinguish confirmed vs. probable/working/unconfirmed clinical findings.
-            - Provide 5 mutually exclusive options (A to E) without letter prefixes. Ensure ONLY ONE option is best under the exact lead-in wording; never pit parallel real-world actions (like isolation vs. molecular test vs. empiric Rx) against each other unless the lead-in narrows the exact decision domain.
+            - stem: Present a realistic, physiologically plausible patient vignette with internally consistent vitals, labs, and timeline (flag acute-on-chronic explicitly if both appear). Include NO hint, NO answer letter, NO diagnosis reveal, and NO buzzwords ("classic", "textbook", "pathognomonic"), ending cleanly with the explicit questionLeadIn.
+            - questionLeadIn & questionIntent: State an explicit, unambiguous question ending with '?' matched to ONE questionIntent (DIAGNOSIS, INVESTIGATION, CONFIRMATORY_INVESTIGATION, INITIAL_STABILIZATION, INITIAL_MANAGEMENT, NEXT_BEST_STEP, MEDICATION_SELECTION, DEFINITIVE_TREATMENT, LONG_TERM_MANAGEMENT, TREATMENT_RESPONSE, INTERPRETATION, MECHANISM, PATHOPHYSIOLOGY, COMPLICATION, MONITORING, PROGNOSIS, or PREVENTION).
+            - reasoningLevel & clinicalCertainty: Explicitly classify 3rd-order (integrating multiple findings for diagnosis/DDx/investigation/complication) vs. 4th-order (real multistage depth: treatment response/failure, contraindications, comorbidities, severity/escalation, conflicting findings — NOT just longer text), and distinguish confirmed vs. probable/working/unconfirmed findings.
+            - Provide 5 mutually exclusive, plausible, distinct options (A to E) without letter prefixes, matched to the question intent, comparable in length and structure, and free of absolute-word clues ("always", "never", "100%"). Ensure ONLY ONE option is best under the exact lead-in wording; never pit parallel real-world actions (like isolation vs. molecular test vs. empiric Rx) against each other unless the lead-in narrows the exact decision domain.
             - correctOption: Exactly one letter from A, B, C, D, or E.
-            - diagnosisAndMechanism: Frame problem representation, certainty, and pathophysiology/reasoning chain.
+            - hint1..hint4: Four optional progressive non-spoiler Socratic hints (Hint 1 key finding -> Hint 2 syndrome/mechanism -> Hint 3 narrow differential/decision principle -> Hint 4 reasoning cue). NEVER reveal the answer letter, keyed option text, or diagnosis.
+            - diagnosisAndMechanism: Frame problem representation, certainty, pathophysiology/mechanism, and reasoning chain.
             - distractorA..distractorE + whyWrongA..E + whyTemptingA..E: Explain why every wrong option is incorrect here, why it is tempting, and the specific scenario where it would be correct.
             - threeWayDiscrimination: Clearly separate immediate stabilization/infection control, next best diagnostic vs confirmatory test, and initial vs definitive treatment, plus parallel clinical steps.
             - doseAndMonitoring: Patient-specific regimen, dose, route, duration, monitoring, and contraindication. Never invent patient weight or renal function; note if missing.
             - pearl: Exactly one concise sentence.
             - Mark EVERY drug dose, lab cut-off, scoring threshold, and time window as [HIGH], [CHECK], or [CONTESTED].
-            - Name guidelines with their year where known, or write "year not verified". Never cite UpToDate; use "consistent with standard tertiary-reference teaching".
+            - International-first citations: name WHO/CDC/NIH/specialty-society guidelines with year where known (or write "year not verified"), noting local/national adaptation secondarily where relevant. Do not force guideline citations for basic anatomy, physiology, or established pathology facts. Never cite UpToDate; use "consistent with standard tertiary-reference teaching".
         """.trimIndent()
         val cleanLibraryContext = libraryContext?.trim().orEmpty()
         if (cleanLibraryContext.isEmpty()) return basePrompt
@@ -1685,7 +1755,7 @@ class MedAiService(
             scenarioContext = "${drillCase.stem} $topic"
         )
         val baseProv = drillCase.evidenceProvenance
-        val enrichedProv = EvidenceProvenanceResolver.resolve(
+        val baseEnrichedProv = EvidenceProvenanceResolver.resolve(
             primaryModelName = baseProv?.primaryModelName ?: "gemini-4-hydrogen",
             fallbackModelName = baseProv?.fallbackModelName ?: "gemini-3.5-flash-lite",
             usedFallbackModel = outcome.usedFallbackModel,
@@ -1703,7 +1773,11 @@ class MedAiService(
             guidelineConflicts = conflicts,
             retrievalFromCache = externalBundle.isFromCache
         )
-        return drillCase.copy(evidenceProvenance = enrichedProv)
+        val drillCorrectness = ClinicalCorrectnessValidator.validateDrillCase(
+            drillCase = drillCase.copy(evidenceProvenance = baseEnrichedProv),
+            pathway = "socratic_drill"
+        )
+        return drillCase.copy(evidenceProvenance = baseEnrichedProv.copy(clinicalValidationReport = drillCorrectness))
     }
 
     private suspend fun streamModelWithGrounding(
@@ -1759,6 +1833,10 @@ class MedAiService(
             )
         }
 
+        val parsedHints = listOf("hint1", "hint2", "hint3", "hint4")
+            .map { key -> sanitizeUpToDateReferences(json.optString(key, "").trim()) }
+            .filter { it.isNotEmpty() }
+
         return SocraticDrillCase(
             id = UUID.randomUUID().toString().replace("-", "").take(10),
             topic = topic.trim(),
@@ -1782,7 +1860,8 @@ class MedAiService(
             ambiguityReason = sanitizeUpToDateReferences(json.optString("ambiguityReason", "").trim()),
             parallelInterventionsNote = sanitizeUpToDateReferences(json.optString("parallelInterventionsNote", "").trim()),
             distractorDetails = distractorDetails,
-            isGroundingFallback = isGroundingFallback
+            isGroundingFallback = isGroundingFallback,
+            socraticHints = parsedHints
         )
     }
 
@@ -1798,20 +1877,24 @@ class MedAiService(
 
             $guidelineBlock
 
-            Return all required structured sections with strict clinical accuracy:
-            1. triageAndRedFlags: Distinguish immediate life threats, physiologic instability, infection control/isolation, emergency intervention, and admission criteria. Do NOT assign CTAS/ESI/NEWS2 without sufficient vitals/clinical parameters. Do NOT invent time targets without guideline/protocol basis.
-            2. history: Focused history items that meaningfully change diagnostic probability or immediate management.
-            3. examinationWithVitals: Clearly separate reported exam/vital findings from needed bedside exams. NEVER invent missing vital signs.
-            4. differential: Ranked differential with supporting and refuting features. Never dismiss a diagnosis based on a non-specific or low-sensitivity screening test (e.g., negative AFB smear does not exclude TB).
-            5. investigationsInTiers: Group into Immediate bedside, Confirmatory, Treatment-guiding, Baseline safety, and Follow-up tests; explain how each alters management and avoid unnecessary/low-value tests.
-            6. severityClassification: Provide validated severity scores ONLY when sufficient information exists; otherwise state verbatim: "${ClinicalAmbiguityEngine.INSUFFICIENT_SEVERITY_STATEMENT}". Distinguish radiologic extent from physiologic severity.
-            7. managementPhasesWithTimeTargets: Immediate stabilization, Infection control, Initial empiric, Definitive, Supportive care, Monitoring, Complications & treatment failure. Use patient-specific dosing & verified guideline basis; NEVER invent patient weight or renal status.
-            8. documentationSummary: Clean copyable de-identified summary separating completed, ordered, pending, working, confirmed, proposed, and administered actions without fabricating fictional documentation.
+            Adapt depth to the clinical case — stay concise, mobile-readable, and do not force irrelevant boilerplate.
+            Use the structured clinical reasoning sequence:
+            1. problemRepresentation & missingVariablesNote: Concise synthesis (age, sex, tempo, dominant positive/negative clues, risk factors, comorbidities, prior meds). Clearly separate explicitly provided vs. inferred vs. missing vs. needing clarification. Never convert absent documentation into confirmed negatives.
+            2. triageAndRedFlags & severityClassification: Immediate stability/urgency (ABCDE, perfusion, mental status, organ dysfunction, time-sensitive emergencies, isolation). If vitals are missing, write "no evidence of instability provided" (NEVER "confirmed stable"). For formal scores lacking required inputs, state verbatim: "${ClinicalAmbiguityEngine.INSUFFICIENT_SEVERITY_STATEMENT}". Distinguish radiologic extent from physiologic severity.
+            3. dominantSyndrome & mostLikelyDiagnosisAndCertainty: Identify the dominant syndrome only when supported, and state certainty tier (Confirmed / Strongly suspected / Probable / Possible / Unlikely / Cannot currently be excluded) without artificial numeric probabilities.
+            4. history & examinationWithVitals: Focused questions/exams that shift diagnostic probability or immediate care. Never invent missing vitals.
+            5. differential: Prioritized (most likely, important alternatives, dangerous must-not-miss, mimics). For each: supporting, against, missing data, discriminating clue/test, and ranking rationale. No unranked laundry lists.
+            6. findingsInterpretation: Connect important findings to physiology -> diagnostic implication -> management consequence. Distinguish abnormal vs. clinically significant vs. diagnostic vs. management-changing.
+            7. investigationsInTiers: Targeted Immediate/urgent, Initial diagnostic, Confirmatory/discriminating, Severity/complication, Etiologic, and Monitoring tests. Explain indication, positive/negative meaning, false-negative/exclusion limits, and whether it changes immediate management. Avoid indiscriminate test lists; never invent test characteristics or thresholds.
+            8. managementPhasesWithTimeTargets: Immediate stabilization, Initial empiric therapy, Definitive targeted treatment, Supportive care. Specify drug/route/dose/duration ONLY when supported; account for allergies, pregnancy, age, weight, renal/hepatic function, interactions, and contraindications without inventing missing variables. Tag unverified doses [CHECK].
+            9. decisionPoints, monitoringAndEscalation, followUpAndPrevention: Selective branches (negative initial test, deterioration, non-response, contraindication, competing diagnoses), monitoring/reassessment targets, escalation/referral/disposition criteria, and follow-up/prevention/education.
+            10. documentationSummary & learningPoints: Clean copyable de-identified summary (separating completed, ordered, pending, working, confirmed, proposed, administered) plus high-yield reasoning pearls & pitfalls suitable for USMLE Step 2 CK, Step 3, NEET-PG, and bedside teaching.
 
             Mandatory rules:
-            - Mark EVERY dose, lab cut-off, scoring threshold, and time window as [HIGH], [CHECK], or [CONTESTED].
-            - Name guidelines and year where known, or write "year not verified". Compare Ethiopian vs WHO/international guidance where they differ.
-            - Never cite UpToDate; use "consistent with standard tertiary-reference teaching".
+            - Mark EVERY drug dose, lab cut-off, scoring threshold, and time window as [HIGH], [CHECK], or [CONTESTED].
+            - Name international guidelines (WHO / CDC / NIH / FDA / EMA / specialty societies) and year where known, or write "year not verified". Prioritize Tier 1-5 international evidence and note local/national adaptation secondarily where relevant. Do not force guideline citations for basic anatomy, physiology, or established pathology facts. Explain major guideline conflicts honestly.
+            - Distinguish official guidelines from abstracts, reviews, textbooks, and snippets. Never fabricate citations or mention UpToDate (use "consistent with standard tertiary-reference teaching").
+            - Flag contradictions inside the supplied case clearly.
 
             DE-IDENTIFIED CASE:
             $caseText
@@ -1901,7 +1984,7 @@ class MedAiService(
             scenarioContext = caseText
         )
         val baseProv = report.evidenceProvenance
-        val enrichedProv = EvidenceProvenanceResolver.resolve(
+        val baseEnrichedProv = EvidenceProvenanceResolver.resolve(
             primaryModelName = baseProv?.primaryModelName ?: "gemini-4-hydrogen",
             fallbackModelName = baseProv?.fallbackModelName ?: "gemini-3.5-flash-lite",
             usedFallbackModel = outcome.usedFallbackModel,
@@ -1919,7 +2002,16 @@ class MedAiService(
             guidelineConflicts = conflicts,
             retrievalFromCache = externalBundle.isFromCache
         )
-        return report.copy(evidenceProvenance = enrichedProv)
+        val caseCorrectness = ClinicalCorrectnessValidator.validateCaseAnalysis(
+            caseInput = caseText,
+            severityText = report.severityClassification,
+            managementText = report.managementPhasesWithTimeTargets,
+            fullOutputText = report.toCopyableText(),
+            provenance = baseEnrichedProv,
+            pathway = "case_analysis",
+            differentialText = report.differential
+        )
+        return report.copy(evidenceProvenance = baseEnrichedProv.copy(clinicalValidationReport = caseCorrectness))
     }
 
     private fun parseCaseReportFromJson(
@@ -1941,7 +2033,15 @@ class MedAiService(
             groundingSources = groundingSources,
             clinicalCertaintySummary = json.optString("clinicalCertaintySummary", "").trim(),
             missingVariablesNote = json.optString("missingVariablesNote", "").trim(),
-            isGroundingFallback = isGroundingFallback
+            isGroundingFallback = isGroundingFallback,
+            problemRepresentation = json.optString("problemRepresentation", "").trim(),
+            dominantSyndrome = json.optString("dominantSyndrome", "").trim(),
+            mostLikelyDiagnosisAndCertainty = json.optString("mostLikelyDiagnosisAndCertainty", "").trim(),
+            findingsInterpretation = json.optString("findingsInterpretation", "").trim(),
+            decisionPoints = json.optString("decisionPoints", "").trim(),
+            monitoringAndEscalation = json.optString("monitoringAndEscalation", "").trim(),
+            followUpAndPrevention = json.optString("followUpAndPrevention", "").trim(),
+            learningPoints = json.optString("learningPoints", "").trim()
         ).sanitized()
     }
 
@@ -2101,10 +2201,22 @@ class MedAiService(
                 reply = reply,
                 preRetrievedBundle = externalBundle,
                 subjectTrack = subjectTrack ?: SubjectTrack.INTERNAL_MEDICINE,
-                topicOrCase = question
+                topicOrCase = question,
+                pathway = "library_ask"
             )
         } else {
-            reply
+            val baseProv = reply.provenance
+            val convReport = ClinicalCorrectnessValidator.validateConversationalReply(
+                userPrompt = question,
+                replyText = reply.text,
+                provenance = baseProv,
+                pathway = "library_ask_local"
+            )
+            if (baseProv != null) {
+                reply.copy(provenance = baseProv.copy(clinicalValidationReport = convReport))
+            } else {
+                reply
+            }
         }
     }
 }

@@ -39,7 +39,8 @@ data class StoredDrillDetails(
     val isGroundingFallback: Boolean = false,
     val isClinicallyVerified: Boolean = true,
     val groundingSources: List<String> = emptyList(),
-    val evidenceProvenance: AiEvidenceProvenance? = null
+    val evidenceProvenance: AiEvidenceProvenance? = null,
+    val socraticHints: List<String> = emptyList()
 )
 
 object TutorCaseCodec {
@@ -118,6 +119,11 @@ object TutorCaseCodec {
             put("groundingSources", JSONArray().apply {
                 drillCase.groundingSources.forEach { put(it) }
             })
+            if (drillCase.socraticHints.isNotEmpty()) {
+                put("socraticHints", JSONArray().apply {
+                    drillCase.socraticHints.forEach { put(sanitizeUpToDateReferences(it.trim())) }
+                })
+            }
             drillCase.resolvedProvenance().let { prov ->
                 put("evidenceProvenance", prov.toJsonString())
             }
@@ -179,6 +185,14 @@ object TutorCaseCodec {
             put("groundingSources", JSONArray().apply {
                 cleanReport.groundingSources.forEach { put(it) }
             })
+            if (cleanReport.problemRepresentation.isNotBlank()) put("problemRepresentation", cleanReport.problemRepresentation)
+            if (cleanReport.dominantSyndrome.isNotBlank()) put("dominantSyndrome", cleanReport.dominantSyndrome)
+            if (cleanReport.mostLikelyDiagnosisAndCertainty.isNotBlank()) put("mostLikelyDiagnosisAndCertainty", cleanReport.mostLikelyDiagnosisAndCertainty)
+            if (cleanReport.findingsInterpretation.isNotBlank()) put("findingsInterpretation", cleanReport.findingsInterpretation)
+            if (cleanReport.decisionPoints.isNotBlank()) put("decisionPoints", cleanReport.decisionPoints)
+            if (cleanReport.monitoringAndEscalation.isNotBlank()) put("monitoringAndEscalation", cleanReport.monitoringAndEscalation)
+            if (cleanReport.followUpAndPrevention.isNotBlank()) put("followUpAndPrevention", cleanReport.followUpAndPrevention)
+            if (cleanReport.learningPoints.isNotBlank()) put("learningPoints", cleanReport.learningPoints)
             cleanReport.resolvedProvenance().let { prov ->
                 put("evidenceProvenance", prov.toJsonString())
             }
@@ -272,7 +286,8 @@ object TutorCaseCodec {
                 isGroundingFallback = obj.optBoolean("isGroundingFallback", false),
                 isClinicallyVerified = obj.optBoolean("isClinicallyVerified", true),
                 groundingSources = parseStringArray(obj.optJSONArray("groundingSources")),
-                evidenceProvenance = AiEvidenceProvenance.fromJsonString(obj.optString("evidenceProvenance"))
+                evidenceProvenance = AiEvidenceProvenance.fromJsonString(obj.optString("evidenceProvenance")),
+                socraticHints = parseStringArray(obj.optJSONArray("socraticHints"))
             )
         }.getOrNull()
     }
@@ -300,7 +315,15 @@ object TutorCaseCodec {
                 validationWarnings = parseStringArray(obj.optJSONArray("validationWarnings")),
                 isGroundingFallback = obj.optBoolean("isGroundingFallback", false),
                 groundingSources = parseStringArray(obj.optJSONArray("groundingSources")),
-                evidenceProvenance = AiEvidenceProvenance.fromJsonString(obj.optString("evidenceProvenance"))
+                evidenceProvenance = AiEvidenceProvenance.fromJsonString(obj.optString("evidenceProvenance")),
+                problemRepresentation = obj.optString("problemRepresentation").trim(),
+                dominantSyndrome = obj.optString("dominantSyndrome").trim(),
+                mostLikelyDiagnosisAndCertainty = obj.optString("mostLikelyDiagnosisAndCertainty").trim(),
+                findingsInterpretation = obj.optString("findingsInterpretation").trim(),
+                decisionPoints = obj.optString("decisionPoints").trim(),
+                monitoringAndEscalation = obj.optString("monitoringAndEscalation").trim(),
+                followUpAndPrevention = obj.optString("followUpAndPrevention").trim(),
+                learningPoints = obj.optString("learningPoints").trim()
             ).sanitized()
         }.getOrNull()
     }

@@ -418,7 +418,10 @@ fun VignetteGovernanceBanner(
                     it.startsWith("ref:") ||
                         it.startsWith("conflict:") ||
                         it.startsWith("claim_check:") ||
-                        it.startsWith("access_warning:")
+                        it.startsWith("access_warning:") ||
+                        it.startsWith("validation_status:") ||
+                        it.startsWith("validation_chip:") ||
+                        it.startsWith("validation_finding:")
                 }
             }
             var showAuditEvidence by remember(vignetteId) { mutableStateOf(false) }
@@ -469,13 +472,19 @@ fun VignetteGovernanceBanner(
                                         .removePrefix("conflict:")
                                         .removePrefix("claim_check:")
                                         .removePrefix("access_warning:")
+                                        .removePrefix("validation_status:")
+                                        .removePrefix("validation_chip:")
+                                        .removePrefix("validation_finding:")
                                         .trim()
                                     val urlMatch = Regex("""https?://\S+""").find(cleanEntry)?.value
                                         ?.trimEnd('.', ',', ';', ')')
                                     Text(
                                         text = "• $cleanEntry",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (entry.startsWith("conflict:") || entry.startsWith("access_warning:")) {
+                                        color = if (entry.startsWith("conflict:") ||
+                                            entry.startsWith("access_warning:") ||
+                                            entry.contains("[CRITICAL]")
+                                        ) {
                                             MaterialTheme.colorScheme.error
                                         } else {
                                             MaterialTheme.colorScheme.onSurfaceVariant

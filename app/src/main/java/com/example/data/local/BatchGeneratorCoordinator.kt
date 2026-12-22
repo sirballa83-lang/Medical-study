@@ -2,6 +2,7 @@ package com.example.data.local
 
 import com.example.data.ai.BatchGeneratedItemResult
 import com.example.data.ai.EvidenceProvenanceStatus
+import com.example.data.ai.QBankQualityEngine
 import com.example.data.model.BATCH_GENERATION_DAILY_LIMIT
 import com.example.data.model.BATCH_GENERATION_QUOTA_BUCKET
 import com.example.data.model.BatchGenerationPlanner
@@ -48,18 +49,36 @@ class BatchGeneratorCoordinator(
         )
     }
 
-    suspend fun runBatch(
+    suspend fun resumeBatch(
         leaves: List<TopicLeaf>,
         specialtyTrack: String,
         requestedCount: Int,
         onProgress: (BatchGenerationState.Running) -> Unit = {}
     ): BatchGenerationState {
+        return runBatch(
+            leaves = leaves,
+            specialtyTrack = specialtyTrack,
+            requestedCount = requestedCount,
+            consumeQuota = false,
+            onProgress = onProgress
+        )
+    }
+
+    suspend fun runBatch(
+        leaves: List<TopicLeaf>,
+        specialtyTrack: String,
+        requestedCount: Int,
+        consumeQuota: Boolean = true,
+        onProgress: (BatchGenerationState.Running) -> Unit = {}
+    ): BatchGenerationState {
         val startMillis = nowProvider()
-        val remainingToday = getRemainingBatchesToday(startMillis)
-        if (remainingToday <= 0) {
-            return BatchGenerationState.Error(
-                message = "Daily batch limit reached ($BATCH_GENERATION_DAILY_LIMIT batches per day). Try again tomorrow."
-            )
+        if (consumeQuota) {
+            val remainingToday = getRemainingBatchesToday(startMillis)
+            if (remainingToday <= 0) {
+                return BatchGenerationState.Error(
+                    message = "Daily batch limit reached ($BATCH_GENERATION_DAILY_LIMIT batches per day). Try again tomorrow."
+                )
+            }
         }
 
         val allLeafRows = getAllLeafRows()
@@ -70,25 +89,42 @@ class BatchGeneratorCoordinator(
             requestedCount = requestedCount
         )
         if (slots.isEmpty()) {
-            return BatchGenerationState.Error(
-                message = "No remaining targets in this specialty"
-            )
+            return if (consumeQuota) {
+                BatchGenerationState.Error(
+                    message = "No remaining targets in this specialty"
+                )
+            } else {
+                BatchGenerationState.Done(
+                    BatchRunSummary(
+                        savedCount = 0,
+                        rejectedCount = 0,
+                        leavesCovered = 0,
+                        rejectedItems = emptyList(),
+                        stoppedReason = "All targets in this specialty are already fulfilled"
+                    )
+                )
+            }
         }
 
-        quotaStore.recordRequestUsed(
-            bucketKey = BATCH_GENERATION_QUOTA_BUCKET,
-            dailyLimit = BATCH_GENERATION_DAILY_LIMIT,
-            nowMillis = startMillis
-        )
+        if (consumeQuota) {
+            quotaStore.recordRequestUsed(
+                bucketKey = BATCH_GENERATION_QUOTA_BUCKET,
+                dailyLimit = BATCH_GENERATION_DAILY_LIMIT,
+                nowMillis = startMillis
+            )
+        }
 
         val existingIdsByLeaf = mutableMapOf<String, MutableSet<String>>()
         val existingTitlesByLeaf = mutableMapOf<String, MutableList<String>>()
         val normalizedTitlesByLeaf = mutableMapOf<String, MutableSet<String>>()
         val normalizedStemsByLeaf = mutableMapOf<String, MutableSet<String>>()
+        val summariesByLeaf = mutableMapOf<String, List<LeafVignetteSummary>>()
+        val currentBatchCandidates = mutableListOf<QBankQualityEngine.BatchItemCandidate>()
 
         val uniqueLeafIds = slots.map { it.leaf.leafId }.distinct()
         for (leafId in uniqueLeafIds) {
             val summaries = getSummariesForLeaf(leafId)
+            summariesByLeaf[leafId] = summaries
             existingIdsByLeaf[leafId] = summaries.mapTo(mutableSetOf()) { it.vignetteId }
             existingTitlesByLeaf[leafId] = summaries.mapTo(mutableListOf()) { it.title }
             normalizedTitlesByLeaf[leafId] = summaries.mapTo(mutableSetOf()) {
@@ -102,6 +138,10 @@ class BatchGeneratorCoordinator(
         var savedCount = 0
         var fallbackCount = 0
         var groundedItemCount = 0
+        var warningCount = 0
+        var duplicateCount = 0
+        var nearDuplicateCount = 0
+        val collectedValidationWarnings = mutableListOf<String>()
         val provenanceCounts = linkedMapOf<String, Int>()
         val rejectedItems = mutableListOf<BatchRejectedItem>()
         val leavesCovered = mutableSetOf<String>()
@@ -182,16 +222,76 @@ class BatchGeneratorCoordinator(
                     continue
                 }
 
+                validated.citationWarnings.forEach { cw ->
+                    warningCount++
+                    collectedValidationWarnings.add("${cw.questionId}: ${cw.summary}")
+                }
+
                 val normTitle = BatchGenerationPlanner.normalizeForDuplicateCheck(accepted.vignette.title)
                 val normStem = BatchGenerationPlanner.normalizeForDuplicateCheck(accepted.vignette.clinicalVignette)
                 val titleSet = normalizedTitlesByLeaf.getOrPut(leafId) { mutableSetOf() }
                 val stemSet = normalizedStemsByLeaf.getOrPut(leafId) { mutableSetOf() }
                 if (normTitle in titleSet || normStem in stemSet) {
+                    duplicateCount++
                     rejectedItems.add(
                         BatchRejectedItem(
                             leafId = leafId,
                             itemIndex = slot.slotNumberInBatch,
                             reason = "duplicate scenario"
+                        )
+                    )
+                    continue
+                }
+
+                val summariesForLeaf = summariesByLeaf[leafId].orEmpty()
+                val duplicateMatch = QBankQualityEngine.checkDuplicateAgainstExisting(
+                    candidateTitle = accepted.vignette.title,
+                    candidateStem = accepted.vignette.clinicalVignette,
+                    existingSummaries = summariesForLeaf,
+                    similarityThreshold = 0.70
+                )
+                if (duplicateMatch != null) {
+                    if (duplicateMatch.isExact) duplicateCount++ else nearDuplicateCount++
+                    rejectedItems.add(
+                        BatchRejectedItem(
+                            leafId = leafId,
+                            itemIndex = slot.slotNumberInBatch,
+                            reason = duplicateMatch.reason
+                        )
+                    )
+                    continue
+                }
+
+                val withinBatchMatch = currentBatchCandidates.firstOrNull { prior ->
+                    QBankQualityEngine.isNearDuplicate(prior.stem, accepted.vignette.clinicalVignette, 0.70) ||
+                        QBankQualityEngine.isExactDuplicate(prior.title, accepted.vignette.title)
+                }
+                if (withinBatchMatch != null) {
+                    duplicateCount++
+                    rejectedItems.add(
+                        BatchRejectedItem(
+                            leafId = leafId,
+                            itemIndex = slot.slotNumberInBatch,
+                            reason = "duplicate scenario within current batch (matches slot ${withinBatchMatch.itemIndex})"
+                        )
+                    )
+                    continue
+                }
+
+                val optionsList = listOf(
+                    "A" to accepted.vignette.optionA,
+                    "B" to accepted.vignette.optionB,
+                    "C" to accepted.vignette.optionC,
+                    "D" to accepted.vignette.optionD,
+                    "E" to accepted.vignette.optionE
+                )
+                val diversity = QBankQualityEngine.evaluateOptionDiversity(optionsList)
+                if (!diversity.isValid) {
+                    rejectedItems.add(
+                        BatchRejectedItem(
+                            leafId = leafId,
+                            itemIndex = slot.slotNumberInBatch,
+                            reason = diversity.issues.joinToString("; ")
                         )
                     )
                     continue
@@ -260,6 +360,7 @@ class BatchGeneratorCoordinator(
                     if (provenance.snippetOnlyWarning) {
                         add("access_warning:Snippet or metadata only — full guideline NOT reviewed")
                     }
+                    provenance.clinicalValidationReport?.toAuditEntries()?.forEach { add(it) }
                 }.distinct()
                 val conflictSuffix = if (provenance.guidelineConflicts.isNotEmpty()) {
                     " ${provenance.guidelineConflicts.size} guideline conflict(s) flagged."
@@ -296,6 +397,14 @@ class BatchGeneratorCoordinator(
                 existingTitlesByLeaf.getOrPut(leafId) { mutableListOf() }.add(vignetteToSave.title)
                 leavesCovered.add(leafId)
                 savedCount++
+                currentBatchCandidates.add(
+                    QBankQualityEngine.BatchItemCandidate(
+                        itemIndex = slot.slotNumberInBatch,
+                        leafId = leafId,
+                        title = vignetteToSave.title,
+                        stem = vignetteToSave.clinicalVignette
+                    )
+                )
                 if (provenance.usedFallbackModel) {
                     fallbackCount++
                 }
@@ -316,7 +425,11 @@ class BatchGeneratorCoordinator(
                         stoppedReason = "Cancelled",
                         fallbackCount = fallbackCount,
                         groundedItemCount = groundedItemCount,
-                        provenanceSummary = provenanceCounts.entries.map { "${it.key}: ${it.value}" }
+                        provenanceSummary = provenanceCounts.entries.map { "${it.key}: ${it.value}" },
+                        warningCount = warningCount,
+                        duplicateCount = duplicateCount,
+                        nearDuplicateCount = nearDuplicateCount,
+                        validationWarnings = collectedValidationWarnings.distinct()
                     )
                 )
             } catch (e: Exception) {
@@ -331,7 +444,11 @@ class BatchGeneratorCoordinator(
                         stoppedReason = reason,
                         fallbackCount = fallbackCount,
                         groundedItemCount = groundedItemCount,
-                        provenanceSummary = provenanceCounts.entries.map { "${it.key}: ${it.value}" }
+                        provenanceSummary = provenanceCounts.entries.map { "${it.key}: ${it.value}" },
+                        warningCount = warningCount,
+                        duplicateCount = duplicateCount,
+                        nearDuplicateCount = nearDuplicateCount,
+                        validationWarnings = collectedValidationWarnings.distinct()
                     )
                 )
             }
@@ -346,7 +463,11 @@ class BatchGeneratorCoordinator(
                 stoppedReason = null,
                 fallbackCount = fallbackCount,
                 groundedItemCount = groundedItemCount,
-                provenanceSummary = provenanceCounts.entries.map { "${it.key}: ${it.value}" }
+                provenanceSummary = provenanceCounts.entries.map { "${it.key}: ${it.value}" },
+                warningCount = warningCount,
+                duplicateCount = duplicateCount,
+                nearDuplicateCount = nearDuplicateCount,
+                validationWarnings = collectedValidationWarnings.distinct()
             )
         )
     }

@@ -61,7 +61,8 @@ object VignetteValidator {
         val isVerified: Boolean,
         val ambiguityStatus: AmbiguityStatus,
         val defects: List<String>,
-        val warnings: List<String>
+        val warnings: List<String>,
+        val correctnessReport: com.example.data.ai.ClinicalCorrectnessReport? = null
     )
 
     fun validateBatch(
@@ -128,6 +129,15 @@ object VignetteValidator {
 
             if (item.correctOption !in EXPECTED_OPTION_LETTERS) {
                 reasons.add("'correct' must be one of A, B, C, D, E (found '${item.correctOption}').")
+            }
+
+            val optionsList = EXPECTED_OPTION_LETTERS.map { it to item.optionsMap[it].orEmpty().trim() }
+            if (optionsList.any { it.second.isEmpty() }) {
+                reasons.add("All 5 options A-E must have non-empty text.")
+            }
+            val normalizedOptions = optionsList.map { it.second.lowercase() }
+            if (normalizedOptions.toSet().size < 5 && optionsList.none { it.second.isEmpty() }) {
+                reasons.add("Options A-E must be distinct and non-overlapping.")
             }
 
             if (item.probe.isEmpty()) {
@@ -334,18 +344,44 @@ object VignetteValidator {
                 verifiedOn = 0L
             )
 
-            val audit = auditCitations(
+            val baseAudit = auditCitations(
                 vignetteId = item.id,
                 citationTexts = item.rawCitationTexts,
                 nowMillis = nowMillis
             )
-            if (audit.citationStatus == VignetteCitationAuditStatus.UNVERIFIED_CITATION) {
+            val batchCorrectness = com.example.data.ai.ClinicalCorrectnessValidator.validateMcq(
+                stem = item.stem,
+                questionLeadIn = ClinicalAmbiguityEngine.extractQuestionLeadIn(item.stem),
+                declaredIntent = QuestionIntent.UNSPECIFIED,
+                options = EXPECTED_OPTION_LETTERS.map { it to item.optionsMap[it].orEmpty() },
+                correctOption = item.correctOption,
+                explanationText = item.deductiveChainSteps.joinToString(". ") + ". " + item.pearl,
+                doseText = "${doseMonitoring.agent} ${doseMonitoring.dose} ${doseMonitoring.route} ${doseMonitoring.duration} ${doseMonitoring.monitoring}",
+                optionAudits = validatedOptionAnalysis.map {
+                    com.example.data.ai.OptionAuditVerdictInput(
+                        letter = it.optionLetter,
+                        verdict = it.verdict,
+                        reason = it.reason
+                    )
+                },
+                pathway = "batch_generation"
+            )
+            val mergedAuditFlags = (CaseDetailJsonCodec.parseStringList(baseAudit.flaggedCitationsJson) +
+                batchCorrectness.toAuditEntries()).distinct()
+            val audit = baseAudit.copy(
+                flaggedCitationsJson = CaseDetailJsonCodec.encodeStringList(mergedAuditFlags)
+            )
+            if (audit.citationStatus == VignetteCitationAuditStatus.UNVERIFIED_CITATION || batchCorrectness.hasCriticalFindings) {
                 citationWarnings.add(
                     CitationWarningItem(
                         questionId = item.id,
                         title = item.title,
-                        flaggedCitations = CaseDetailJsonCodec.parseStringList(audit.flaggedCitationsJson),
-                        summary = audit.summary
+                        flaggedCitations = mergedAuditFlags,
+                        summary = if (batchCorrectness.answerKeyMismatchDetected) {
+                            "Potential answer-key mismatch detected (answer key was NOT auto-changed). ${audit.summary}"
+                        } else {
+                            audit.summary
+                        }
                     )
                 )
             }
@@ -512,12 +548,7 @@ object VignetteValidator {
         var status = AmbiguityStatus.VALID_SINGLE_BEST_ANSWER
         if (resolvedLeadIn.isBlank()) {
             status = AmbiguityStatus.INSUFFICIENT_INFORMATION
-        } else if (declaredIntent != QuestionIntent.UNSPECIFIED &&
-            inferredIntent != QuestionIntent.UNSPECIFIED &&
-            declaredIntent != inferredIntent &&
-            !(inferredIntent == QuestionIntent.NEXT_BEST_STEP &&
-                declaredIntent in setOf(QuestionIntent.INITIAL_MANAGEMENT, QuestionIntent.INVESTIGATION))
-        ) {
+        } else if (!ClinicalAmbiguityEngine.areIntentsCompatible(inferredIntent, declaredIntent)) {
             warnings.add("Lead-in intent '${inferredIntent.label}' diverges from declared intent '${declaredIntent.label}'.")
             status = AmbiguityStatus.AMBIGUOUS
         }
@@ -528,11 +559,39 @@ object VignetteValidator {
             }
         }
 
+        val parsedAudits = auditEntries.mapNotNull { entry ->
+            val letter = entry.substringBefore("||").trim().uppercase()
+            val body = entry.substringAfter("||", "").trim()
+            if (letter !in EXPECTED_OPTION_LETTERS) return@mapNotNull null
+            val verdict = body.substringBefore(":").trim()
+            val reason = body.substringAfter(":", "").trim()
+            com.example.data.ai.OptionAuditVerdictInput(letter = letter, verdict = verdict, reason = reason)
+        }
+        val correctness = com.example.data.ai.ClinicalCorrectnessValidator.validateMcq(
+            stem = vignette.clinicalVignette,
+            questionLeadIn = resolvedLeadIn,
+            declaredIntent = declaredIntent,
+            options = options,
+            correctOption = vignette.correctOption,
+            explanationText = "${vignette.phase2DeductiveChain}\n${vignette.phase5SynapseLink}",
+            doseText = vignette.ethiopianVsInternational,
+            optionAudits = parsedAudits,
+            pathway = "vignette_generation"
+        )
+        correctness.findings.forEach { finding ->
+            if (finding.severity == com.example.data.ai.ValidationSeverity.CRITICAL) {
+                defects.add("${finding.summaryLabel}: ${finding.detail}")
+            } else if (finding.severity == com.example.data.ai.ValidationSeverity.WARNING) {
+                warnings.add("${finding.summaryLabel}: ${finding.detail}")
+            }
+        }
+
         return McqValidationReport(
             isVerified = defects.isEmpty() && status == AmbiguityStatus.VALID_SINGLE_BEST_ANSWER,
             ambiguityStatus = status,
             defects = defects.distinct(),
-            warnings = warnings.distinct()
+            warnings = warnings.distinct(),
+            correctnessReport = correctness
         )
     }
 

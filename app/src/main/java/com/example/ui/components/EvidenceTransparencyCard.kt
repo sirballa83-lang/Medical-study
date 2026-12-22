@@ -50,9 +50,11 @@ fun ExpandableEvidenceDetailsCard(
     val context = LocalContext.current
     var expanded by remember(provenance) { mutableStateOf(false) }
 
+    val validationReport = provenance.clinicalValidationReport
     val summaryChipLabel = remember(provenance) {
         buildString {
             val parts = buildList {
+                validationReport?.summaryChips?.take(2)?.forEach { add(it) }
                 if (provenance.usedFallbackModel) add("Fallback model")
                 if (provenance.externalRetrievalUnavailable) add("External unavailable")
                 if (provenance.fullTextRetrievedCount > 0) add("${provenance.fullTextRetrievedCount} full text")
@@ -65,10 +67,10 @@ fun ExpandableEvidenceDetailsCard(
                 if (provenance.guidelineConflicts.isNotEmpty()) add("${provenance.guidelineConflicts.size} conflict(s)")
                 if (provenance.rejectedUnverifiedCount > 0) add("${provenance.rejectedUnverifiedCount} rejected")
                 if (provenance.retrievalFromCache) add("Cached")
-            }
+            }.distinct()
             append(
                 if (parts.isEmpty()) "Evidence details · Review required"
-                else "Evidence: ${parts.joinToString(" · ")}"
+                else parts.joinToString(" · ")
             )
         }
     }
@@ -76,7 +78,9 @@ fun ExpandableEvidenceDetailsCard(
     val hasWarning = provenance.usedFallbackModel ||
         provenance.externalRetrievalUnavailable ||
         provenance.guidelineConflicts.isNotEmpty() ||
-        provenance.rejectedUnverifiedCount > 0
+        provenance.rejectedUnverifiedCount > 0 ||
+        validationReport?.hasCriticalFindings == true ||
+        validationReport?.answerKeyMismatchDetected == true
 
     Surface(
         color = if (hasWarning) {
@@ -125,10 +129,67 @@ fun ExpandableEvidenceDetailsCard(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Clinical review required: automated retrieval and matching do not guarantee clinical accuracy.",
+                        text = validationReport?.disclaimerNote
+                            ?: "Clinical review required: automated retrieval and matching do not guarantee clinical accuracy.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+
+                    if (validationReport != null) {
+                        Surface(
+                            color = if (validationReport.hasCriticalFindings || validationReport.answerKeyMismatchDetected) {
+                                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                            shape = MaterialTheme.shapes.extraSmall,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("${testTagPrefix}_validation_summary")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "Validation: ${validationReport.status.label}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (validationReport.hasCriticalFindings) {
+                                        MaterialTheme.colorScheme.onErrorContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                                if (validationReport.summaryChips.isNotEmpty()) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        validationReport.summaryChips.forEach { chip ->
+                                            MiniEvidenceChip(
+                                                label = chip,
+                                                isError = chip.contains("mismatch", ignoreCase = true) ||
+                                                    chip.contains("Conflicting", ignoreCase = true) ||
+                                                    chip.contains("certainty", ignoreCase = true)
+                                            )
+                                        }
+                                    }
+                                }
+                                validationReport.findings.take(6).forEach { finding ->
+                                    Text(
+                                        text = "• ${finding.summaryLabel}: ${finding.detail}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (finding.severity == com.example.data.ai.ValidationSeverity.CRITICAL) {
+                                            MaterialTheme.colorScheme.onErrorContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     if (provenance.externalRetrievalUnavailable) {
                         Text(

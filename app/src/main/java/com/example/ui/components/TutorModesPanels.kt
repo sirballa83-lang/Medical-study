@@ -130,7 +130,7 @@ fun SocraticDrillPanel(
                     }
 
                     Text(
-                        text = "Subject: ${activeSubject.displayName}. One Gemini call per case; stem and options A–E appear with no hint until you choose.",
+                        text = "Subject: ${activeSubject.displayName}. One Gemini call per case; stem and options A–E appear with optional progressive hints before you choose.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -334,6 +334,79 @@ fun SocraticDrillPanel(
                                             style = MaterialTheme.typography.bodyMedium,
                                             modifier = Modifier.weight(1f)
                                         )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (!drillState.hasAnswered && !isTestBlockActive) {
+                    item {
+                        val progressiveHints = remember(c.id, c.socraticHints) {
+                            c.resolvedProgressiveHints()
+                        }
+                        var revealedHintCount by remember(c.id) { mutableStateOf(0) }
+                        if (progressiveHints.isNotEmpty()) {
+                            val totalHints = progressiveHints.size
+                            Card(
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surface
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("tutor_drill_hint_section")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (revealedHintCount > 0) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                                            shape = MaterialTheme.shapes.small,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("tutor_drill_hint_card")
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Progressive Socratic Hints ($revealedHintCount/$totalHints)",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                                )
+                                                progressiveHints.take(revealedHintCount).forEachIndexed { idx, hintText ->
+                                                    Text(
+                                                        text = "Hint ${idx + 1}: ${sanitizeUpToDateReferences(hintText)}",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                        modifier = Modifier.testTag("tutor_drill_hint_text_$idx")
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (revealedHintCount < totalHints) {
+                                        OutlinedButton(
+                                            onClick = { revealedHintCount += 1 },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("tutor_drill_hint_button")
+                                        ) {
+                                            Text(
+                                                text = if (revealedHintCount == 0) {
+                                                    "Show Hint 1 of $totalHints (no spoiler)"
+                                                } else {
+                                                    "Show Next Hint (${revealedHintCount + 1}/$totalHints)"
+                                                },
+                                                style = MaterialTheme.typography.labelMedium
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -888,14 +961,38 @@ fun CaseAnalysisPanel(
                                         }
                                     }
                                 }
+                                if (r.problemRepresentation.isNotBlank()) {
+                                    StructuredSectionBlock("CASE SUMMARY & PROBLEM REPRESENTATION", r.problemRepresentation, "case_sec_problem_rep")
+                                }
                                 StructuredSectionBlock("TRIAGE AND RED FLAGS", r.triageAndRedFlags, "case_sec_triage")
+                                if (r.dominantSyndrome.isNotBlank()) {
+                                    StructuredSectionBlock("DOMINANT CLINICAL SYNDROME", r.dominantSyndrome, "case_sec_syndrome")
+                                }
+                                if (r.mostLikelyDiagnosisAndCertainty.isNotBlank()) {
+                                    StructuredSectionBlock("MOST LIKELY DIAGNOSIS & CERTAINTY", r.mostLikelyDiagnosisAndCertainty, "case_sec_likely_dx")
+                                }
                                 StructuredSectionBlock("HISTORY", r.history, "case_sec_history")
                                 StructuredSectionBlock("EXAMINATION WITH VITAL SIGNS", r.examinationWithVitals, "case_sec_exam")
                                 StructuredSectionBlock("DIFFERENTIAL", r.differential, "case_sec_diff")
+                                if (r.findingsInterpretation.isNotBlank()) {
+                                    StructuredSectionBlock("INTERPRETATION OF KEY FINDINGS", r.findingsInterpretation, "case_sec_interp")
+                                }
                                 StructuredSectionBlock("INVESTIGATIONS IN TIERS", r.investigationsInTiers, "case_sec_inv")
                                 StructuredSectionBlock("SEVERITY CLASSIFICATION", r.severityClassification, "case_sec_severity")
                                 StructuredSectionBlock("MANAGEMENT PHASES WITH TIME TARGETS", r.managementPhasesWithTimeTargets, "case_sec_mgmt")
+                                if (r.decisionPoints.isNotBlank()) {
+                                    StructuredSectionBlock("CLINICAL DECISION POINTS & ALTERNATIVES", r.decisionPoints, "case_sec_decisions")
+                                }
+                                if (r.monitoringAndEscalation.isNotBlank()) {
+                                    StructuredSectionBlock("MONITORING, ESCALATION & DISPOSITION", r.monitoringAndEscalation, "case_sec_monitoring")
+                                }
+                                if (r.followUpAndPrevention.isNotBlank()) {
+                                    StructuredSectionBlock("FOLLOW-UP & PREVENTION", r.followUpAndPrevention, "case_sec_followup")
+                                }
                                 StructuredSectionBlock("DOCUMENTATION SUMMARY", r.documentationSummary, "case_sec_doc")
+                                if (r.learningPoints.isNotBlank()) {
+                                    StructuredSectionBlock("LEARNING POINTS & PITFALLS", r.learningPoints, "case_sec_learning")
+                                }
 
                                 if (!isTestBlockActive && r.guidelineNotes.isNotBlank()) {
                                     Text(

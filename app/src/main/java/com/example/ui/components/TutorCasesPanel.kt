@@ -466,20 +466,50 @@ private fun TutorCaseCard(
                                     provenance = caseProv,
                                     testTagPrefix = "tutor_case_saved_${item.id}"
                                 )
+                                if (report.problemRepresentation.isNotBlank()) {
+                                    CaseDetailRow("Problem Representation", report.problemRepresentation)
+                                }
                                 if (report.clinicalCertaintySummary.isNotBlank()) {
                                     CaseDetailRow("Clinical Certainty", report.clinicalCertaintySummary)
                                 }
                                 if (report.missingVariablesNote.isNotBlank()) {
                                     CaseDetailRow("Missing Information", report.missingVariablesNote)
                                 }
+                                if (report.validationWarnings.isNotEmpty()) {
+                                    CaseDetailRow(
+                                        "Validation Warnings",
+                                        report.validationWarnings.joinToString("\n") { "• $it" }
+                                    )
+                                }
                                 CaseDetailRow("Triage & Red Flags", report.triageAndRedFlags)
+                                if (report.dominantSyndrome.isNotBlank()) {
+                                    CaseDetailRow("Dominant Syndrome", report.dominantSyndrome)
+                                }
+                                if (report.mostLikelyDiagnosisAndCertainty.isNotBlank()) {
+                                    CaseDetailRow("Most Likely Diagnosis & Certainty", report.mostLikelyDiagnosisAndCertainty)
+                                }
                                 CaseDetailRow("History", report.history)
                                 CaseDetailRow("Examination & Vitals", report.examinationWithVitals)
                                 CaseDetailRow("Differential", report.differential)
+                                if (report.findingsInterpretation.isNotBlank()) {
+                                    CaseDetailRow("Findings Interpretation", report.findingsInterpretation)
+                                }
                                 CaseDetailRow("Investigations in Tiers", report.investigationsInTiers)
                                 CaseDetailRow("Severity Classification", report.severityClassification)
                                 CaseDetailRow("Management Phases", report.managementPhasesWithTimeTargets)
+                                if (report.decisionPoints.isNotBlank()) {
+                                    CaseDetailRow("Decision Points", report.decisionPoints)
+                                }
+                                if (report.monitoringAndEscalation.isNotBlank()) {
+                                    CaseDetailRow("Monitoring & Escalation", report.monitoringAndEscalation)
+                                }
+                                if (report.followUpAndPrevention.isNotBlank()) {
+                                    CaseDetailRow("Follow-up & Prevention", report.followUpAndPrevention)
+                                }
                                 CaseDetailRow("Documentation Summary", report.documentationSummary)
+                                if (report.learningPoints.isNotBlank()) {
+                                    CaseDetailRow("Learning Points & Pitfalls", report.learningPoints)
+                                }
                                 if (report.guidelineNotes.isNotBlank()) {
                                     Text(
                                         text = "Guidelines: ${report.guidelineNotes}",
