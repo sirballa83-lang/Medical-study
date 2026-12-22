@@ -48,7 +48,10 @@ data class BatchRunSummary(
     val rejectedCount: Int,
     val leavesCovered: Int,
     val rejectedItems: List<BatchRejectedItem>,
-    val stoppedReason: String? = null
+    val stoppedReason: String? = null,
+    val fallbackCount: Int = 0,
+    val groundedItemCount: Int = 0,
+    val provenanceSummary: List<String> = emptyList()
 )
 
 sealed interface BatchGenerationState {

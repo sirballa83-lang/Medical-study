@@ -1,5 +1,7 @@
 package com.example.data.local
 
+import com.example.data.ai.AiEvidenceProvenance
+import com.example.data.ai.EvidenceProvenanceResolver
 import com.example.data.model.ActiveTestBlockState
 import com.example.data.model.CASE_ANALYSIS_PRIVACY_WARNING
 import com.example.data.model.CaseAnalysisReport
@@ -140,6 +142,9 @@ class TutorStudioCoordinator(
             }
             val librarySourceCount = matchingChunks.map { it.sourceId }.distinct().size
             val libraryDisplayBlock = formatLibraryBlockForDisplay(matchingChunks)
+            val librarySourceLabels = matchingChunks
+                .map { "${it.sourceName} · p. ${it.pageNumber}" }
+                .distinct()
 
             val rawCase = if (generateDrillCaseWithLibraryCall != null) {
                 generateDrillCaseWithLibraryCall.invoke(
@@ -151,7 +156,7 @@ class TutorStudioCoordinator(
             } else {
                 generateDrillCaseCall(cleanTopic, subjectTrack, examTrack)
             }
-            val sanitizedCase = rawCase.copy(
+            val preChecked = rawCase.copy(
                 stem = sanitizeUpToDateReferences(rawCase.stem),
                 diagnosisAndMechanism = sanitizeUpToDateReferences(rawCase.diagnosisAndMechanism),
                 distractorEliminations = rawCase.distractorEliminations.map {
@@ -163,6 +168,44 @@ class TutorStudioCoordinator(
                 guidelineSource = sanitizeUpToDateReferences(rawCase.guidelineSource),
                 librarySourceCount = if (librarySourceCount > 0) librarySourceCount else rawCase.librarySourceCount,
                 libraryContextBlock = if (libraryDisplayBlock.isNotEmpty()) libraryDisplayBlock else rawCase.libraryContextBlock
+            )
+            val ambiguityChecked = com.example.data.ai.ClinicalAmbiguityEngine
+                .analyzeDrillCase(preChecked)
+                .validatedCase
+            val baseProv = ambiguityChecked.evidenceProvenance ?: rawCase.evidenceProvenance
+            val resolvedFallback = baseProv?.usedFallbackModel == true || ambiguityChecked.isGroundingFallback
+            val resolvedExternal = if (resolvedFallback) emptyList() else ambiguityChecked.groundingSources
+            val mergedLibrarySources = if (librarySourceLabels.isNotEmpty()) {
+                librarySourceLabels
+            } else {
+                baseProv?.librarySources.orEmpty()
+            }
+            val resolvedProv = EvidenceProvenanceResolver.resolve(
+                primaryModelName = baseProv?.primaryModelName ?: "gemini-4-hydrogen",
+                fallbackModelName = baseProv?.fallbackModelName ?: "gemini-3.5-flash-lite",
+                usedFallbackModel = resolvedFallback,
+                searchToolAttached = baseProv?.searchToolAttached ?: !resolvedFallback,
+                searchInvoked = baseProv?.searchInvoked ?: !resolvedFallback,
+                groundingMetadataReturned = baseProv?.groundingMetadataReturned
+                    ?: (!resolvedFallback && resolvedExternal.isNotEmpty()),
+                externalSources = resolvedExternal,
+                librarySources = mergedLibrarySources,
+                libraryChunksCount = if (matchingChunks.isNotEmpty()) {
+                    matchingChunks.size
+                } else {
+                    (baseProv?.libraryChunksCount ?: ambiguityChecked.librarySourceCount)
+                },
+                structurallyValid = ambiguityChecked.ambiguityStatus == com.example.data.model.AmbiguityStatus.VALID_SINGLE_BEST_ANSWER,
+                clinicallyReviewed = false,
+                retrievalUnavailable = baseProv?.externalRetrievalUnavailable ?: false,
+                externalReferences = baseProv?.externalReferences.orEmpty(),
+                claimVerificationSummary = baseProv?.claimVerificationSummary,
+                guidelineConflicts = baseProv?.guidelineConflicts.orEmpty()
+            )
+            val sanitizedCase = ambiguityChecked.copy(
+                groundingSources = resolvedProv.externalSources,
+                isGroundingFallback = resolvedProv.usedFallbackModel,
+                evidenceProvenance = resolvedProv
             )
             _drillRemainingToday.value = quotaStore.recordRequestUsed(
                 QUOTA_KEY_SOCRATIC_DRILL,
@@ -210,9 +253,9 @@ class TutorStudioCoordinator(
         }
 
         val normalized = letter.trim().uppercase()
-        val isCorrect = normalized.equals(current.drillCase.correctOption, ignoreCase = true)
+        val evaluation = current.drillCase.evaluateChoice(normalized)
         var logged = false
-        if (!isCorrect) {
+        if (evaluation.isWrongForLog) {
             val c = current.drillCase
             val pipeNote = formatWrongAnswerPipeEntry(
                 nowMillis = nowMillis,
@@ -302,6 +345,9 @@ class TutorStudioCoordinator(
             }
             val librarySourceCount = matchingChunks.map { it.sourceId }.distinct().size
             val libraryDisplayBlock = formatLibraryBlockForDisplay(matchingChunks)
+            val librarySourceLabels = matchingChunks
+                .map { "${it.sourceName} · p. ${it.pageNumber}" }
+                .distinct()
 
             val rawReport = if (analyzeCaseWithLibraryCall != null) {
                 analyzeCaseWithLibraryCall.invoke(
@@ -314,9 +360,47 @@ class TutorStudioCoordinator(
                 analyzeCaseCall(cleanText, subjectTrack, examTrack)
             }
             val sanitizedBase = rawReport.sanitized()
-            val sanitized = sanitizedBase.copy(
+            val withLibrary = sanitizedBase.copy(
                 librarySourceCount = if (librarySourceCount > 0) librarySourceCount else sanitizedBase.librarySourceCount,
                 libraryContextBlock = if (libraryDisplayBlock.isNotEmpty()) libraryDisplayBlock else sanitizedBase.libraryContextBlock
+            )
+            val ambiguityChecked = com.example.data.ai.ClinicalAmbiguityEngine
+                .analyzeCaseReport(caseText = cleanText, report = withLibrary)
+                .validatedReport
+            val baseProv = ambiguityChecked.evidenceProvenance ?: rawReport.evidenceProvenance
+            val resolvedFallback = baseProv?.usedFallbackModel == true || ambiguityChecked.isGroundingFallback
+            val resolvedExternal = if (resolvedFallback) emptyList() else ambiguityChecked.groundingSources
+            val mergedLibrarySources = if (librarySourceLabels.isNotEmpty()) {
+                librarySourceLabels
+            } else {
+                baseProv?.librarySources.orEmpty()
+            }
+            val resolvedProv = EvidenceProvenanceResolver.resolve(
+                primaryModelName = baseProv?.primaryModelName ?: "gemini-4-hydrogen",
+                fallbackModelName = baseProv?.fallbackModelName ?: "gemini-3.5-flash-lite",
+                usedFallbackModel = resolvedFallback,
+                searchToolAttached = baseProv?.searchToolAttached ?: !resolvedFallback,
+                searchInvoked = baseProv?.searchInvoked ?: !resolvedFallback,
+                groundingMetadataReturned = baseProv?.groundingMetadataReturned
+                    ?: (!resolvedFallback && resolvedExternal.isNotEmpty()),
+                externalSources = resolvedExternal,
+                librarySources = mergedLibrarySources,
+                libraryChunksCount = if (matchingChunks.isNotEmpty()) {
+                    matchingChunks.size
+                } else {
+                    (baseProv?.libraryChunksCount ?: ambiguityChecked.librarySourceCount)
+                },
+                structurallyValid = true,
+                clinicallyReviewed = false,
+                retrievalUnavailable = baseProv?.externalRetrievalUnavailable ?: false,
+                externalReferences = baseProv?.externalReferences.orEmpty(),
+                claimVerificationSummary = baseProv?.claimVerificationSummary,
+                guidelineConflicts = baseProv?.guidelineConflicts.orEmpty()
+            )
+            val sanitized = ambiguityChecked.copy(
+                groundingSources = resolvedProv.externalSources,
+                isGroundingFallback = resolvedProv.usedFallbackModel,
+                evidenceProvenance = resolvedProv
             )
             _caseRemainingToday.value = quotaStore.recordRequestUsed(
                 QUOTA_KEY_CASE_ANALYSIS,

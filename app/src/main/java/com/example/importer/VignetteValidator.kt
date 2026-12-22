@@ -8,12 +8,15 @@ import com.example.data.local.VignetteCaseDetailStatus
 import com.example.data.local.VignetteCitationAuditEntity
 import com.example.data.local.VignetteCitationAuditStatus
 import com.example.data.local.VignetteEntity
+import com.example.data.ai.ClinicalAmbiguityEngine
+import com.example.data.model.AmbiguityStatus
 import com.example.data.model.CaseDetailJsonCodec
 import com.example.data.model.CitationWarningItem
 import com.example.data.model.ConfidenceTag
 import com.example.data.model.DoseMonitoringSpec
 import com.example.data.model.GuidelineMatrixRow
 import com.example.data.model.OptionAnalysisItem
+import com.example.data.model.QuestionIntent
 import com.example.data.model.RejectedQuestionItem
 import com.example.data.model.ThreeWayBranch
 
@@ -54,10 +57,18 @@ object VignetteValidator {
         "unverified"
     )
 
+    data class McqValidationReport(
+        val isVerified: Boolean,
+        val ambiguityStatus: AmbiguityStatus,
+        val defects: List<String>,
+        val warnings: List<String>
+    )
+
     fun validateBatch(
         fileName: String,
         adaptedBatch: AdaptedBatchResult,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        requireExplicitQuestionLeadIn: Boolean = false
     ): QuestionJsonParseResult {
         if (adaptedBatch.fatalError != null) {
             return QuestionJsonParseResult(
@@ -106,6 +117,12 @@ object VignetteValidator {
                 val numberUnitCount = NUMBER_WITH_UNIT_REGEX.findAll(item.stem).count()
                 if (numberUnitCount < 3) {
                     reasons.add("Stem must contain at least 3 numbers with clinical/time/age units (found $numberUnitCount).")
+                }
+                if (requireExplicitQuestionLeadIn) {
+                    val leadIn = com.example.data.ai.ClinicalAmbiguityEngine.extractQuestionLeadIn(item.stem)
+                    if (leadIn.isBlank()) {
+                        reasons.add("Stem must end with an explicit board-style question lead-in.")
+                    }
                 }
             }
 
@@ -353,13 +370,29 @@ object VignetteValidator {
     fun auditCitations(
         vignetteId: String,
         citationTexts: List<String>,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        retrievedSources: List<String> = emptyList()
     ): VignetteCitationAuditEntity {
         val flagged = mutableListOf<String>()
+        val nonBlankEntries = citationTexts.map { it.trim() }.filter { it.isNotEmpty() }
 
-        for (entry in citationTexts) {
+        if (nonBlankEntries.isEmpty()) {
+            flagged.add("missing_citation (no reference supplied)")
+        }
+
+        val normalizedRetrieved = retrievedSources
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }
+
+        for (entry in nonBlankEntries) {
+            val fieldLabel = entry.substringBefore(":", "citation").trim()
             val valuePart = entry.substringAfter(":", entry).trim()
+            if (valuePart.isEmpty()) {
+                flagged.add("$fieldLabel (empty reference)")
+                continue
+            }
             if (valuePart.lowercase() in NOT_VERIFIED_LITERALS) {
+                flagged.add("$fieldLabel (marked '$valuePart' — primary guideline verification required)")
                 continue
             }
             val matches = buildList {
@@ -369,22 +402,31 @@ object VignetteValidator {
             }.distinct()
 
             if (matches.isNotEmpty()) {
-                val fieldLabel = entry.substringBefore(":", "citation").trim()
                 flagged.add("$fieldLabel (${matches.joinToString(", ")})")
+            } else {
+                val matchedRetrieved = normalizedRetrieved.any { retrieved ->
+                    val token = valuePart.lowercase()
+                    retrieved.contains(token) || token.contains(retrieved)
+                }
+                if (!matchedRetrieved) {
+                    flagged.add(
+                        "$fieldLabel (unverified citation '${valuePart.take(80)}' — existence, metadata, and claim support unchecked)"
+                    )
+                }
             }
         }
 
         val distinctFlagged = flagged.distinct()
-        val isFlagged = distinctFlagged.isNotEmpty()
-        val status = if (isFlagged) {
-            VignetteCitationAuditStatus.UNVERIFIED_CITATION
-        } else {
+        val hasVerifiedRetrievedBacking = normalizedRetrieved.isNotEmpty() && distinctFlagged.isEmpty()
+        val status = if (hasVerifiedRetrievedBacking) {
             VignetteCitationAuditStatus.VERIFIED
-        }
-        val summary = if (isFlagged) {
-            "Unverified citation reference(s): ${distinctFlagged.joinToString("; ")}"
         } else {
-            "No unchecked page, chapter, or date references detected."
+            VignetteCitationAuditStatus.UNVERIFIED_CITATION
+        }
+        val summary = if (status == VignetteCitationAuditStatus.UNVERIFIED_CITATION) {
+            "Unverified citation reference(s) — automated import checks formatting only, not guideline existence or claim support: ${distinctFlagged.joinToString("; ")}"
+        } else {
+            "Citation entries matched retrieved reference metadata; clinician verification recommended before clinical use."
         }
 
         return VignetteCitationAuditEntity(
@@ -393,6 +435,104 @@ object VignetteValidator {
             flaggedCitationsJson = CaseDetailJsonCodec.encodeStringList(distinctFlagged),
             summary = summary,
             auditedAt = nowMillis
+        )
+    }
+
+    fun auditClaimSupport(
+        generatedText: String,
+        retrievedReferences: List<com.example.data.ai.RetrievedEvidenceReference>,
+        scenarioContext: String = ""
+    ): com.example.data.ai.ClaimVerificationSummary = com.example.data.ai.ClinicalClaimVerifier.assessOutput(
+        generatedText = generatedText,
+        references = retrievedReferences,
+        scenarioContext = scenarioContext
+    )
+
+    fun validateGeneratedVignette(
+        vignette: VignetteEntity,
+        explicitLeadIn: String = "",
+        declaredIntent: QuestionIntent = QuestionIntent.UNSPECIFIED,
+        isGroundingFallback: Boolean = false
+    ): McqValidationReport {
+        val defects = mutableListOf<String>()
+        val warnings = mutableListOf<String>()
+
+        if (vignette.title.isBlank()) defects.add("Missing title.")
+        if (vignette.clinicalVignette.isBlank()) defects.add("Missing clinical vignette.")
+        val options = listOf(
+            "A" to vignette.optionA,
+            "B" to vignette.optionB,
+            "C" to vignette.optionC,
+            "D" to vignette.optionD,
+            "E" to vignette.optionE
+        )
+        if (options.any { it.second.isBlank() }) {
+            defects.add("All 5 options A-E must be non-empty.")
+        }
+        val normalizedOpts = options.map { it.second.trim().lowercase() }
+        if (normalizedOpts.toSet().size < 5) {
+            defects.add("Options A-E must be distinct and non-overlapping.")
+        }
+        if (vignette.correctOption !in EXPECTED_OPTION_LETTERS) {
+            defects.add("Invalid correctOption '${vignette.correctOption}'.")
+        }
+        val resolvedLeadIn = ClinicalAmbiguityEngine.extractQuestionLeadIn(vignette.clinicalVignette, explicitLeadIn)
+        if (resolvedLeadIn.isBlank()) {
+            defects.add("Missing explicit question lead-in in vignette.")
+        }
+        val buzzwords = FORBIDDEN_BUZZWORD_REGEX.findAll(vignette.clinicalVignette)
+            .map { it.value.lowercase() }
+            .distinct()
+            .toList()
+        if (buzzwords.isNotEmpty()) {
+            defects.add("Stem contains forbidden buzzword(s): ${buzzwords.joinToString(", ")}.")
+        }
+        if (vignette.phase2DeductiveChain.isBlank()) {
+            defects.add("Missing deductive reasoning chain.")
+        }
+        val auditEntries = vignette.phase3DistractorAudit
+            .split(";;")
+            .map { it.trim() }
+            .filter { it.contains("||") }
+        val auditedLetters = auditEntries.map { it.substringBefore("||").trim().uppercase() }.toSet()
+        if (!auditedLetters.containsAll(EXPECTED_OPTION_LETTERS.toSet())) {
+            defects.add("Distractor audit must cover every option A-E.")
+        }
+        if (vignette.ethiopianVsInternational.isBlank()) {
+            warnings.add("Missing guideline comparison note.")
+        }
+        if (UPTODATE_REGEX.containsMatchIn(vignette.ethiopianVsInternational) ||
+            UPTODATE_REGEX.containsMatchIn(vignette.phase2DeductiveChain) ||
+            UPTODATE_REGEX.containsMatchIn(vignette.phase3DistractorAudit)
+        ) {
+            defects.add("Contains forbidden UpToDate reference.")
+        }
+
+        val inferredIntent = ClinicalAmbiguityEngine.inferIntentFromLeadIn(resolvedLeadIn)
+        var status = AmbiguityStatus.VALID_SINGLE_BEST_ANSWER
+        if (resolvedLeadIn.isBlank()) {
+            status = AmbiguityStatus.INSUFFICIENT_INFORMATION
+        } else if (declaredIntent != QuestionIntent.UNSPECIFIED &&
+            inferredIntent != QuestionIntent.UNSPECIFIED &&
+            declaredIntent != inferredIntent &&
+            !(inferredIntent == QuestionIntent.NEXT_BEST_STEP &&
+                declaredIntent in setOf(QuestionIntent.INITIAL_MANAGEMENT, QuestionIntent.INVESTIGATION))
+        ) {
+            warnings.add("Lead-in intent '${inferredIntent.label}' diverges from declared intent '${declaredIntent.label}'.")
+            status = AmbiguityStatus.AMBIGUOUS
+        }
+        if (isGroundingFallback) {
+            warnings.add("Generated without live search grounding; verify guideline dates and doses.")
+            if (status == AmbiguityStatus.VALID_SINGLE_BEST_ANSWER) {
+                status = AmbiguityStatus.REQUIRES_GUIDELINE_VERIFICATION
+            }
+        }
+
+        return McqValidationReport(
+            isVerified = defects.isEmpty() && status == AmbiguityStatus.VALID_SINGLE_BEST_ANSWER,
+            ambiguityStatus = status,
+            defects = defects.distinct(),
+            warnings = warnings.distinct()
         )
     }
 

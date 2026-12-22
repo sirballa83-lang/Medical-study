@@ -7,6 +7,7 @@ import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.room.withTransaction
+import com.example.data.ai.AiEvidenceProvenance
 import com.example.data.model.ActiveTestBlockState
 import com.example.data.model.APP_SEARCH_GROUP_PAGE_SIZE
 import com.example.data.model.AnkiCardTrack
@@ -718,6 +719,79 @@ class MedRepository(
         }
     }
 
+    suspend fun saveBatchVignetteWithMetadata(
+        vignette: VignetteEntity,
+        leafRow: VignetteLeafEntity,
+        detail: VignetteCaseDetailEntity? = null,
+        citationAudit: VignetteCitationAuditEntity? = null
+    ) = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            db.vignetteDao().insert(vignette)
+            upsertVignettesInIndex(listOf(vignette))
+            db.vignetteLeafDao().insert(leafRow)
+            detail?.let { db.vignetteCaseDetailDao().upsert(it) }
+            citationAudit?.let { db.vignetteCitationAuditDao().upsert(it) }
+        }
+    }
+
+    suspend fun saveAiGeneratedVignette(
+        vignette: VignetteEntity,
+        provenance: AiEvidenceProvenance,
+        validationWarnings: List<String> = emptyList(),
+        nowMillis: Long = System.currentTimeMillis()
+    ) = withContext(Dispatchers.IO) {
+        val detail = CaseDetailJsonCodec.buildFromLegacyVignette(
+            vignette = vignette,
+            status = VignetteCaseDetailStatus.DRAFT
+        ).copy(
+            sourceFile = "ai_vignette | ${provenance.provenanceLabel} | model=${provenance.activeModelName}"
+        )
+        val flaggedEntries = buildList {
+            add("provenance:${provenance.provenanceLabel}")
+            add("model:${provenance.activeModelName}")
+            addAll(validationWarnings.filter { it.isNotBlank() })
+            provenance.externalSources.forEach { add("source:$it") }
+            provenance.librarySources.forEach { add("library:$it") }
+            provenance.externalReferences.take(5).forEach { ref ->
+                add("ref:${ref.toDisplayCitation()}")
+            }
+            provenance.guidelineConflicts.forEach { conflict ->
+                add("conflict:${conflict.topicCue} (${conflict.sourceATitle} vs ${conflict.sourceBTitle})")
+            }
+            provenance.claimVerificationSummary?.let { summary ->
+                if (summary.summaryNote.isNotBlank()) {
+                    add("claim_check:${summary.summaryNote}")
+                }
+            }
+            if (provenance.snippetOnlyWarning) {
+                add("access_warning:Snippet or metadata only — full guideline NOT reviewed")
+            }
+        }.distinct()
+        val conflictSuffix = if (provenance.guidelineConflicts.isNotEmpty()) {
+            " ${provenance.guidelineConflicts.size} guideline conflict(s) flagged."
+        } else {
+            ""
+        }
+        val auditSummary = if (provenance.usedFallbackModel) {
+            "Fallback model (${provenance.activeModelName}) generated draft without external verification; guideline dates and doses require verification.$conflictSuffix"
+        } else {
+            "${provenance.provenanceLabel}; clinical accuracy and citations remain unverified until clinician review.$conflictSuffix"
+        }
+        val audit = VignetteCitationAuditEntity(
+            vignetteId = vignette.id,
+            citationStatus = VignetteCitationAuditStatus.UNVERIFIED_CITATION,
+            flaggedCitationsJson = CaseDetailJsonCodec.encodeStringList(flaggedEntries),
+            summary = auditSummary,
+            auditedAt = nowMillis
+        )
+        db.withTransaction {
+            db.vignetteDao().insert(vignette)
+            upsertVignettesInIndex(listOf(vignette))
+            db.vignetteCaseDetailDao().upsert(detail)
+            db.vignetteCitationAuditDao().upsert(audit)
+        }
+    }
+
     suspend fun recordAttempt(
         vignetteId: String,
         subjectTrackId: String,
@@ -951,11 +1025,41 @@ class MedRepository(
             return@withContext SaveTutorCaseToQBankResult.Rejected(message)
         }
 
+        val parsedProv = TutorCaseCodec.parseDrillDetails(current.fullResponseJson)?.evidenceProvenance
+        val annotatedComparison = if (parsedProv != null &&
+            !acceptedItem.vignette.ethiopianVsInternational.contains("Provenance:", ignoreCase = true)
+        ) {
+            listOf(
+                acceptedItem.vignette.ethiopianVsInternational.trim(),
+                "[Provenance: ${parsedProv.provenanceLabel}]"
+            ).filter { it.isNotBlank() }.joinToString(" | ")
+        } else {
+            acceptedItem.vignette.ethiopianVsInternational
+        }
         val finalVignette = acceptedItem.vignette.copy(
             confidenceTag = ConfidenceTag.CHECK.name,
+            ethiopianVsInternational = annotatedComparison,
             isAiGenerated = true
         )
         val finalDetail = acceptedItem.detail.copy(sourceFile = "tutor")
+        val finalAudit = acceptedItem.citationAudit?.let { audit ->
+            if (parsedProv == null) {
+                audit
+            } else {
+                val mergedFlags = (
+                    CaseDetailJsonCodec.parseStringList(audit.flaggedCitationsJson) +
+                        "provenance:${parsedProv.provenanceLabel}" +
+                        "model:${parsedProv.activeModelName}" +
+                        parsedProv.externalSources.map { "source:$it" } +
+                        parsedProv.librarySources.map { "library:$it" }
+                    ).distinct()
+                audit.copy(
+                    citationStatus = VignetteCitationAuditStatus.UNVERIFIED_CITATION,
+                    flaggedCitationsJson = CaseDetailJsonCodec.encodeStringList(mergedFlags),
+                    summary = "${parsedProv.provenanceLabel}; ${audit.summary}"
+                )
+            }
+        }
 
         db.withTransaction {
             val latest = db.tutorCaseDao().getById(tutorCaseId)
@@ -970,7 +1074,7 @@ class MedRepository(
 
             db.vignetteDao().insert(finalVignette)
             db.vignetteCaseDetailDao().upsert(finalDetail)
-            acceptedItem.citationAudit?.let { audit ->
+            finalAudit?.let { audit ->
                 db.vignetteCitationAuditDao().upsert(audit)
             }
             upsertVignettesInIndex(listOf(finalVignette))

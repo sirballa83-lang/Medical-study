@@ -1,5 +1,7 @@
 package com.example.data.local
 
+import com.example.data.ai.BatchGeneratedItemResult
+import com.example.data.ai.EvidenceProvenanceStatus
 import com.example.data.model.BATCH_GENERATION_DAILY_LIMIT
 import com.example.data.model.BATCH_GENERATION_QUOTA_BUCKET
 import com.example.data.model.BatchGenerationPlanner
@@ -7,6 +9,7 @@ import com.example.data.model.BatchGenerationState
 import com.example.data.model.BatchRejectedItem
 import com.example.data.model.BatchRunSummary
 import com.example.data.model.BatchSlot
+import com.example.data.model.CaseDetailJsonCodec
 import com.example.data.model.TopicLeaf
 import com.example.importer.VignetteImportAdapter
 import com.example.importer.VignetteValidator
@@ -23,7 +26,14 @@ class BatchGeneratorCoordinator(
     private val saveBatchVignette: suspend (VignetteEntity, VignetteLeafEntity) -> Unit,
     private val onCloudSave: suspend (VignetteEntity) -> Unit,
     private val generateItemJson: suspend (slot: BatchSlot, existingTitles: List<String>) -> String,
-    private val nowProvider: () -> Long = { System.currentTimeMillis() }
+    private val nowProvider: () -> Long = { System.currentTimeMillis() },
+    private val generateItemWithProvenance: (suspend (slot: BatchSlot, existingTitles: List<String>) -> BatchGeneratedItemResult)? = null,
+    private val saveBatchVignetteWithMetadata: (suspend (
+        VignetteEntity,
+        VignetteLeafEntity,
+        VignetteCaseDetailEntity?,
+        VignetteCitationAuditEntity?
+    ) -> Unit)? = null
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -90,6 +100,9 @@ class BatchGeneratorCoordinator(
         }
 
         var savedCount = 0
+        var fallbackCount = 0
+        var groundedItemCount = 0
+        val provenanceCounts = linkedMapOf<String, Int>()
         val rejectedItems = mutableListOf<BatchRejectedItem>()
         val leavesCovered = mutableSetOf<String>()
 
@@ -106,7 +119,17 @@ class BatchGeneratorCoordinator(
                 )
 
                 val existingTitles = existingTitlesByLeaf[leafId].orEmpty()
-                val rawResponse = generateItemJson(slot, existingTitles)
+                val generatedItem = generateItemWithProvenance?.invoke(slot, existingTitles)
+                    ?: BatchGeneratedItemResult(
+                        rawJson = generateItemJson(slot, existingTitles),
+                        groundingSources = emptyList(),
+                        usedFallbackModel = false,
+                        primaryModelName = "batch-generator",
+                        activeModelName = "batch-generator",
+                        searchToolAttached = false,
+                        groundingMetadataReturned = false
+                    )
+                val rawResponse = generatedItem.rawJson
 
                 currentCoroutineContext().ensureActive()
 
@@ -130,7 +153,8 @@ class BatchGeneratorCoordinator(
                 val validated = VignetteValidator.validateBatch(
                     fileName = "batch_$leafId.json",
                     adaptedBatch = adapted,
-                    nowMillis = nowProvider()
+                    nowMillis = nowProvider(),
+                    requireExplicitQuestionLeadIn = true
                 )
                 if (validated.fatalError != null) {
                     rejectedItems.add(
@@ -176,10 +200,24 @@ class BatchGeneratorCoordinator(
                 val idSet = existingIdsByLeaf.getOrPut(leafId) { mutableSetOf() }
                 val assignedId = BatchGenerationPlanner.nextLeafVignetteId(leafId, idSet)
                 val timestamp = nowProvider()
+                val provenance = generatedItem.provenance
+                val externalSources = if (provenance.usedFallbackModel) emptyList() else provenance.externalSources
+                val provenanceTagText = buildString {
+                    append("[Provenance: ")
+                    append(provenance.provenanceLabel)
+                    if (provenance.usedFallbackModel) {
+                        append(" — Search grounding unavailable")
+                    }
+                    append("]")
+                }
+                val annotatedComparison = listOf(accepted.vignette.ethiopianVsInternational.trim(), provenanceTagText)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" | ")
                 val vignetteToSave = accepted.vignette.copy(
                     id = assignedId,
                     subjectTrackId = slot.leaf.specialtyTrack,
                     confidenceTag = "CHECK",
+                    ethiopianVsInternational = annotatedComparison,
                     isAiGenerated = true,
                     createdAt = timestamp
                 )
@@ -193,9 +231,63 @@ class BatchGeneratorCoordinator(
                     source = VignetteLeafSource.BATCH,
                     createdAt = timestamp
                 )
+                val detailToSave = accepted.detail.copy(
+                    vignetteId = assignedId,
+                    status = VignetteCaseDetailStatus.DRAFT,
+                    sourceFile = "batch_ai:$leafId | ${provenance.provenanceLabel} | model=${provenance.activeModelName}",
+                    verifiedBy = "",
+                    verifiedOn = 0L
+                )
+                val existingFlagged = accepted.citationAudit
+                    ?.let { CaseDetailJsonCodec.parseStringList(it.flaggedCitationsJson) }
+                    .orEmpty()
+                val auditEntries = buildList {
+                    addAll(existingFlagged)
+                    add("provenance:${provenance.provenanceLabel}")
+                    add("model:${provenance.activeModelName}")
+                    externalSources.forEach { src -> add("source:$src") }
+                    provenance.externalReferences.take(5).forEach { ref ->
+                        add("ref:${ref.toDisplayCitation()}")
+                    }
+                    provenance.guidelineConflicts.forEach { conflict ->
+                        add("conflict:${conflict.topicCue} (${conflict.sourceATitle} vs ${conflict.sourceBTitle})")
+                    }
+                    provenance.claimVerificationSummary?.let { summary ->
+                        if (summary.summaryNote.isNotBlank()) {
+                            add("claim_check:${summary.summaryNote}")
+                        }
+                    }
+                    if (provenance.snippetOnlyWarning) {
+                        add("access_warning:Snippet or metadata only — full guideline NOT reviewed")
+                    }
+                }.distinct()
+                val conflictSuffix = if (provenance.guidelineConflicts.isNotEmpty()) {
+                    " ${provenance.guidelineConflicts.size} guideline conflict(s) flagged."
+                } else {
+                    ""
+                }
+                val auditSummary = when {
+                    provenance.usedFallbackModel ->
+                        "Fallback model (${provenance.activeModelName}) generated draft without live Google Search grounding; guideline dates, citations, and doses require primary verification.$conflictSuffix"
+                    externalSources.isNotEmpty() || provenance.externalReferences.isNotEmpty() ->
+                        "Retrieved ${provenance.externalReferences.size.coerceAtLeast(externalSources.size)} reference(s); clinical accuracy and citations remain unverified until clinician review.$conflictSuffix"
+                    else ->
+                        "Model-only draft without external grounding; clinical accuracy and citations remain unverified until clinician review.$conflictSuffix"
+                }
+                val auditToSave = VignetteCitationAuditEntity(
+                    vignetteId = assignedId,
+                    citationStatus = VignetteCitationAuditStatus.UNVERIFIED_CITATION,
+                    flaggedCitationsJson = CaseDetailJsonCodec.encodeStringList(auditEntries),
+                    summary = auditSummary,
+                    auditedAt = timestamp
+                )
 
                 currentCoroutineContext().ensureActive()
-                saveBatchVignette(vignetteToSave, leafRow)
+                if (saveBatchVignetteWithMetadata != null) {
+                    saveBatchVignetteWithMetadata.invoke(vignetteToSave, leafRow, detailToSave, auditToSave)
+                } else {
+                    saveBatchVignette(vignetteToSave, leafRow)
+                }
                 onCloudSave(vignetteToSave)
 
                 idSet.add(assignedId)
@@ -204,6 +296,16 @@ class BatchGeneratorCoordinator(
                 existingTitlesByLeaf.getOrPut(leafId) { mutableListOf() }.add(vignetteToSave.title)
                 leavesCovered.add(leafId)
                 savedCount++
+                if (provenance.usedFallbackModel) {
+                    fallbackCount++
+                }
+                if (provenance.provenanceStatus == EvidenceProvenanceStatus.GOOGLE_SEARCH_GROUNDED ||
+                    provenance.provenanceStatus == EvidenceProvenanceStatus.LIBRARY_AND_GOOGLE_SEARCH
+                ) {
+                    groundedItemCount++
+                }
+                provenanceCounts[provenance.provenanceLabel] =
+                    (provenanceCounts[provenance.provenanceLabel] ?: 0) + 1
             } catch (_: CancellationException) {
                 return BatchGenerationState.Done(
                     BatchRunSummary(
@@ -211,7 +313,10 @@ class BatchGeneratorCoordinator(
                         rejectedCount = rejectedItems.size,
                         leavesCovered = leavesCovered.size,
                         rejectedItems = rejectedItems.toList(),
-                        stoppedReason = "Cancelled"
+                        stoppedReason = "Cancelled",
+                        fallbackCount = fallbackCount,
+                        groundedItemCount = groundedItemCount,
+                        provenanceSummary = provenanceCounts.entries.map { "${it.key}: ${it.value}" }
                     )
                 )
             } catch (e: Exception) {
@@ -223,7 +328,10 @@ class BatchGeneratorCoordinator(
                         rejectedCount = rejectedItems.size,
                         leavesCovered = leavesCovered.size,
                         rejectedItems = rejectedItems.toList(),
-                        stoppedReason = reason
+                        stoppedReason = reason,
+                        fallbackCount = fallbackCount,
+                        groundedItemCount = groundedItemCount,
+                        provenanceSummary = provenanceCounts.entries.map { "${it.key}: ${it.value}" }
                     )
                 )
             }
@@ -235,7 +343,10 @@ class BatchGeneratorCoordinator(
                 rejectedCount = rejectedItems.size,
                 leavesCovered = leavesCovered.size,
                 rejectedItems = rejectedItems.toList(),
-                stoppedReason = null
+                stoppedReason = null,
+                fallbackCount = fallbackCount,
+                groundedItemCount = groundedItemCount,
+                provenanceSummary = provenanceCounts.entries.map { "${it.key}: ${it.value}" }
             )
         )
     }

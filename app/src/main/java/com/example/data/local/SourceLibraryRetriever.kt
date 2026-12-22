@@ -1,6 +1,9 @@
 package com.example.data.local
 
 import androidx.room.withTransaction
+import com.example.data.ai.AiEvidenceProvenance
+import com.example.data.ai.EvidenceProvenanceResolver
+import com.example.data.ai.EvidenceProvenanceStatus
 import com.example.data.ai.GroundedReply
 import com.example.data.ai.MedAiService
 import com.example.data.model.ASK_ANSWER_PROVENANCE_NOTICE
@@ -70,7 +73,9 @@ data class IndexedLibraryAnswer(
     val sourceChoice: RetrievalSourceChoice,
     val sourceUsedSummary: String,
     val citedLibrarySources: List<String>,
-    val passedChunks: List<RetrievedSourceChunk>
+    val passedChunks: List<RetrievedSourceChunk>,
+    val usedFallbackModel: Boolean = false,
+    val provenance: AiEvidenceProvenance? = null
 )
 
 data class LibraryRetrievalTurn(
@@ -82,7 +87,9 @@ data class LibraryRetrievalTurn(
     val groundingSources: List<String>,
     val allowWebSearch: Boolean,
     val createdAt: Long = System.currentTimeMillis(),
-    val isSavedAsNote: Boolean = false
+    val isSavedAsNote: Boolean = false,
+    val usedFallbackModel: Boolean = false,
+    val provenance: AiEvidenceProvenance? = null
 )
 
 class SourceLibraryRetriever(
@@ -128,8 +135,15 @@ class SourceLibraryRetriever(
             }
         }
 
-        val rankedTop = rankHitsByRelevance(candidateHits.values.toList(), queryTokens)
-            .take(topLimit.coerceAtLeast(1))
+        val docsById = sourceDocumentDao.getAllOnce().associateBy { it.id }
+        val sourceTiersById = docsById.mapValues { (_, doc) ->
+            com.example.data.ai.GuidelineReferenceRegistry.classifySourceTier(doc.name).rank
+        }
+        val rankedTop = rankHitsByRelevance(
+            hits = candidateHits.values.toList(),
+            queryTokens = queryTokens,
+            sourceTiersById = sourceTiersById
+        ).take(topLimit.coerceAtLeast(1))
 
         if (rankedTop.isEmpty()) {
             return@withContext RetrievalQueryResult(
@@ -139,7 +153,6 @@ class SourceLibraryRetriever(
             )
         }
 
-        val docsById = sourceDocumentDao.getAllOnce().associateBy { it.id }
         val resultChunks = mutableListOf<RetrievedSourceChunk>()
         val seenChunkIds = HashSet<Long>()
         var promptChars = 0
@@ -252,7 +265,33 @@ class SourceLibraryRetriever(
         }
 
         val citedSources = resolveCitedLibrarySources(trimmedReply, retrieval.chunks)
-        val sourceSummary = "Source used: Indexed Library (${retrieval.chunks.size} chunks from ${citedSources.size.coerceAtLeast(1)} cited reference${if (citedSources.size == 1) "" else "s"})"
+        val usedFallback = libraryReply.usedFallbackModel ||
+            libraryReply.provenance?.usedFallbackModel == true
+        val provenance = EvidenceProvenanceResolver.resolve(
+            primaryModelName = libraryReply.activeModelName
+                .takeIf { it.isNotBlank() && !usedFallback }
+                ?: "gemini-4-hydrogen",
+            usedFallbackModel = usedFallback,
+            searchToolAttached = false,
+            searchInvoked = false,
+            groundingMetadataReturned = false,
+            externalSources = emptyList(),
+            librarySources = citedSources,
+            libraryChunksCount = retrieval.chunks.size,
+            structurallyValid = trimmedReply.isNotBlank(),
+            clinicallyReviewed = false
+        )
+        val baseSummary = "Source used: Indexed Library (${retrieval.chunks.size} chunks from ${citedSources.size.coerceAtLeast(1)} cited reference${if (citedSources.size == 1) "" else "s"})"
+        val sourceSummary = if (usedFallback) {
+            "$baseSummary · ${provenance.provenanceLabel}"
+        } else {
+            baseSummary
+        }
+        val modeLabel = if (usedFallback) {
+            "Source Used: Indexed Library · ${provenance.provenanceLabel}"
+        } else {
+            "Source Used: Indexed Library (${provenance.provenanceLabel})"
+        }
         val formattedText = formatLibrarySupportedAnswer(
             rawAnswer = trimmedReply,
             sourceUsedSummary = sourceSummary,
@@ -261,12 +300,14 @@ class SourceLibraryRetriever(
 
         return IndexedLibraryAnswer(
             answerText = formattedText,
-            modeLabel = "Source Used: Indexed Library",
+            modeLabel = modeLabel,
             groundingSources = citedSources,
             sourceChoice = RetrievalSourceChoice.LIBRARY_ONLY,
             sourceUsedSummary = sourceSummary,
             citedLibrarySources = citedSources,
-            passedChunks = retrieval.chunks
+            passedChunks = retrieval.chunks,
+            usedFallbackModel = usedFallback,
+            provenance = provenance
         )
     }
 
@@ -289,22 +330,71 @@ class SourceLibraryRetriever(
 
         if (allowWebSearch) {
             val webReply = askModel(question, "", true)
-            val sourceSummary = "Source used: Indexed Library ($checkedLabel) -> Web search"
+            val usedFallback = webReply.usedFallbackModel ||
+                webReply.provenance?.usedFallbackModel == true
+            val cleanWebSources = if (usedFallback) {
+                emptyList()
+            } else {
+                webReply.groundingSources.distinct()
+            }
+            val provenance = EvidenceProvenanceResolver.resolve(
+                primaryModelName = webReply.activeModelName
+                    .takeIf { it.isNotBlank() && !usedFallback }
+                    ?: "gemini-4-hydrogen",
+                usedFallbackModel = usedFallback,
+                searchToolAttached = true,
+                searchInvoked = !usedFallback && (webReply.searchInvoked || cleanWebSources.isNotEmpty() || webReply.provenance?.searchInvoked != false),
+                groundingMetadataReturned = !usedFallback && (webReply.groundingMetadataReturned || cleanWebSources.isNotEmpty()),
+                externalSources = cleanWebSources,
+                librarySources = emptyList(),
+                libraryChunksCount = 0,
+                structurallyValid = webReply.text.isNotBlank(),
+                clinicallyReviewed = false,
+                retrievalUnavailable = webReply.provenance?.externalRetrievalUnavailable ?: false,
+                externalReferences = webReply.provenance?.externalReferences.orEmpty(),
+                claimVerificationSummary = webReply.provenance?.claimVerificationSummary,
+                guidelineConflicts = webReply.provenance?.guidelineConflicts.orEmpty()
+            )
+            val sourceSummary = when {
+                usedFallback -> "Source used: Indexed Library ($checkedLabel) -> ${provenance.provenanceLabel}"
+                cleanWebSources.isNotEmpty() -> "Source used: Indexed Library ($checkedLabel) -> Web search"
+                else -> "Source used: Indexed Library ($checkedLabel) -> Web search (${provenance.provenanceLabel})"
+            }
+            val modeLabel = when {
+                usedFallback -> provenance.provenanceLabel
+                cleanWebSources.isNotEmpty() -> "Source Used: Library -> ${EvidenceProvenanceStatus.GOOGLE_SEARCH_GROUNDED.label}"
+                else -> "Source Used: ${provenance.provenanceLabel}"
+            }
             val webText = ensureNotInLibraryPrefix(
                 body = webReply.text.trim(),
                 sourceUsedSummary = sourceSummary
             )
             return IndexedLibraryAnswer(
                 answerText = webText,
-                modeLabel = "Source Used: Library -> Web Search",
-                groundingSources = webReply.groundingSources,
+                modeLabel = modeLabel,
+                groundingSources = cleanWebSources,
                 sourceChoice = RetrievalSourceChoice.LIBRARY_THEN_WEB_SEARCH,
                 sourceUsedSummary = sourceSummary,
                 citedLibrarySources = emptyList(),
-                passedChunks = passedChunks
+                passedChunks = passedChunks,
+                usedFallbackModel = usedFallback,
+                provenance = provenance
             )
         }
 
+        val provenance = EvidenceProvenanceResolver.resolve(
+            primaryModelName = "local-library-fts",
+            usedFallbackModel = false,
+            searchToolAttached = false,
+            searchInvoked = false,
+            groundingMetadataReturned = false,
+            externalSources = emptyList(),
+            librarySources = emptyList(),
+            libraryChunksCount = 0,
+            structurallyValid = true,
+            clinicallyReviewed = false,
+            retrievalUnavailable = true
+        )
         val sourceSummary = "Source used: Indexed Library ($checkedLabel; web search off)"
         val offlineText = buildString {
             append("Not in library.")
@@ -314,12 +404,14 @@ class SourceLibraryRetriever(
         }
         return IndexedLibraryAnswer(
             answerText = offlineText,
-            modeLabel = "Source Used: Indexed Library (Not Found)",
+            modeLabel = provenance.provenanceLabel,
             groundingSources = emptyList(),
             sourceChoice = RetrievalSourceChoice.LIBRARY_NO_WEB_SEARCH,
             sourceUsedSummary = sourceSummary,
             citedLibrarySources = emptyList(),
-            passedChunks = passedChunks
+            passedChunks = passedChunks,
+            usedFallbackModel = false,
+            provenance = provenance
         )
     }
 
@@ -350,7 +442,8 @@ fun extractSearchTokens(question: String): List<String> {
 
 internal fun rankHitsByRelevance(
     hits: List<SourceChunkSearchHit>,
-    queryTokens: List<String>
+    queryTokens: List<String>,
+    sourceTiersById: Map<String, Int> = emptyMap()
 ): List<SourceChunkSearchHit> {
     if (hits.size <= 1 || queryTokens.isEmpty()) return hits
     val wordRegexByToken = queryTokens.associateWith { token ->
@@ -361,6 +454,9 @@ internal fun rankHitsByRelevance(
             wordRegexByToken.values.count { regex -> regex.containsMatchIn(hit.text) }
         }.thenByDescending { hit ->
             wordRegexByToken.values.sumOf { regex -> regex.findAll(hit.text).count() }
+        }.thenBy { hit ->
+            sourceTiersById[hit.sourceId]
+                ?: com.example.data.ai.GuidelineReferenceRegistry.classifySourceTier(hit.sourceName).rank
         }.thenBy { it.pageNumber }
             .thenBy { it.chunkIndex }
             .thenBy { it.chunkId }
@@ -371,7 +467,8 @@ fun formatChunksForPrompt(chunks: List<RetrievedSourceChunk>): String {
     if (chunks.isEmpty()) return ""
     return chunks.joinToString("\n\n") { chunk ->
         val matchKind = if (chunk.isTopMatch) "TOP_5" else "SAME_SOURCE"
-        "[Chunk ID: ${chunk.chunkId} | Source ID: ${chunk.sourceId} | Source: ${chunk.sourceName} | Page: ${chunk.pageNumber} | Match: $matchKind]\n${chunk.text}"
+        val tier = com.example.data.ai.GuidelineReferenceRegistry.classifySourceTier(chunk.sourceName)
+        "[Chunk ID: ${chunk.chunkId} | Source ID: ${chunk.sourceId} | Source: ${chunk.sourceName} | Page: ${chunk.pageNumber} | ${tier.label} | Match: $matchKind]\n${chunk.text}"
     }
 }
 
@@ -404,8 +501,9 @@ internal fun resolveCitedLibrarySources(
 ): List<String> {
     if (chunks.isEmpty()) return emptyList()
     val lower = answerText.lowercase(Locale.ROOT)
+    val distinctSourceCount = chunks.map { it.sourceId }.distinct().size
 
-    val directlyCited = chunks.filter { chunk ->
+    val exactChunkOrSourceAndPage = chunks.filter { chunk ->
         val baseName = chunk.sourceName.substringBeforeLast('.').lowercase(Locale.ROOT)
         val fullName = chunk.sourceName.lowercase(Locale.ROOT)
         val hasName = lower.contains(fullName) || (baseName.length >= 4 && lower.contains(baseName))
@@ -413,13 +511,32 @@ internal fun resolveCitedLibrarySources(
         val hasPage = pageRegex.containsMatchIn(answerText)
         val hasChunkId = Regex("""\bchunk\s*#?\s*${chunk.chunkId}\b""", RegexOption.IGNORE_CASE)
             .containsMatchIn(answerText)
-        hasChunkId || (hasName && hasPage) || hasPage
+        hasChunkId || (hasName && hasPage)
     }
 
-    val chosen = if (directlyCited.isNotEmpty()) {
-        directlyCited
+    val namedSourceMatches = if (exactChunkOrSourceAndPage.isNotEmpty()) {
+        exactChunkOrSourceAndPage
     } else {
-        chunks.filter { it.isTopMatch }.ifEmpty { chunks.take(1) }
+        chunks.filter { chunk ->
+            val baseName = chunk.sourceName.substringBeforeLast('.').lowercase(Locale.ROOT)
+            val fullName = chunk.sourceName.lowercase(Locale.ROOT)
+            lower.contains(fullName) || (baseName.length >= 4 && lower.contains(baseName))
+        }
+    }
+
+    val singleSourcePageMatches = if (namedSourceMatches.isEmpty() && distinctSourceCount == 1) {
+        chunks.filter { chunk ->
+            Regex("""\b(?:p\.?|page)\s*${chunk.pageNumber}\b""", RegexOption.IGNORE_CASE)
+                .containsMatchIn(answerText)
+        }
+    } else {
+        emptyList()
+    }
+
+    val chosen = when {
+        namedSourceMatches.isNotEmpty() -> namedSourceMatches
+        singleSourcePageMatches.isNotEmpty() -> singleSourcePageMatches
+        else -> chunks.filter { it.isTopMatch }.ifEmpty { chunks.take(1) }
     }
 
     return chosen
