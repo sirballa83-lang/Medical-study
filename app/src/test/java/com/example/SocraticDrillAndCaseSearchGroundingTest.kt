@@ -360,7 +360,7 @@ class SocraticDrillAndCaseSearchGroundingTest {
         )
         val drillModelName = findModelName(drillModel)
         assertNotNull(drillModelName)
-        assertTrue("Expected gemini-4-hydrogen, got $drillModelName", drillModelName!!.endsWith("gemini-4-hydrogen"))
+        assertTrue("Expected gemini-helium, got $drillModelName", drillModelName!!.endsWith("gemini-helium"))
         assertEquals(ThinkingLevel.LOW, findThinkingLevel(drillModel))
     }
 
@@ -376,7 +376,7 @@ class SocraticDrillAndCaseSearchGroundingTest {
         )
         val caseModelName = findModelName(caseModel)
         assertNotNull(caseModelName)
-        assertTrue("Expected gemini-4-hydrogen, got $caseModelName", caseModelName!!.endsWith("gemini-4-hydrogen"))
+        assertTrue("Expected gemini-helium, got $caseModelName", caseModelName!!.endsWith("gemini-helium"))
         assertEquals(ThinkingLevel.LOW, findThinkingLevel(caseModel))
     }
 
@@ -550,5 +550,75 @@ class SocraticDrillAndCaseSearchGroundingTest {
         )
         assertEquals(1, transientFallbackCalls)
         assertEquals("ok", recovered)
+    }
+
+    @Test
+    fun mainEducationalFeatures_useGeminiHeliumPrimary_andGeminiHydrogenFallback_withToolsAndThinkingPreserved() {
+        val service = MedAiService()
+
+        // Grounded chat, batch primary, indexed library web search
+        val groundedTutor = service.getGroundedTutorModelForTest()
+        assertTrue(findModelName(groundedTutor)!!.endsWith("gemini-helium"))
+        assertEquals(ThinkingLevel.LOW, findThinkingLevel(groundedTutor))
+        assertTrue(containsGoogleSearchTool(extractToolsFromModel(groundedTutor)))
+
+        // Standard chat, indexed library local
+        val standardTutor = service.getStandardTutorModelForTest()
+        assertTrue(findModelName(standardTutor)!!.endsWith("gemini-helium"))
+        assertEquals(ThinkingLevel.LOW, findThinkingLevel(standardTutor))
+        assertTrue(!containsGoogleSearchTool(extractToolsFromModel(standardTutor)))
+
+        // Shared fallback for chat (non-Carbon), batch, indexed library
+        val fallbackTutor = service.getFallbackTutorModelForTest()
+        assertTrue(findModelName(fallbackTutor)!!.endsWith("gemini-4-hydrogen"))
+        assertEquals(ThinkingLevel.MINIMAL, findThinkingLevel(fallbackTutor))
+        assertTrue(!containsGoogleSearchTool(extractToolsFromModel(fallbackTutor)))
+
+        // Standard 3rd/4th-order vignette
+        val primaryVignette = service.getPrimaryVignetteModelForTest()
+        val fallbackVignette = service.getFallbackVignetteModelForTest()
+        assertTrue(findModelName(primaryVignette)!!.endsWith("gemini-helium"))
+        assertEquals(ThinkingLevel.LOW, findThinkingLevel(primaryVignette))
+        assertTrue(findModelName(fallbackVignette)!!.endsWith("gemini-4-hydrogen"))
+        assertEquals(ThinkingLevel.MINIMAL, findThinkingLevel(fallbackVignette))
+
+        // Drill & case analysis fallbacks
+        val fallbackDrill = service.getFallbackDrillModelForTest()
+        val fallbackCase = service.getFallbackCaseAnalysisModelForTest()
+        assertTrue(findModelName(fallbackDrill)!!.endsWith("gemini-4-hydrogen"))
+        assertEquals(ThinkingLevel.MINIMAL, findThinkingLevel(fallbackDrill))
+        assertTrue(!containsGoogleSearchTool(extractToolsFromModel(fallbackDrill)))
+        assertTrue(findModelName(fallbackCase)!!.endsWith("gemini-4-hydrogen"))
+        assertEquals(ThinkingLevel.MINIMAL, findThinkingLevel(fallbackCase))
+        assertTrue(!containsGoogleSearchTool(extractToolsFromModel(fallbackCase)))
+
+        // Display names
+        assertEquals("Gemini Helium", service.formatModelDisplayName("gemini-helium"))
+        assertEquals("Gemini Hydrogen", service.formatModelDisplayName("gemini-4-hydrogen"))
+    }
+
+    @Test
+    fun carbonPaths_andLowLatencyFeatures_keepExistingModels() {
+        val service = MedAiService()
+
+        // Carbon high-thinking paths and their dedicated fallbacks stay unchanged
+        val carbonTutor = service.getHighThinkingTutorModelForTest()
+        val carbonFallbackTutor = service.getCarbonFallbackTutorModelForTest()
+        val carbonVignette = service.getHighThinkingVignetteModelForTest()
+        val carbonFallbackVignette = service.getCarbonFallbackVignetteModelForTest()
+        assertTrue(findModelName(carbonTutor)!!.endsWith("gemini-4-carbon"))
+        assertEquals(ThinkingLevel.HIGH, findThinkingLevel(carbonTutor))
+        assertTrue(findModelName(carbonFallbackTutor)!!.endsWith("gemini-3.5-flash-lite"))
+        assertTrue(findModelName(carbonVignette)!!.endsWith("gemini-4-carbon"))
+        assertEquals(ThinkingLevel.HIGH, findThinkingLevel(carbonVignette))
+        assertTrue(findModelName(carbonFallbackVignette)!!.endsWith("gemini-3.5-flash-lite"))
+
+        // Low-latency features stay unchanged
+        assertTrue(findModelName(service.getLowLatencyAnkiModelForTest())!!.endsWith("gemini-3.1-flash-lite"))
+        assertTrue(findModelName(service.getFallbackAnkiModelForTest())!!.endsWith("gemini-3.5-flash-lite"))
+        assertTrue(findModelName(service.getPrimaryTranscriptModelForTest())!!.endsWith("gemini-4-hydrogen"))
+        assertTrue(findModelName(service.getFallbackTranscriptModelForTest())!!.endsWith("gemini-3.5-flash-lite"))
+        assertTrue(findModelName(service.getLibrarySummaryModelForTest())!!.endsWith("gemini-4-hydrogen"))
+        assertTrue(findModelName(service.getFallbackLibrarySummaryModelForTest())!!.endsWith("gemini-3.5-flash-lite"))
     }
 }

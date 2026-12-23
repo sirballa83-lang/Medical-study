@@ -77,9 +77,9 @@ data class BatchGeneratedItemResult(
     val rawJson: String,
     val groundingSources: List<String> = emptyList(),
     val usedFallbackModel: Boolean = false,
-    val primaryModelName: String = "gemini-4-hydrogen",
-    val activeModelName: String = if (usedFallbackModel) "gemini-3.5-flash-lite" else "gemini-4-hydrogen",
-    val fallbackModelName: String = "gemini-3.5-flash-lite",
+    val primaryModelName: String = "gemini-helium",
+    val activeModelName: String = if (usedFallbackModel) "gemini-4-hydrogen" else "gemini-helium",
+    val fallbackModelName: String = "gemini-4-hydrogen",
     val searchToolAttached: Boolean = true,
     val groundingMetadataReturned: Boolean = groundingSources.isNotEmpty(),
     val provenance: AiEvidenceProvenance = EvidenceProvenanceResolver.resolve(
@@ -122,10 +122,10 @@ class MedAiService(
         }
     }
 
-    // Grounded general model: gemini-4-hydrogen + Google Search Grounding + ThinkingLevel.LOW
+    // Grounded general model: gemini-helium + Google Search Grounding + ThinkingLevel.LOW
     private val groundedTutorModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = "gemini-4-hydrogen",
+            modelName = "gemini-helium",
             generationConfig = generationConfig {
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = ThinkingLevel.LOW
@@ -136,10 +136,10 @@ class MedAiService(
         )
     }
 
-    // Standard ungrounded tutor model: gemini-4-hydrogen + ThinkingLevel.LOW
+    // Standard ungrounded tutor model: gemini-helium + ThinkingLevel.LOW
     private val standardTutorModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = "gemini-4-hydrogen",
+            modelName = "gemini-helium",
             generationConfig = generationConfig {
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = ThinkingLevel.LOW
@@ -162,8 +162,46 @@ class MedAiService(
         )
     }
 
-    // Fallback tutor model: gemini-3.5-flash-lite + ThinkingLevel.MINIMAL
+    // Fallback tutor model: gemini-4-hydrogen + ThinkingLevel.MINIMAL
     private val fallbackTutorModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            generationConfig = generationConfig {
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
+            },
+            systemInstruction = socraticSystemInstruction
+        )
+    }
+
+    // Dedicated Carbon fallback tutor model: keeps Carbon path unchanged on gemini-3.5-flash-lite
+    private val carbonFallbackTutorModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-3.5-flash-lite",
+            generationConfig = generationConfig {
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
+            },
+            systemInstruction = socraticSystemInstruction
+        )
+    }
+
+    // Dedicated library page summary/ask models: kept on gemini-4-hydrogen / gemini-3.5-flash-lite
+    private val librarySummaryModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            generationConfig = generationConfig {
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.LOW
+                }
+            },
+            systemInstruction = socraticSystemInstruction
+        )
+    }
+
+    private val fallbackLibrarySummaryModel by lazy {
         Firebase.ai.generativeModel(
             modelName = "gemini-3.5-flash-lite",
             generationConfig = generationConfig {
@@ -216,7 +254,7 @@ class MedAiService(
 
     private val primaryVignetteModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = "gemini-4-hydrogen",
+            modelName = "gemini-helium",
             generationConfig = vignetteGenConfig(ThinkingLevel.LOW, includeMaxTokens = true)
         )
     }
@@ -230,6 +268,14 @@ class MedAiService(
     }
 
     private val fallbackVignetteModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            generationConfig = vignetteGenConfig(ThinkingLevel.MINIMAL, includeMaxTokens = true)
+        )
+    }
+
+    // Dedicated Carbon fallback vignette model: keeps Carbon path unchanged on gemini-3.5-flash-lite
+    private val carbonFallbackVignetteModel by lazy {
         Firebase.ai.generativeModel(
             modelName = "gemini-3.5-flash-lite",
             generationConfig = vignetteGenConfig(ThinkingLevel.MINIMAL, includeMaxTokens = true)
@@ -365,9 +411,18 @@ class MedAiService(
         block: suspend (GenerativeModel) -> T
     ): T = runWithFallbackOutcome(primary, fallback, primaryTimeoutMs, block).value
 
+    internal fun formatModelDisplayName(modelName: String): String = when (modelName) {
+        "gemini-helium" -> "Gemini Helium"
+        "gemini-4-hydrogen" -> "Gemini Hydrogen"
+        "gemini-4-carbon" -> "Gemini 4 Carbon"
+        "gemini-3.5-flash-lite" -> "Gemini 3.5 Flash-Lite"
+        "gemini-3.1-flash-lite" -> "Gemini 3.1 Flash-Lite"
+        else -> modelName
+    }
+
     internal suspend fun executeChatStreamWithFallbackOutcome(
         primaryModelName: String,
-        fallbackModelName: String = "gemini-3.5-flash-lite",
+        fallbackModelName: String = "gemini-4-hydrogen",
         searchToolAttached: Boolean,
         primaryTimeoutMs: Long,
         primaryCall: suspend () -> StreamAttemptPayload,
@@ -399,13 +454,13 @@ class MedAiService(
         )
         val resolvedModeLabel = when {
             outcome.usedFallbackModel ->
-                "${EvidenceProvenanceStatus.FALLBACK_MODEL_VERIFICATION_REQUIRED.label} (Gemini 3.5 Flash-Lite)"
+                "${EvidenceProvenanceStatus.FALLBACK_MODEL_VERIFICATION_REQUIRED.label} (${formatModelDisplayName(fallbackModelName)})"
             primaryModelName == "gemini-4-carbon" ->
-                "High Thinking · ${provenance.provenanceLabel} (Gemini 4 Carbon)"
+                "High Thinking · ${provenance.provenanceLabel} (${formatModelDisplayName(primaryModelName)})"
             provenance.googleSearchGrounded ->
-                "${EvidenceProvenanceStatus.GOOGLE_SEARCH_GROUNDED.label} (Gemini 4 Hydrogen)"
+                "${EvidenceProvenanceStatus.GOOGLE_SEARCH_GROUNDED.label} (${formatModelDisplayName(primaryModelName)})"
             else ->
-                "${EvidenceProvenanceStatus.MODEL_ONLY_NOT_EXTERNALLY_VERIFIED.label} (Gemini 4 Hydrogen)"
+                "${EvidenceProvenanceStatus.MODEL_ONLY_NOT_EXTERNALLY_VERIFIED.label} (${formatModelDisplayName(primaryModelName)})"
         }
 
         return GroundedReply(
@@ -451,25 +506,33 @@ class MedAiService(
         )
 
         val primary: GenerativeModel
+        val fallback: GenerativeModel
         val primaryModelName: String
+        val fallbackModelName: String
         val timeoutMs: Long
         val searchToolAttached: Boolean
         when {
             useHighThinking -> {
                 primary = highThinkingTutorModel
+                fallback = carbonFallbackTutorModel
                 primaryModelName = "gemini-4-carbon"
+                fallbackModelName = "gemini-3.5-flash-lite"
                 timeoutMs = HIGH_THINKING_TIMEOUT_MS
                 searchToolAttached = false
             }
             useSearchGrounding -> {
                 primary = groundedTutorModel
-                primaryModelName = "gemini-4-hydrogen"
+                fallback = fallbackTutorModel
+                primaryModelName = "gemini-helium"
+                fallbackModelName = "gemini-4-hydrogen"
                 timeoutMs = PRIMARY_TIMEOUT_MS
                 searchToolAttached = true
             }
             else -> {
                 primary = standardTutorModel
-                primaryModelName = "gemini-4-hydrogen"
+                fallback = fallbackTutorModel
+                primaryModelName = "gemini-helium"
+                fallbackModelName = "gemini-4-hydrogen"
                 timeoutMs = PRIMARY_TIMEOUT_MS
                 searchToolAttached = false
             }
@@ -501,10 +564,11 @@ class MedAiService(
 
         val reply = executeChatStreamWithFallbackOutcome(
             primaryModelName = primaryModelName,
+            fallbackModelName = fallbackModelName,
             searchToolAttached = searchToolAttached,
             primaryTimeoutMs = timeoutMs,
             primaryCall = { streamChat(primary) },
-            fallbackCall = { streamChat(fallbackTutorModel) }
+            fallbackCall = { streamChat(fallback) }
         )
         return enrichGroundedReplyWithEvidence(
             reply = reply,
@@ -547,8 +611,8 @@ class MedAiService(
         )
         val baseProv = reply.provenance
         val intermediateProv = EvidenceProvenanceResolver.resolve(
-            primaryModelName = baseProv?.primaryModelName ?: reply.activeModelName.ifBlank { "gemini-4-hydrogen" },
-            fallbackModelName = baseProv?.fallbackModelName ?: "gemini-3.5-flash-lite",
+            primaryModelName = baseProv?.primaryModelName ?: reply.activeModelName.ifBlank { "gemini-helium" },
+            fallbackModelName = baseProv?.fallbackModelName ?: "gemini-4-hydrogen",
             usedFallbackModel = reply.usedFallbackModel,
             searchToolAttached = baseProv?.searchToolAttached ?: reply.searchInvoked,
             searchInvoked = reply.searchInvoked,
@@ -651,7 +715,8 @@ class MedAiService(
         subjectTrack: SubjectTrack,
         examTrack: ExamTrack,
         useHighThinking: Boolean,
-        primaryModelName: String = if (useHighThinking) "gemini-4-carbon" else "gemini-4-hydrogen",
+        primaryModelName: String = if (useHighThinking) "gemini-4-carbon" else "gemini-helium",
+        fallbackModelName: String = if (useHighThinking) "gemini-3.5-flash-lite" else "gemini-4-hydrogen",
         primaryCall: suspend () -> String,
         fallbackCall: suspend () -> String,
         repairCall: suspend (repairPrompt: String, usedFallback: Boolean) -> String,
@@ -695,25 +760,41 @@ class MedAiService(
                 ${outcome.value}
             """.trimIndent()
 
-            val repairedEntity = runCatching {
+            var repairFailedWarning: String? = null
+            val repairedEntity = try {
                 val repairedRaw = repairCall(repairPrompt, outcome.usedFallbackModel)
                 parseVignetteEntityFromJson(
                     jsonStr = repairedRaw,
                     subjectTrack = subjectTrack,
                     examTrack = examTrack
                 )
-            }.getOrElse { initialEntity }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Third-order vignette repair failed; returning original item for review", e)
+                repairFailedWarning = "Review required: automated repair failed (${e.message ?: e::class.simpleName}); returning original item."
+                initialEntity
+            }
 
             val revalidation = VignetteValidator.validateGeneratedVignette(
                 vignette = repairedEntity,
                 isGroundingFallback = outcome.usedFallbackModel
             )
-            repairedEntity to revalidation
+            val failureNote = repairFailedWarning
+            val finalRevalidation = if (failureNote != null) {
+                revalidation.copy(
+                    isVerified = false,
+                    warnings = (revalidation.warnings + failureNote).distinct()
+                )
+            } else {
+                revalidation
+            }
+            repairedEntity to finalRevalidation
         }
 
         val provenance = EvidenceProvenanceResolver.resolve(
             primaryModelName = primaryModelName,
-            fallbackModelName = "gemini-3.5-flash-lite",
+            fallbackModelName = fallbackModelName,
             usedFallbackModel = outcome.usedFallbackModel,
             searchToolAttached = false,
             searchInvoked = false,
@@ -818,6 +899,7 @@ class MedAiService(
         }
 
         val primary = if (useHighThinking) highThinkingVignetteModel else primaryVignetteModel
+        val fallback = if (useHighThinking) carbonFallbackVignetteModel else fallbackVignetteModel
         val timeout = if (useHighThinking) HIGH_THINKING_TIMEOUT_MS else PRIMARY_TIMEOUT_MS
 
         suspend fun streamText(model: GenerativeModel, requestPrompt: String): String {
@@ -834,9 +916,9 @@ class MedAiService(
             examTrack = examTrack,
             useHighThinking = useHighThinking,
             primaryCall = { streamText(primary, prompt) },
-            fallbackCall = { streamText(fallbackVignetteModel, prompt) },
+            fallbackCall = { streamText(fallback, prompt) },
             repairCall = { repairPrompt, usedFallback ->
-                val activeModel = if (usedFallback) fallbackVignetteModel else primary
+                val activeModel = if (usedFallback) fallback else primary
                 val activeTimeout = if (usedFallback) FALLBACK_TIMEOUT_MS else timeout
                 withTimeout(activeTimeout) {
                     streamText(activeModel, repairPrompt)
@@ -946,8 +1028,8 @@ class MedAiService(
     }
 
     internal suspend fun executeBatchItemWithFallbackOutcome(
-        primaryModelName: String = "gemini-4-hydrogen",
-        fallbackModelName: String = "gemini-3.5-flash-lite",
+        primaryModelName: String = "gemini-helium",
+        fallbackModelName: String = "gemini-4-hydrogen",
         primaryTimeoutMs: Long = HIGH_THINKING_TIMEOUT_MS,
         primaryCall: suspend () -> StreamAttemptPayload,
         fallbackCall: suspend () -> StreamAttemptPayload
@@ -1156,25 +1238,80 @@ class MedAiService(
             guidelineConflicts = conflicts,
             retrievalFromCache = externalBundle.isFromCache
         )
-        val batchCorrectness = runCatching {
-            val adapted = com.example.importer.VignetteImportAdapter.adaptBatch("[${batchResult.rawJson.trim()}]")
-            val item = adapted.items.firstOrNull()
-            if (item != null) {
-                ClinicalCorrectnessValidator.validateMcq(
-                    stem = item.stem,
-                    questionLeadIn = ClinicalAmbiguityEngine.extractQuestionLeadIn(item.stem),
-                    declaredIntent = QuestionIntent.UNSPECIFIED,
-                    options = listOf("A", "B", "C", "D", "E").map { it to item.optionsMap[it].orEmpty() },
-                    correctOption = item.correctOption,
-                    explanationText = item.deductiveChainSteps.joinToString(". ") + ". " + item.pearl,
-                    doseText = item.doseMonitoring?.let { "${it.agent} ${it.dose} ${it.route} ${it.duration} ${it.monitoring}" }.orEmpty(),
-                    optionAudits = item.optionAnalysisItems.map { OptionAuditVerdictInput(it.optionLetter, it.verdict, it.reason) },
-                    provenance = baseEnrichedProv,
-                    pathway = "batch_generation"
-                )
-            } else null
-        }.getOrNull()
+        val batchCorrectness = evaluateBatchCorrectness(
+            rawJson = batchResult.rawJson,
+            provenance = baseEnrichedProv
+        )
         return batchResult.copy(provenance = baseEnrichedProv.copy(clinicalValidationReport = batchCorrectness))
+    }
+
+    internal fun evaluateBatchCorrectness(
+        rawJson: String,
+        provenance: AiEvidenceProvenance,
+        validator: (
+            stem: String,
+            questionLeadIn: String,
+            declaredIntent: QuestionIntent,
+            options: List<Pair<String, String>>,
+            correctOption: String,
+            explanationText: String,
+            doseText: String,
+            optionAudits: List<OptionAuditVerdictInput>,
+            provenance: AiEvidenceProvenance,
+            pathway: String
+        ) -> ClinicalCorrectnessReport = { stem, leadIn, intent, options, correctOption, explanationText, doseText, optionAudits, prov, pathway ->
+            ClinicalCorrectnessValidator.validateMcq(
+                stem = stem,
+                questionLeadIn = leadIn,
+                declaredIntent = intent,
+                options = options,
+                correctOption = correctOption,
+                explanationText = explanationText,
+                doseText = doseText,
+                optionAudits = optionAudits,
+                provenance = prov,
+                pathway = pathway
+            )
+        }
+    ): ClinicalCorrectnessReport {
+        return try {
+            val adapted = com.example.importer.VignetteImportAdapter.adaptBatch("[${rawJson.trim()}]")
+            val item = adapted.items.firstOrNull()
+                ?: throw IllegalStateException("Adapted batch item was null.")
+            validator(
+                item.stem,
+                ClinicalAmbiguityEngine.extractQuestionLeadIn(item.stem),
+                QuestionIntent.UNSPECIFIED,
+                listOf("A", "B", "C", "D", "E").map { it to item.optionsMap[it].orEmpty() },
+                item.correctOption,
+                item.deductiveChainSteps.joinToString(". ") + ". " + item.pearl,
+                item.doseMonitoring?.let { "${it.agent} ${it.dose} ${it.route} ${it.duration} ${it.monitoring}" }.orEmpty(),
+                item.optionAnalysisItems.map { OptionAuditVerdictInput(it.optionLetter, it.verdict, it.reason) },
+                provenance,
+                "batch_generation"
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val detail = "correctness check failed: ${e.message ?: e::class.simpleName}"
+            Log.e(TAG, detail, e)
+            ClinicalCorrectnessReport(
+                status = ClinicalValidationStatus.CLINICAL_RULE_CHECK_FAILED,
+                summaryChips = listOf("correctness check failed"),
+                findings = listOf(
+                    ClinicalValidationFinding(
+                        category = ValidationCategory.EVIDENCE,
+                        severity = ValidationSeverity.CRITICAL,
+                        code = "CORRECTNESS_CHECK_FAILED",
+                        summaryLabel = "correctness check failed",
+                        detail = detail,
+                        requiresClinicianReview = true
+                    )
+                ),
+                clinicianReviewRequired = true,
+                pathway = "batch_generation"
+            )
+        }
     }
 
     suspend fun generateBatchItem(
@@ -1282,8 +1419,8 @@ class MedAiService(
         }
 
         return runWithFallback(
-            primary = standardTutorModel,
-            fallback = fallbackTutorModel,
+            primary = librarySummaryModel,
+            fallback = fallbackLibrarySummaryModel,
             primaryTimeoutMs = PRIMARY_TIMEOUT_MS
         ) { model ->
             val buffer = StringBuilder()
@@ -1329,8 +1466,8 @@ class MedAiService(
         }
 
         return runWithFallback(
-            primary = standardTutorModel,
-            fallback = fallbackTutorModel,
+            primary = librarySummaryModel,
+            fallback = fallbackLibrarySummaryModel,
             primaryTimeoutMs = PRIMARY_TIMEOUT_MS
         ) { model ->
             val buffer = StringBuilder()
@@ -1446,7 +1583,7 @@ class MedAiService(
 
     private val primaryDrillModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = "gemini-4-hydrogen",
+            modelName = "gemini-helium",
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = socraticDrillSchema
@@ -1460,7 +1597,7 @@ class MedAiService(
 
     private val fallbackDrillModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = "gemini-3.5-flash-lite",
+            modelName = "gemini-4-hydrogen",
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = socraticDrillSchema
@@ -1499,7 +1636,7 @@ class MedAiService(
 
     private val primaryCaseAnalysisModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = "gemini-4-hydrogen",
+            modelName = "gemini-helium",
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = caseAnalysisSchema
@@ -1513,7 +1650,7 @@ class MedAiService(
 
     private val fallbackCaseAnalysisModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = "gemini-3.5-flash-lite",
+            modelName = "gemini-4-hydrogen",
             generationConfig = generationConfig {
                 responseMimeType = "application/json"
                 responseSchema = caseAnalysisSchema
@@ -1566,7 +1703,41 @@ class MedAiService(
 
     internal fun getPrimaryDrillModelForTest(): GenerativeModel = primaryDrillModel
 
+    internal fun getFallbackDrillModelForTest(): GenerativeModel = fallbackDrillModel
+
     internal fun getPrimaryCaseAnalysisModelForTest(): GenerativeModel = primaryCaseAnalysisModel
+
+    internal fun getFallbackCaseAnalysisModelForTest(): GenerativeModel = fallbackCaseAnalysisModel
+
+    internal fun getGroundedTutorModelForTest(): GenerativeModel = groundedTutorModel
+
+    internal fun getStandardTutorModelForTest(): GenerativeModel = standardTutorModel
+
+    internal fun getHighThinkingTutorModelForTest(): GenerativeModel = highThinkingTutorModel
+
+    internal fun getFallbackTutorModelForTest(): GenerativeModel = fallbackTutorModel
+
+    internal fun getCarbonFallbackTutorModelForTest(): GenerativeModel = carbonFallbackTutorModel
+
+    internal fun getLibrarySummaryModelForTest(): GenerativeModel = librarySummaryModel
+
+    internal fun getFallbackLibrarySummaryModelForTest(): GenerativeModel = fallbackLibrarySummaryModel
+
+    internal fun getPrimaryVignetteModelForTest(): GenerativeModel = primaryVignetteModel
+
+    internal fun getHighThinkingVignetteModelForTest(): GenerativeModel = highThinkingVignetteModel
+
+    internal fun getFallbackVignetteModelForTest(): GenerativeModel = fallbackVignetteModel
+
+    internal fun getCarbonFallbackVignetteModelForTest(): GenerativeModel = carbonFallbackVignetteModel
+
+    internal fun getPrimaryTranscriptModelForTest(): GenerativeModel = primaryTranscriptModel
+
+    internal fun getFallbackTranscriptModelForTest(): GenerativeModel = fallbackTranscriptModel
+
+    internal fun getLowLatencyAnkiModelForTest(): GenerativeModel = lowLatencyAnkiModel
+
+    internal fun getFallbackAnkiModelForTest(): GenerativeModel = fallbackAnkiModel
 
     internal fun extractGroundingSourcesFromChunk(
         chunk: GenerateContentResponse,
@@ -1756,8 +1927,8 @@ class MedAiService(
         )
         val baseProv = drillCase.evidenceProvenance
         val baseEnrichedProv = EvidenceProvenanceResolver.resolve(
-            primaryModelName = baseProv?.primaryModelName ?: "gemini-4-hydrogen",
-            fallbackModelName = baseProv?.fallbackModelName ?: "gemini-3.5-flash-lite",
+            primaryModelName = "gemini-helium",
+            fallbackModelName = "gemini-4-hydrogen",
             usedFallbackModel = outcome.usedFallbackModel,
             searchToolAttached = !outcome.usedFallbackModel,
             searchInvoked = !outcome.usedFallbackModel,
@@ -1985,8 +2156,8 @@ class MedAiService(
         )
         val baseProv = report.evidenceProvenance
         val baseEnrichedProv = EvidenceProvenanceResolver.resolve(
-            primaryModelName = baseProv?.primaryModelName ?: "gemini-4-hydrogen",
-            fallbackModelName = baseProv?.fallbackModelName ?: "gemini-3.5-flash-lite",
+            primaryModelName = "gemini-helium",
+            fallbackModelName = "gemini-4-hydrogen",
             usedFallbackModel = outcome.usedFallbackModel,
             searchToolAttached = !outcome.usedFallbackModel,
             searchInvoked = !outcome.usedFallbackModel,
@@ -2048,8 +2219,8 @@ class MedAiService(
     internal suspend fun executeIndexedLibraryAnswerWithFallbackOutcome(
         useWebSearch: Boolean,
         hasLibraryChunks: Boolean = !useWebSearch,
-        primaryModelName: String = "gemini-4-hydrogen",
-        fallbackModelName: String = "gemini-3.5-flash-lite",
+        primaryModelName: String = "gemini-helium",
+        fallbackModelName: String = "gemini-4-hydrogen",
         primaryTimeoutMs: Long = PRIMARY_TIMEOUT_MS,
         primaryCall: suspend () -> StreamAttemptPayload,
         fallbackCall: suspend () -> StreamAttemptPayload
@@ -2086,13 +2257,13 @@ class MedAiService(
         )
         val resolvedModeLabel = when {
             outcome.usedFallbackModel ->
-                "${EvidenceProvenanceStatus.FALLBACK_MODEL_VERIFICATION_REQUIRED.label} (Gemini 3.5 Flash-Lite)"
+                "${EvidenceProvenanceStatus.FALLBACK_MODEL_VERIFICATION_REQUIRED.label} (${formatModelDisplayName(fallbackModelName)})"
             useWebSearch && provenance.googleSearchGrounded ->
-                "${EvidenceProvenanceStatus.GOOGLE_SEARCH_GROUNDED.label} (Gemini 4 Hydrogen)"
+                "${EvidenceProvenanceStatus.GOOGLE_SEARCH_GROUNDED.label} (${formatModelDisplayName(primaryModelName)})"
             useWebSearch ->
-                "${EvidenceProvenanceStatus.MODEL_ONLY_NOT_EXTERNALLY_VERIFIED.label} (Gemini 4 Hydrogen)"
+                "${EvidenceProvenanceStatus.MODEL_ONLY_NOT_EXTERNALLY_VERIFIED.label} (${formatModelDisplayName(primaryModelName)})"
             else ->
-                "${EvidenceProvenanceStatus.LIBRARY_SOURCES_RETRIEVED.label} (Gemini 4 Hydrogen)"
+                "${EvidenceProvenanceStatus.LIBRARY_SOURCES_RETRIEVED.label} (${formatModelDisplayName(primaryModelName)})"
         }
 
         return GroundedReply(

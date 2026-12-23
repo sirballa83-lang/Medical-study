@@ -143,6 +143,7 @@ class BatchGeneratorCoordinator(
         var duplicateCount = 0
         var nearDuplicateCount = 0
         val collectedValidationWarnings = mutableListOf<String>()
+        val fallbackHeldTitles = mutableListOf<String>()
         val provenanceCounts = linkedMapOf<String, Int>()
         val rejectedItems = mutableListOf<BatchRejectedItem>()
         val leavesCovered = mutableSetOf<String>()
@@ -171,8 +172,72 @@ class BatchGeneratorCoordinator(
                         groundingMetadataReturned = false
                     )
                 val rawResponse = generatedItem.rawJson
+                val itemProvenance = generatedItem.provenance
 
                 currentCoroutineContext().ensureActive()
+
+                if (itemProvenance.usedFallbackModel) {
+                    val parsedTitle = try {
+                        val obj = json.parseToJsonElement(rawResponse.trim()) as? JsonObject
+                        (obj?.get("title") as? kotlinx.serialization.json.JsonPrimitive)
+                            ?.takeIf { it.isString }
+                            ?.content
+                            ?.trim()
+                            ?.takeIf { it.isNotBlank() }
+                    } catch (_: Exception) {
+                        null
+                    }
+                    val heldTitle = parsedTitle ?: "Untitled (${slot.leaf.name} #${slot.slotNumberInBatch})"
+                    fallbackCount++
+                    fallbackHeldTitles.add(heldTitle)
+                    warningCount++
+                    collectedValidationWarnings.add("fallback held: $heldTitle")
+                    provenanceCounts["fallback held"] = (provenanceCounts["fallback held"] ?: 0) + 1
+                    rejectedItems.add(
+                        BatchRejectedItem(
+                            leafId = leafId,
+                            itemIndex = slot.slotNumberInBatch,
+                            reason = "fallback held: $heldTitle"
+                        )
+                    )
+                    continue
+                }
+
+                if (generateItemWithProvenance != null) {
+                    val correctnessReport = itemProvenance.clinicalValidationReport
+                    if (correctnessReport == null) {
+                        warningCount++
+                        val reason = "correctness check failed: null result"
+                        collectedValidationWarnings.add(reason)
+                        rejectedItems.add(
+                            BatchRejectedItem(
+                                leafId = leafId,
+                                itemIndex = slot.slotNumberInBatch,
+                                reason = reason
+                            )
+                        )
+                        continue
+                    }
+                    val failedFinding = correctnessReport.findings.firstOrNull {
+                        it.code == "CORRECTNESS_CHECK_FAILED"
+                    }
+                    val failedByChip = correctnessReport.summaryChips.any {
+                        it.equals("correctness check failed", ignoreCase = true)
+                    }
+                    if (failedFinding != null || failedByChip) {
+                        warningCount++
+                        val reason = failedFinding?.detail?.takeIf { it.isNotBlank() } ?: "correctness check failed"
+                        collectedValidationWarnings.add(reason)
+                        rejectedItems.add(
+                            BatchRejectedItem(
+                                leafId = leafId,
+                                itemIndex = slot.slotNumberInBatch,
+                                reason = reason
+                            )
+                        )
+                        continue
+                    }
+                }
 
                 val jsonObj = try {
                     json.parseToJsonElement(rawResponse.trim()) as? JsonObject
@@ -456,9 +521,6 @@ class BatchGeneratorCoordinator(
                     collectedValidationWarnings.add("Cloud save warning for $assignedId: ${cloudEx.localizedMessage ?: "Cloud sync failed"}")
                 }
 
-                if (provenance.usedFallbackModel) {
-                    fallbackCount++
-                }
                 if (provenance.provenanceStatus == EvidenceProvenanceStatus.GOOGLE_SEARCH_GROUNDED ||
                     provenance.provenanceStatus == EvidenceProvenanceStatus.LIBRARY_AND_GOOGLE_SEARCH
                 ) {
@@ -474,20 +536,30 @@ class BatchGeneratorCoordinator(
                         nowMillis = startMillis
                     )
                 }
+                val heldSummaryText = if (fallbackHeldTitles.isNotEmpty()) {
+                    "fallback held ($fallbackCount): ${fallbackHeldTitles.joinToString(", ")}"
+                } else {
+                    null
+                }
+                val warningsWithHeld = if (heldSummaryText != null) {
+                    (collectedValidationWarnings + heldSummaryText).distinct()
+                } else {
+                    collectedValidationWarnings.distinct()
+                }
                 return BatchGenerationState.Done(
                     BatchRunSummary(
                         savedCount = savedCount,
                         rejectedCount = rejectedItems.size,
                         leavesCovered = leavesCovered.size,
                         rejectedItems = rejectedItems.toList(),
-                        stoppedReason = "Cancelled",
+                        stoppedReason = if (heldSummaryText != null) "Cancelled; $heldSummaryText" else "Cancelled",
                         fallbackCount = fallbackCount,
                         groundedItemCount = groundedItemCount,
                         provenanceSummary = provenanceCounts.entries.map { "${it.key}: ${it.value}" },
                         warningCount = warningCount,
                         duplicateCount = duplicateCount,
                         nearDuplicateCount = nearDuplicateCount,
-                        validationWarnings = collectedValidationWarnings.distinct()
+                        validationWarnings = warningsWithHeld
                     )
                 )
             } catch (e: Exception) {
@@ -499,6 +571,16 @@ class BatchGeneratorCoordinator(
                     )
                 }
                 val reason = e.localizedMessage?.takeIf { it.isNotBlank() } ?: "Network or quota error"
+                val heldSummaryText = if (fallbackHeldTitles.isNotEmpty()) {
+                    "fallback held ($fallbackCount): ${fallbackHeldTitles.joinToString(", ")}"
+                } else {
+                    null
+                }
+                val warningsWithHeld = if (heldSummaryText != null) {
+                    (collectedValidationWarnings + heldSummaryText).distinct()
+                } else {
+                    collectedValidationWarnings.distinct()
+                }
                 return BatchGenerationState.Error(
                     message = "Batch stopped after $savedCount saved: $reason",
                     summary = BatchRunSummary(
@@ -506,33 +588,43 @@ class BatchGeneratorCoordinator(
                         rejectedCount = rejectedItems.size,
                         leavesCovered = leavesCovered.size,
                         rejectedItems = rejectedItems.toList(),
-                        stoppedReason = reason,
+                        stoppedReason = if (heldSummaryText != null) "$reason; $heldSummaryText" else reason,
                         fallbackCount = fallbackCount,
                         groundedItemCount = groundedItemCount,
                         provenanceSummary = provenanceCounts.entries.map { "${it.key}: ${it.value}" },
                         warningCount = warningCount,
                         duplicateCount = duplicateCount,
                         nearDuplicateCount = nearDuplicateCount,
-                        validationWarnings = collectedValidationWarnings.distinct()
+                        validationWarnings = warningsWithHeld
                     )
                 )
             }
         }
 
+        val heldSummaryText = if (fallbackHeldTitles.isNotEmpty()) {
+            "fallback held ($fallbackCount): ${fallbackHeldTitles.joinToString(", ")}"
+        } else {
+            null
+        }
+        val warningsWithHeld = if (heldSummaryText != null) {
+            (collectedValidationWarnings + heldSummaryText).distinct()
+        } else {
+            collectedValidationWarnings.distinct()
+        }
         return BatchGenerationState.Done(
             BatchRunSummary(
                 savedCount = savedCount,
                 rejectedCount = rejectedItems.size,
                 leavesCovered = leavesCovered.size,
                 rejectedItems = rejectedItems.toList(),
-                stoppedReason = null,
+                stoppedReason = heldSummaryText,
                 fallbackCount = fallbackCount,
                 groundedItemCount = groundedItemCount,
                 provenanceSummary = provenanceCounts.entries.map { "${it.key}: ${it.value}" },
                 warningCount = warningCount,
                 duplicateCount = duplicateCount,
                 nearDuplicateCount = nearDuplicateCount,
-                validationWarnings = collectedValidationWarnings.distinct()
+                validationWarnings = warningsWithHeld
             )
         )
     }

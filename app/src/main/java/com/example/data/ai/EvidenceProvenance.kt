@@ -148,7 +148,7 @@ object EvidenceProvenanceResolver {
 
     fun resolve(
         primaryModelName: String,
-        fallbackModelName: String? = "gemini-3.5-flash-lite",
+        fallbackModelName: String? = "gemini-4-hydrogen",
         usedFallbackModel: Boolean = false,
         searchToolAttached: Boolean = false,
         searchInvoked: Boolean = false,
