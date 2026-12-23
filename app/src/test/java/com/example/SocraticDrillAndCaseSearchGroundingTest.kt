@@ -571,7 +571,7 @@ class SocraticDrillAndCaseSearchGroundingTest {
         // Shared fallback for chat (non-Carbon), batch, indexed library
         val fallbackTutor = service.getFallbackTutorModelForTest()
         assertTrue(findModelName(fallbackTutor)!!.endsWith("gemini-4-hydrogen"))
-        assertEquals(ThinkingLevel.MINIMAL, findThinkingLevel(fallbackTutor))
+        assertEquals(ThinkingLevel.LOW, findThinkingLevel(fallbackTutor))
         assertTrue(!containsGoogleSearchTool(extractToolsFromModel(fallbackTutor)))
 
         // Standard 3rd/4th-order vignette
@@ -580,16 +580,16 @@ class SocraticDrillAndCaseSearchGroundingTest {
         assertTrue(findModelName(primaryVignette)!!.endsWith("gemini-helium"))
         assertEquals(ThinkingLevel.LOW, findThinkingLevel(primaryVignette))
         assertTrue(findModelName(fallbackVignette)!!.endsWith("gemini-4-hydrogen"))
-        assertEquals(ThinkingLevel.MINIMAL, findThinkingLevel(fallbackVignette))
+        assertEquals(ThinkingLevel.LOW, findThinkingLevel(fallbackVignette))
 
         // Drill & case analysis fallbacks
         val fallbackDrill = service.getFallbackDrillModelForTest()
         val fallbackCase = service.getFallbackCaseAnalysisModelForTest()
         assertTrue(findModelName(fallbackDrill)!!.endsWith("gemini-4-hydrogen"))
-        assertEquals(ThinkingLevel.MINIMAL, findThinkingLevel(fallbackDrill))
+        assertEquals(ThinkingLevel.LOW, findThinkingLevel(fallbackDrill))
         assertTrue(!containsGoogleSearchTool(extractToolsFromModel(fallbackDrill)))
         assertTrue(findModelName(fallbackCase)!!.endsWith("gemini-4-hydrogen"))
-        assertEquals(ThinkingLevel.MINIMAL, findThinkingLevel(fallbackCase))
+        assertEquals(ThinkingLevel.LOW, findThinkingLevel(fallbackCase))
         assertTrue(!containsGoogleSearchTool(extractToolsFromModel(fallbackCase)))
 
         // Display names

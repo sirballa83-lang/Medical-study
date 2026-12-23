@@ -162,13 +162,13 @@ class MedAiService(
         )
     }
 
-    // Fallback tutor model: gemini-4-hydrogen + ThinkingLevel.MINIMAL
+    // Fallback tutor model: gemini-4-hydrogen + ThinkingLevel.LOW
     private val fallbackTutorModel by lazy {
         Firebase.ai.generativeModel(
             modelName = "gemini-4-hydrogen",
             generationConfig = generationConfig {
                 thinkingConfig = thinkingConfig {
-                    thinkingLevel = ThinkingLevel.MINIMAL
+                    thinkingLevel = ThinkingLevel.LOW
                 }
             },
             systemInstruction = socraticSystemInstruction
@@ -270,7 +270,7 @@ class MedAiService(
     private val fallbackVignetteModel by lazy {
         Firebase.ai.generativeModel(
             modelName = "gemini-4-hydrogen",
-            generationConfig = vignetteGenConfig(ThinkingLevel.MINIMAL, includeMaxTokens = true)
+            generationConfig = vignetteGenConfig(ThinkingLevel.LOW, includeMaxTokens = true)
         )
     }
 
@@ -1602,7 +1602,7 @@ class MedAiService(
                 responseMimeType = "application/json"
                 responseSchema = socraticDrillSchema
                 maxOutputTokens = 8192
-                thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.MINIMAL }
+                thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.LOW }
             },
             systemInstruction = socraticDrillAndCaseSystemInstruction
         )
@@ -1655,7 +1655,7 @@ class MedAiService(
                 responseMimeType = "application/json"
                 responseSchema = caseAnalysisSchema
                 maxOutputTokens = 8192
-                thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.MINIMAL }
+                thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.LOW }
             },
             systemInstruction = socraticDrillAndCaseSystemInstruction
         )
