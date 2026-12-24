@@ -15,16 +15,16 @@ object SeedNotebookData {
             keyHighlights = listOf(
                 "EMLE 2021 Upgraded Socratic Bank: Individually authored clinical probes, deductive chains, option-by-option distractor audits, 3-column Phase 4 Ethiopian STG vs. international guideline matrices, and cross-system transfer follow-ups.",
                 "ERMP 2022 v2 Clinical Set: Bespoke 5-phase reasoning chains & option-by-option distractor audits covering White-Coat vs Masked HTN, Salbutamol rescue vs Prednisolone in acute asthma, Nephrogenic DI, MgSO4 eclampsia prophylaxis, HIV VL <1000 vaginal delivery, and EGD-first for melena.",
-                "ERMP 2019-2021 Recall & Core Archive: Full Ethiopian STG 2021, ACC/AHA, ACOG, ATLS 11th Ed., and WHO protocol cross-audits."
+                "ERMP 2019-2021 Recall & Core Archive: Reference list (not full text) for Ethiopian STG 2021, ACC/AHA, ACOG, ATLS 11th Ed., and WHO protocols."
             )
         ),
         InternalGuidelineDoc(
             id = "doc_ethiopian_stg_ethics",
-            title = "Ethiopian STG (2021 / 4th Ed.) & 2025 Ethics Proclamation",
+            title = "Ethiopian STG (2021 / 4th Ed.) & Ethiopian Legal Reference",
             category = "Local Protocol & Ethics",
-            summary = "Mandatory local clinical and medico-legal benchmarks governing Ethiopian residency practice and ERMP 2027.",
+            summary = "Local protocol (secondary reference) clinical and medico-legal benchmarks for Ethiopian residency practice and ERMP 2027.",
             keyHighlights = listOf(
-                "2025 Ethiopian Health Ethics Proclamation: Passive euthanasia (withdrawal/withholding of life-sustaining treatment) strictly requires documented agreement of 3 qualified medical professionals alongside surrogate/advance directive verification.",
+                "Ethiopian legal reference: verify the current law and any implementing directive before relying on this point. Do not apply a general 3-professional rule to withdrawal of care.",
                 "STG 2021 Malaria: Parenteral artesunate (2.4 mg/kg at 0, 12, 24h) for severe malaria; artemether-lumefantrine (Coartem) + single-dose primaquine for uncomplicated P. falciparum.",
                 "STG 2021 OB/GYN: Magnesium sulfate Pritchard/Zuspan for severe preeclampsia/eclampsia; IV calcium gluconate 1 g for loss of DTRs or RR <16/min."
             )
@@ -198,14 +198,14 @@ object SeedNotebookData {
         NotebookSpec(
             id = "12_Dermatology_and_Psychiatry",
             title = "12. Dermatology, Psychiatry & Ethics",
-            subtitle = "DSM-5-TR / APA / AAD / WHO Leprosy & 2025 Ethics Proclamation",
+            subtitle = "DSM-5-TR / APA / AAD / WHO Leprosy & Ethiopian Legal Reference",
             subjectTrack = SubjectTrack.PSYCHIATRY,
             coreBooks = listOf("Kaplan & Sadock Psychiatry", "Rook's / Khanna Dermatology"),
-            guidelines = listOf("2025 Ethiopian Health Ethics Proclamation", "WHO Leprosy MDT", "APA Guidelines"),
+            guidelines = listOf("Ethiopian legal reference (verify current law)", "WHO Leprosy MDT", "APA Guidelines"),
             openAccessUrls = listOf("https://who.int", "https://aad.org", "https://psychiatry.org"),
             batch1Count = 17,
             batch2Count = 2,
-            systemPrompt = "Enforce 2025 Ethiopian Ethics Proclamation (3-professional agreement for passive euthanasia), capacity assessment in Cotard/psychotic depression, SJS/TEN vs DRESS, and leprosy MDT."
+            systemPrompt = "Ethiopian legal reference: verify the current law and any implementing directive before relying on this point. Do not apply a general 3-professional rule to withdrawal of care. Cover capacity assessment in Cotard/psychotic depression, SJS/TEN vs DRESS, and leprosy MDT."
         ),
         NotebookSpec(
             id = "13_PSM_Forensic_and_Basic_Sciences",
@@ -481,15 +481,15 @@ object SeedNotebookData {
             id = "note_12_derm_psych_ethics",
             notebookId = "12_Dermatology_and_Psychiatry",
             subjectTrackId = SubjectTrack.ETHICS.id,
-            title = "2025 Ethiopian Ethics Proclamation, Cotard/Capacity, PRP, Alopecia Areata & Leprosy",
-            speakerFaculty = "2025 Ethiopian Health Ethics Proclamation / DSM-5-TR / AAD / WHO",
+            title = "Ethiopian Legal Reference, Cotard/Capacity, PRP, Alopecia Areata & Leprosy",
+            speakerFaculty = "Ethiopian Legal Reference (Verify Current Law) / DSM-5-TR / AAD / WHO",
             examFocus = "ERMP 2027, USMLE Step 3, NEET-PG",
-            primaryTopics = "Passive euthanasia 3-professional rule, Cotard syndrome capacity, PRP, Bullous pemphigoid, OCD SSRI dose curve",
-            auditFlag = "[VERIFIED AGAINST 2025 ETHIOPIAN ETHICS PROCLAMATION & DSM-5-TR]",
-            confidenceTag = "HIGH",
+            primaryTopics = "Ethiopian legal reference (verify current law), Cotard syndrome capacity, PRP, Bullous pemphigoid, OCD SSRI dose curve",
+            auditFlag = "[CHECK — VERIFY CURRENT ETHIOPIAN LAW / DSM-5-TR]",
+            confidenceTag = "CHECK",
             cleanedMarkdown = """
                 ### Localized Medical Ethics (ERMP 2027 & USMLE Step 3)
-                - **2025 Ethiopian Health Ethics Proclamation — Passive Euthanasia:** Withholding or withdrawing futile life-sustaining treatment (passive euthanasia) is permissible ONLY upon documented **agreement of three (3) qualified medical professionals** confirming terminal/irreversible futility, paired with valid patient advance directive or authorized surrogate consent. Active euthanasia remains strictly prohibited.
+                - Ethiopian legal reference: verify the current law and any implementing directive before relying on this point. Do not apply a general 3-professional rule to withdrawal of care.
                 - **Decision-Making Capacity (CURES):** Communicate a choice, Understand information, Reason through alternatives, Appreciate personal consequences, free of psychotic delusion overriding reality (e.g., **Cotard syndrome** refusing fluids believing body is dead = **lacks capacity**).
                 
                 ### Psychiatry & Dermatology
@@ -498,7 +498,7 @@ object SeedNotebookData {
                 - **PRP:** Cephalocaudal orange-red plaques + **islands of sparing** + waxy palmoplantar keratoderma.
                 - **WHO Leprosy MDT:** PB (6 months) vs MB (12 months); Type 1/2 reactions -> **continue MDT** + prednisolone (add clofazimine/thalidomide for severe ENL).
             """.trimIndent(),
-            auditCorrectionNote = "Integrated 2025 Ethiopian Health Ethics Proclamation 3-professional rule alongside DSM-5-TR capacity standards."
+            auditCorrectionNote = "Ethiopian legal reference: verify the current law and any implementing directive before relying on this point. Do not apply a general 3-professional rule to withdrawal of care."
         ),
         NotebookNoteEntity(
             id = "note_13_psm_tox_basic",

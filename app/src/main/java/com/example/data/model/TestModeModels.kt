@@ -319,6 +319,44 @@ object TestSessionEngine {
         }
     }
 
+    const val DISPUTED_LEGAL_CLAIM_AUDIT_FLAG = "disputed_legal_claim:ethiopian_proclamation"
+
+    private val PROCLAMATION_FLAG_PATTERNS = listOf(
+        "2025 ethiopian health ethics proclamation",
+        "ethiopian health ethics proclamation",
+        "2025 ethiopian ethics proclamation",
+        "ethiopian 2025 ethics proclamation",
+        "ethiopian 2025 proclamation",
+        "2025 proclamation",
+        "do not apply a general 3-professional rule to withdrawal of care"
+    )
+
+    fun isFlaggedProclamationText(text: String): Boolean {
+        if (text.isBlank()) return false
+        val normalized = text.lowercase().replace(Regex("""\s+"""), " ")
+        return PROCLAMATION_FLAG_PATTERNS.any { normalized.contains(it) }
+    }
+
+    fun isFlaggedProclamationVignette(vignette: VignetteEntity): Boolean {
+        val fields = listOf(
+            vignette.title,
+            vignette.clinicalVignette,
+            vignette.optionA,
+            vignette.optionB,
+            vignette.optionC,
+            vignette.optionD,
+            vignette.optionE,
+            vignette.phase1ProbeHint,
+            vignette.phase2DeductiveChain,
+            vignette.phase3DistractorAudit,
+            vignette.phase4RevisionRows,
+            vignette.ethiopianVsInternational,
+            vignette.phase5SynapseLink,
+            vignette.similarConceptFollowup
+        )
+        return fields.any { isFlaggedProclamationText(it) }
+    }
+
     fun isConfidenceTagDraft(confidenceTag: String): Boolean =
         confidenceTag.trim().equals("CHECK", ignoreCase = true)
 
@@ -327,10 +365,13 @@ object TestSessionEngine {
         mode: BlockMode,
         caseDetailsById: Map<String, VignetteCaseDetailEntity>,
         includeDraftsInTestMode: Boolean = true,
-        confidenceTag: String = ""
+        confidenceTag: String = "",
+        isDisputedLegalClaimFlagged: Boolean = false
     ): Boolean {
         val status = effectiveVerificationStatus(caseDetailsById[vignetteId])
-        return status != VignetteCaseDetailStatus.RETIRED
+        if (status == VignetteCaseDetailStatus.RETIRED) return false
+        if (mode == BlockMode.TEST && isDisputedLegalClaimFlagged) return false
+        return true
     }
 
     fun countEligibleVignettes(
@@ -349,7 +390,8 @@ object TestSessionEngine {
                 mode = mode,
                 caseDetailsById = caseDetailsById,
                 includeDraftsInTestMode = includeDraftsInTestMode,
-                confidenceTag = v.confidenceTag
+                confidenceTag = v.confidenceTag,
+                isDisputedLegalClaimFlagged = isFlaggedProclamationVignette(v)
             )
         }
     }
@@ -371,14 +413,27 @@ object TestSessionEngine {
         val pool = if (!specificQuestionIds.isNullOrEmpty()) {
             val byId = allVignettes.associateBy { it.id }
             specificQuestionIds.distinct().mapNotNull { byId[it] }.filter { v ->
-                effectiveVerificationStatus(caseDetailsById[v.id]) != VignetteCaseDetailStatus.RETIRED
+                isVignetteEligibleForMode(
+                    vignetteId = v.id,
+                    mode = mode,
+                    caseDetailsById = caseDetailsById,
+                    includeDraftsInTestMode = includeDraftsInTestMode,
+                    confidenceTag = v.confidenceTag,
+                    isDisputedLegalClaimFlagged = isFlaggedProclamationVignette(v)
+                )
             }
         } else {
             allVignettes.filter { v ->
                 val matchesSubject = subjectFilter == null || v.subjectTrackId == subjectFilter.id
                 val matchesSource = sourceFilter.matches(v.id)
-                val isNotRetired = effectiveVerificationStatus(caseDetailsById[v.id]) != VignetteCaseDetailStatus.RETIRED
-                matchesSubject && matchesSource && isNotRetired
+                matchesSubject && matchesSource && isVignetteEligibleForMode(
+                    vignetteId = v.id,
+                    mode = mode,
+                    caseDetailsById = caseDetailsById,
+                    includeDraftsInTestMode = includeDraftsInTestMode,
+                    confidenceTag = v.confidenceTag,
+                    isDisputedLegalClaimFlagged = isFlaggedProclamationVignette(v)
+                )
             }
         }
         if (pool.isEmpty()) return null
