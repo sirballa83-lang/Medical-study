@@ -17,7 +17,7 @@ enum class SubjectTrack(
     SURGERY("surgery", "Surgery", "Surgery", "ATLS 11th Ed. / WSES / Ethiopian STG"),
     GYNOBS("gynobs", "Gynobs (OB/GYN)", "Gynobs", "ACOG / WHO 2025 PPH / Ethiopian STG"),
     PEDIATRICS("pediatrics", "Pediatrics", "Peds", "AAP NRP / WHO Pocket Book / IMNCI"),
-    ETHICS("ethics", "Ethics (Localized)", "Ethics", "2025 Ethiopian Ethics Proclamation / AMA"),
+    ETHICS("ethics", "Ethics (Localized)", "Ethics", "Ethiopian legal reference (verify current law) / AMA"),
     PSYCHIATRY("psychiatry", "Psychiatry", "Psych", "DSM-5-TR / APA / WHO mhGAP"),
     DERMATOLOGY("dermatology", "Dermatology", "Derm", "AAD / WHO Leprosy MDT / NACO 2024"),
     ENT("ent", "ENT", "ENT", "AAO-HNS / Dhingra / Airway Protocol"),

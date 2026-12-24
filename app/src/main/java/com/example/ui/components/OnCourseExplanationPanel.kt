@@ -139,7 +139,7 @@ fun OnCourseExplanationPanel(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Ethiopian STG / 2025 Proclamation vs International: ${vignette.ethiopianVsInternational}",
+                        text = "Ethiopian STG / Ethiopian legal reference (verify current law) vs International: ${vignette.ethiopianVsInternational}",
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(10.dp)
                     )
