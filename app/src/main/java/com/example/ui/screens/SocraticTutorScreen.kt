@@ -227,7 +227,7 @@ fun SocraticTutorScreen(
     val starterPrompts = remember {
         listOf(
             "Quiz me on ATLS 11th trauma — ask me the next best step first",
-            "Audit 2025 Ethiopian passive euthanasia 3-professional rule",
+            "Ethiopian legal reference: verify the current law and any implementing directive before relying on this point. Do not apply a general 3-professional rule to withdrawal of care.",
             "Probe me on intubating pediatric DKA with cerebral edema",
             "Verify WHO 2025 PPH E-MOTIVE >=300 mL criteria"
         )

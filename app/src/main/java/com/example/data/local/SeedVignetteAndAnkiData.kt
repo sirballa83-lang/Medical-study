@@ -98,28 +98,28 @@ object SeedVignetteAndAnkiData {
             id = "vig_eth_01",
             subjectTrackId = SubjectTrack.ETHICS.id,
             examTracksCsv = "ERMP 2027,USMLE Step 3",
-            confidenceTag = "HIGH",
-            title = "2025 Ethiopian Health Ethics Proclamation — Passive Euthanasia & Futility",
-            clinicalVignette = "A 74-year-old man in an Ethiopian tertiary ICU has irreversible multiorgan failure and massive brainstem hemorrhage with absent brainstem reflexes (short of formal brain death criteria) after 18 days on mechanical ventilation. Years earlier, he executed a clear advance directive refusing prolonged mechanical life support in terminal states, and his wife and adult children ask the treating internist to withdraw ventilator support. Under the 2025 Ethiopian Health Ethics Proclamation, what is the MANDATORY procedural requirement before withdrawing life-sustaining treatment (passive euthanasia)?",
+            confidenceTag = "CHECK",
+            title = "Ethiopian Legal Reference — End-of-Life Care & Withdrawal of Support",
+            clinicalVignette = "A 74-year-old man in an Ethiopian tertiary ICU has irreversible multiorgan failure and massive brainstem hemorrhage with absent brainstem reflexes (short of formal brain death criteria) after 18 days on mechanical ventilation. Years earlier, he executed a clear advance directive refusing prolonged mechanical life support in terminal states, and his wife and adult children ask the treating internist to withdraw ventilator support. Ethiopian legal reference: verify the current law and any implementing directive before relying on this point. Do not apply a general 3-professional rule to withdrawal of care.",
             optionA = "The sole attending physician may withdraw the ventilator immediately based on family request alone.",
             optionB = "Documented agreement of at least three (3) qualified medical professionals confirming terminal futility, aligned with the patient's valid directive/surrogate authorization.",
             optionC = "Administer a lethal bolus of potassium chloride (active euthanasia) if two physicians agree.",
             optionD = "Refuse withdrawal unconditionally because passive withholding/withdrawal of futile care is illegal under all circumstances.",
             optionE = "Obtain a criminal court order from the Federal High Court before palliative analgesia can be provided.",
             correctOption = "B",
-            phase1ProbeHint = "Contrast active euthanasia (prohibited) with passive euthanasia (withholding/withdrawing futile life support) under Ethiopia's 2025 Health Ethics Proclamation.",
-            phase2DeductiveChain = "1) Withdrawing non-beneficial ventilator support in terminal irreversible illness constitutes passive euthanasia / withdrawal of futile life-sustaining care. 2) Under the 2025 Ethiopian Health Ethics Proclamation, passive euthanasia is legally and ethically regulated and requires formal documented consensus of **three (3) medical professionals** verifying futility/irreversibility alongside patient advance wishes/surrogate consent.",
-            phase3DistractorAudit = "A||A single physician's unilateral or informal decision fails the statutory safeguard requiring 3-professional medical agreement.;;" +
-                "B||Correct: Satisfies the 2025 Ethiopian Ethics Proclamation 3-professional agreement requirement plus patient autonomy/surrogate consent.;;" +
-                "C||Active euthanasia (administering a lethal agent to intentionally cause death) remains strictly illegal in Ethiopia and USMLE ethics.;;" +
-                "D||Failing to distinguish prohibited active euthanasia from regulated passive withdrawal violates patient autonomy and non-maleficence.;;" +
-                "E||Routine clinical consensus by 3 qualified professionals + ethics documentation suffices without delaying palliative care for a High Court trial.",
-            phase4RevisionRows = "Passive Euthanasia (Ethiopia 2025)||Requires 3-professional agreement + consent||Permitted for futile life-sustaining care;;" +
-                "USMLE Step 3 Standard||Living will > Durable POA > Next-of-kin hierarchy||Single attending + ethics consultation if conflict;;" +
-                "Active Euthanasia||Strictly prohibited||Palliative analgesia (double effect) is permitted",
-            ethiopianVsInternational = "ERMP 2027 specifically tests the **2025 Ethiopian Health Ethics Proclamation** rule requiring **3-professional agreement** for passive euthanasia. On USMLE Step 3, surrogate hierarchy (Patient directive -> Healthcare proxy -> Spouse -> Adult children -> Parents) governs withdrawal without a fixed 3-physician statutory count.",
+            phase1ProbeHint = "Ethiopian legal reference: verify the current law and any implementing directive before relying on this point. Do not apply a general 3-professional rule to withdrawal of care.",
+            phase2DeductiveChain = "Ethiopian legal reference: verify the current law and any implementing directive before relying on this point. Do not apply a general 3-professional rule to withdrawal of care.",
+            phase3DistractorAudit = "A||Ethiopian legal reference: verify the current law and any implementing directive before relying on this point. Do not apply a general 3-professional rule to withdrawal of care.;;" +
+                "B||FLAGGED [CHECK]: Answer key retained pending owner review. Ethiopian legal reference: verify the current law and any implementing directive before relying on this point. Do not apply a general 3-professional rule to withdrawal of care.;;" +
+                "C||Active euthanasia (administering a lethal agent to intentionally cause death) is widely prohibited; verify applicable local law.;;" +
+                "D||Verify applicable local law and institutional ethics guidance regarding withholding/withdrawing non-beneficial care.;;" +
+                "E||Verify applicable local legal procedures; do not delay palliative symptom care without confirming requirements.",
+            phase4RevisionRows = "Ethiopian Legal Reference||Verify current law and any implementing directive||Do not apply a general 3-professional rule to withdrawal of care;;" +
+                "USMLE Step 3 Standard||Living will > Durable POA > Next-of-kin hierarchy||Attending + ethics consultation if conflict;;" +
+                "Active Euthanasia||Prohibited in USMLE ethics||Palliative analgesia (double effect) is permitted",
+            ethiopianVsInternational = "Ethiopian legal reference: verify the current law and any implementing directive before relying on this point. Do not apply a general 3-professional rule to withdrawal of care. On USMLE Step 3, surrogate hierarchy (Patient directive -> Healthcare proxy -> Spouse -> Adult children -> Parents) governs withdrawal without a fixed 3-physician statutory count.",
             phase5SynapseLink = "Connect passive withdrawal of futile care -> doctrine of double effect (providing opioids/benzodiazepines for dyspnea relief even if respiration slows is ethical because intent is symptom relief).",
-            similarConceptFollowup = "A competent 45-year-old Jehovah's Witness refuses a life-saving RBC transfusion after a GI bleed. Does the 3-physician rule override her refusal? -> No; a decisionally capable adult's informed refusal of treatment must be respected in both USMLE and Ethiopian medical ethics."
+            similarConceptFollowup = "A competent 45-year-old Jehovah's Witness refuses a life-saving RBC transfusion after a GI bleed. Ethiopian legal reference: verify the current law and any implementing directive before relying on this point. Do not apply a general 3-professional rule to withdrawal of care."
         ),
 
         // 5. PSYCHIATRY
@@ -321,10 +321,10 @@ object SeedVignetteAndAnkiData {
             id = "anki_c_03",
             track = AnkiCardTrack.CLOZE_TSV.name,
             subjectTrackId = SubjectTrack.ETHICS.id,
-            front = "Under the 2025 Ethiopian Health Ethics Proclamation, passive euthanasia (withdrawing/withholding futile life support) requires documented agreement of {{c1::three (3) medical professionals}} alongside valid directive/surrogate consent.",
-            back = "Active euthanasia remains strictly prohibited; palliative symptom relief follows the doctrine of double effect.",
-            extra = "ERMP 2027 Localized Ethics Benchmark.",
-            confidenceTag = "HIGH"
+            front = "Ethiopian legal reference: verify the current law and any implementing directive before relying on this point. Do not apply a general 3-professional rule to withdrawal of care.",
+            back = "Verify applicable Ethiopian law and implementing directives before relying on withdrawal-of-care requirements. Palliative symptom relief follows the doctrine of double effect.",
+            extra = "ERMP 2027 Localized Ethics — flagged [CHECK].",
+            confidenceTag = "CHECK"
         ),
         AnkiCardEntity(
             id = "anki_c_04",
@@ -422,10 +422,10 @@ object SeedVignetteAndAnkiData {
             id = "anki_v_02",
             track = AnkiCardTrack.VIGNETTE_BASIC_HTML.name,
             subjectTrackId = SubjectTrack.ETHICS.id,
-            front = "<b>Ethics (ERMP 2027):</b> 74yo man in Ethiopian ICU has irreversible coma x 18d with valid advance directive refusing prolonged ventilation; family requests withdrawal.<br><i>Mandatory step under 2025 Ethiopian Health Ethics Proclamation?</i><br>A) Single attending withdraws immediately<br>B) Agreement of 3 medical professionals + valid directive/consent<br>C) Active lethal KCl bolus<br>D) Refuse unconditionally<br>E) High Court criminal order",
-            back = "<b>Correct: B</b><br><br><b>Chain:</b> Passive euthanasia (withdrawing futile support) requires documented consensus of 3 qualified medical professionals + valid directive/surrogate consent.<br><b>Audit:</b> Single doctor (A) = insufficient safeguard / Active KCl (C) = illegal / Unconditional refusal (D) = violates autonomy / Court order (E) = unnecessary delay.",
+            front = "<b>Ethics (ERMP 2027 — [CHECK]):</b> 74yo man in Ethiopian ICU has irreversible coma x 18d with valid advance directive refusing prolonged ventilation; family requests withdrawal.<br><i>Ethiopian legal reference: verify the current law and any implementing directive before relying on this point. Do not apply a general 3-professional rule to withdrawal of care.</i>",
+            back = "<b>Flagged [CHECK]</b><br><br>Ethiopian legal reference: verify the current law and any implementing directive before relying on this point. Do not apply a general 3-professional rule to withdrawal of care.",
             extra = "USMLE Step 3 uses living will > healthcare proxy > next-of-kin hierarchy.",
-            confidenceTag = "HIGH"
+            confidenceTag = "CHECK"
         ),
         AnkiCardEntity(
             id = "anki_v_03",

@@ -234,7 +234,7 @@ class MedAiService(
                 "auditE" to Schema.string("Confusion Clarification for Option E"),
                 "revisionRow1" to Schema.string("Format: Parameter||International Standard||Ethiopian STG or Exam Pearl"),
                 "revisionRow2" to Schema.string("Format: Parameter||International Standard||Ethiopian STG or Exam Pearl"),
-                "ethiopianVsInternational" to Schema.string("Comparison between Ethiopian STG 2021 / 2025 Ethics Proclamation and ATLS 11th / Harrison's 21st"),
+                "ethiopianVsInternational" to Schema.string("Comparison between Ethiopian STG 2021 / Ethiopian legal reference (verify current law) and ATLS 11th / Harrison's 21st"),
                 "phase5SynapseLink" to Schema.string("Phase 5 gamified concept link"),
                 "similarConceptFollowup" to Schema.string("Similar Concept follow-up mini-case and answer")
             )

@@ -47,12 +47,14 @@ import java.util.UUID
 private const val TAG = "MedRepository"
 private const val EXPECTED_BASE_VIGNETTE_COUNT = 1417 // 10 Step 3 + 599 ERMP 2019-2021 + 140 ERMP 2022 + 668 EMLE 2021
 private const val CURRENT_QBANK_CONTENT_VERSION = 4
+internal const val CURRENT_SEED_CONTENT_VERSION = 2
 private const val PREFS_SYNC_META = "med_mastery_sync_meta"
 const val QBANK_PAGE_SIZE = 30
 const val QBANK_PREFETCH_DISTANCE = 10
 private const val KEY_LAST_UID = "last_synced_uid"
 private const val KEY_GUEST_EXAM_TRACK = "guest_exam_track"
 private const val KEY_QBANK_CONTENT_VERSION = "qbank_content_version"
+internal const val KEY_SEED_CONTENT_VERSION = "seed_content_version"
 private const val GUEST_UID = "__GUEST__"
 const val PHASE2_SYNC_NOTE_ID = "sync_phase2_test_log"
 
@@ -350,9 +352,141 @@ class MedRepository(
                 db = db,
                 prefsStore = StudyPreferencesStore(context)
             )
+            applySeedContentUpdatesIfNeeded()
         } catch (e: Exception) {
             Log.e(TAG, "Failed to seed local Room database", e)
         }
+    }
+
+    /**
+     * When the stored seed content version is lower than [CURRENT_SEED_CONTENT_VERSION],
+     * updates only rows whose source is seed and whose ID matches a seeded item.
+     * Never modifies user-created, user-ingested, imported, library, AI-generated,
+     * user-commented, or clinician-verified rows, and never deletes attempts, notes, cards,
+     * library items, or tutor cases.
+     * Returns the number of rows updated.
+     */
+    internal suspend fun applySeedContentUpdatesIfNeeded(
+        nowMillis: Long = System.currentTimeMillis()
+    ): Int = withContext(Dispatchers.IO) {
+        val prefs = context.getSharedPreferences(PREFS_SYNC_META, Context.MODE_PRIVATE)
+        val storedSeedVersion = prefs.getInt(KEY_SEED_CONTENT_VERSION, 1)
+        if (storedSeedVersion >= CURRENT_SEED_CONTENT_VERSION) return@withContext 0
+
+        var updatedRows = 0
+        db.withTransaction {
+            val updatedNotes = mutableListOf<NotebookNoteEntity>()
+            for (seedNote in SeedNotebookData.seedNotes) {
+                val existing = db.notebookNoteDao().getById(seedNote.id) ?: continue
+                if (existing.isUserIngested ||
+                    existing.sourceDocumentId.isNotBlank() ||
+                    existing.id.startsWith("import_") ||
+                    existing.userComment.isNotBlank()
+                ) {
+                    continue
+                }
+                val candidate = seedNote.copy(
+                    isBookmarked = existing.isBookmarked,
+                    createdAt = existing.createdAt,
+                    userComment = existing.userComment
+                )
+                if (candidate != existing) {
+                    updatedNotes.add(candidate)
+                }
+            }
+            if (updatedNotes.isNotEmpty()) {
+                db.notebookNoteDao().insertAll(updatedNotes)
+                upsertNotesInIndex(updatedNotes)
+                updatedRows += updatedNotes.size
+            }
+
+            val updatedVignettes = mutableListOf<VignetteEntity>()
+            for (seedVignette in SeedVignetteAndAnkiData.seedVignettes) {
+                val existing = db.vignetteDao().getById(seedVignette.id) ?: continue
+                if (existing.isAiGenerated) continue
+                val existingDetail = db.vignetteCaseDetailDao().getById(seedVignette.id)
+                if (effectiveVerificationStatus(existingDetail) == VignetteCaseDetailStatus.CLINICIAN_VERIFIED) {
+                    continue
+                }
+                val candidate = seedVignette.copy(createdAt = existing.createdAt)
+                if (candidate != existing) {
+                    updatedVignettes.add(candidate)
+                }
+            }
+            if (updatedVignettes.isNotEmpty()) {
+                db.vignetteDao().insertAll(updatedVignettes)
+                upsertVignettesInIndex(updatedVignettes)
+                updatedRows += updatedVignettes.size
+            }
+
+            val updatedCards = mutableListOf<AnkiCardEntity>()
+            for (seedCard in SeedVignetteAndAnkiData.seedAnkiCards) {
+                val existing = db.ankiCardDao().getById(seedCard.id) ?: continue
+                if (existing.isAiGenerated ||
+                    existing.sourceDocumentId.isNotBlank() ||
+                    existing.id.startsWith("import_")
+                ) {
+                    continue
+                }
+                val candidate = seedCard.copy(
+                    isMastered = existing.isMastered,
+                    createdAt = existing.createdAt
+                )
+                if (candidate != existing) {
+                    updatedCards.add(candidate)
+                }
+            }
+            if (updatedCards.isNotEmpty()) {
+                db.ankiCardDao().insertAll(updatedCards)
+                upsertAnkiCardsInIndex(updatedCards)
+                updatedRows += updatedCards.size
+            }
+
+            // Flag (do not remove) any seeded question containing the disputed proclamation claim.
+            val flaggedConfidenceUpdates = mutableListOf<VignetteEntity>()
+            val existingAuditsToUpsert = mutableListOf<VignetteCitationAuditEntity>()
+            val allVignettesNow = db.vignetteDao().getAllOnce()
+            for (vignette in allVignettesNow) {
+                if (vignette.isAiGenerated) continue
+                if (!TestSessionEngine.isFlaggedProclamationVignette(vignette)) continue
+                val existingDetail = db.vignetteCaseDetailDao().getById(vignette.id)
+                if (effectiveVerificationStatus(existingDetail) != VignetteCaseDetailStatus.CLINICIAN_VERIFIED &&
+                    vignette.confidenceTag != ConfidenceTag.CHECK.name
+                ) {
+                    flaggedConfidenceUpdates.add(
+                        vignette.copy(confidenceTag = ConfidenceTag.CHECK.name)
+                    )
+                }
+                val existingAudit = db.vignetteCitationAuditDao().getById(vignette.id)
+                val existingFlags = existingAudit?.let {
+                    CaseDetailJsonCodec.parseStringList(it.flaggedCitationsJson)
+                }.orEmpty()
+                if (TestSessionEngine.DISPUTED_LEGAL_CLAIM_AUDIT_FLAG !in existingFlags) {
+                    val mergedFlags = (existingFlags + TestSessionEngine.DISPUTED_LEGAL_CLAIM_AUDIT_FLAG).distinct()
+                    val summaryNote = "Flagged [CHECK]: Ethiopian legal reference requires verification of current law and implementing directive."
+                    existingAuditsToUpsert.add(
+                        VignetteCitationAuditEntity(
+                            vignetteId = vignette.id,
+                            citationStatus = VignetteCitationAuditStatus.UNVERIFIED_CITATION,
+                            flaggedCitationsJson = CaseDetailJsonCodec.encodeStringList(mergedFlags),
+                            summary = existingAudit?.summary?.takeIf { it.isNotBlank() }?.let {
+                                "$it | $summaryNote"
+                            } ?: summaryNote,
+                            auditedAt = nowMillis
+                        )
+                    )
+                }
+            }
+            if (flaggedConfidenceUpdates.isNotEmpty()) {
+                db.vignetteDao().insertAll(flaggedConfidenceUpdates)
+                updatedRows += flaggedConfidenceUpdates.size
+            }
+            if (existingAuditsToUpsert.isNotEmpty()) {
+                db.vignetteCitationAuditDao().upsertAll(existingAuditsToUpsert)
+            }
+        }
+        prefs.edit().putInt(KEY_SEED_CONTENT_VERSION, CURRENT_SEED_CONTENT_VERSION).apply()
+        updatedRows
     }
 
     suspend fun applyCloudAttempts(attempts: List<VignetteAttemptEntity>) = withContext(Dispatchers.IO) {
