@@ -15,13 +15,16 @@ private const val DEBUG_STORE_PREFIX = "com.google.firebase.appcheck.debug.store
 private const val DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_SECRET"
 private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
+// Personal-use switch. true means release builds use the Firebase debug App Check provider, so the debug token registered in the Firebase console is accepted. Set to false before sharing the app with anyone else.
+internal const val USE_DEBUG_APPCHECK_PROVIDER = true
+
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
         if (FirebaseApp.getApps(context).isEmpty()) {
             FirebaseApp.initializeApp(context)
         }
 
-        if (BuildConfig.DEBUG) {
+        if (BuildConfig.DEBUG || USE_DEBUG_APPCHECK_PROVIDER) {
             val debugToken = intent?.getStringExtra(DEBUG_TOKEN_EXTRA)
 
             if (!debugToken.isNullOrEmpty()) {
