@@ -793,7 +793,7 @@
   },
   {
     "id": "ermp_2021_p2_q037",
-    "subjectTrackId": "miscellaneous",
+    "subjectTrackId": "internal_medicine",
     "examTracksCsv": "ERMP 2021 Part II,ERMP 2027,USMLE Step 3",
     "confidenceTag": "HIGH",
     "title": "ERMP 2021 P2 · Hand Hygiene for Alcohol-Resistant C. difficile Spores",
@@ -2223,7 +2223,7 @@
   },
   {
     "id": "ermp_2021_p1_q002",
-    "subjectTrackId": "miscellaneous",
+    "subjectTrackId": "internal_medicine",
     "examTracksCsv": "ERMP 2021 Part I,ERMP 2027,USMLE Step 3",
     "confidenceTag": "HIGH",
     "title": "ERMP 2021 P1 · Radiosensitivity of Tissues",
@@ -2333,7 +2333,7 @@
   },
   {
     "id": "ermp_2021_p1_q007",
-    "subjectTrackId": "miscellaneous",
+    "subjectTrackId": "internal_medicine",
     "examTracksCsv": "ERMP 2021 Part I,ERMP 2027,USMLE Step 3",
     "confidenceTag": "HIGH",
     "title": "ERMP 2021 P1 · Silhouette Sign: Aortic Knob Obliteration",
@@ -2377,7 +2377,7 @@
   },
   {
     "id": "ermp_2021_p1_q009",
-    "subjectTrackId": "miscellaneous",
+    "subjectTrackId": "internal_medicine",
     "examTracksCsv": "ERMP 2021 Part I,ERMP 2027,USMLE Step 3",
     "confidenceTag": "CHECK",
     "title": "ERMP 2021 P1 · Post-GA Aspiration Lung Abscess Location",
@@ -2399,7 +2399,7 @@
   },
   {
     "id": "ermp_2021_p1_q010",
-    "subjectTrackId": "miscellaneous",
+    "subjectTrackId": "internal_medicine",
     "examTracksCsv": "ERMP 2021 Part I,ERMP 2027,USMLE Step 3",
     "confidenceTag": "HIGH",
     "title": "ERMP 2021 P1 · Malignant vs Benign Esophageal Ulcer on Barium",
@@ -2575,7 +2575,7 @@
   },
   {
     "id": "ermp_2021_p1_q018",
-    "subjectTrackId": "miscellaneous",
+    "subjectTrackId": "internal_medicine",
     "examTracksCsv": "ERMP 2021 Part I,ERMP 2027,USMLE Step 3",
     "confidenceTag": "HIGH",
     "title": "ERMP 2021 P1 · Cholinergic Toxidrome Identification",
@@ -2619,7 +2619,7 @@
   },
   {
     "id": "ermp_2021_p1_q020",
-    "subjectTrackId": "miscellaneous",
+    "subjectTrackId": "internal_medicine",
     "examTracksCsv": "ERMP 2021 Part I,ERMP 2027,USMLE Step 3",
     "confidenceTag": "HIGH",
     "title": "ERMP 2021 P1 · Paracetamol Overdose Antidote",
@@ -6733,7 +6733,7 @@
   },
   {
     "id": "ermp_2020_p1_q007",
-    "subjectTrackId": "miscellaneous",
+    "subjectTrackId": "gynobs",
     "examTracksCsv": "ERMP 2020 Part I,ERMP 2027,USMLE Step 3",
     "confidenceTag": "HIGH",
     "title": "ERMP 2020 P1 · Ethiopian MOH HPV Vaccination Cohort",
@@ -8383,7 +8383,7 @@
   },
   {
     "id": "ermp_2020_p1_q082",
-    "subjectTrackId": "miscellaneous",
+    "subjectTrackId": "psychiatry",
     "examTracksCsv": "ERMP 2020 Part I,ERMP 2027,USMLE Step 3",
     "confidenceTag": "HIGH",
     "title": "ERMP 2020 P1 · Evidence-Based Youth Substance Abuse Prevention",
@@ -8867,7 +8867,7 @@
   },
   {
     "id": "ermp_2019_p2_q004",
-    "subjectTrackId": "miscellaneous",
+    "subjectTrackId": "internal_medicine",
     "examTracksCsv": "ERMP 2019 Part II,ERMP 2027,USMLE Step 3",
     "confidenceTag": "HIGH",
     "title": "ERMP 2019 P2 · Cell Cycle Neoplastic Checkpoint",
@@ -8977,7 +8977,7 @@
   },
   {
     "id": "ermp_2019_p2_q009",
-    "subjectTrackId": "miscellaneous",
+    "subjectTrackId": "internal_medicine",
     "examTracksCsv": "ERMP 2019 Part II,ERMP 2027,USMLE Step 3",
     "confidenceTag": "HIGH",
     "title": "ERMP 2019 P2 · Contrast Allergy Premedication Protocol",
@@ -9505,9 +9505,9 @@
   },
   {
     "id": "ermp_2019_p2_q033",
-    "subjectTrackId": "miscellaneous",
+    "subjectTrackId": "internal_medicine",
     "examTracksCsv": "ERMP 2019 Part II,ERMP 2027,USMLE Step 3",
-    "confidenceTag": "HIGH",
+    "confidenceTag": "CHECK",
     "title": "ERMP 2019 P2 · Caustic Bleach (Berekina) Ingestion",
     "clinicalVignette": "A 19 year old preparatory school student comes with vomiting and retrosternal & throat pain. Family claim she took Berekina about an hour ago. She is in pain with BP 90/60mmHg, PR 104bpm and RR 26bpm. What is the best next management?",
     "optionA": "Administer activated charcoal",
