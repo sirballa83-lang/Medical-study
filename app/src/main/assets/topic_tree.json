@@ -9,7 +9,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-cardio-afib",
@@ -21,7 +21,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-cardio-av-blocks",
@@ -33,7 +33,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-cardio-syncope-ecg",
@@ -45,7 +45,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-cardio-infective-endocarditis",
@@ -57,7 +57,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-cardio-hf-acute-pulm-edema",
@@ -69,7 +69,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-cardio-hf-chronic",
@@ -81,7 +81,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-cardio-htn-essential-emerg",
@@ -93,7 +93,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-cardio-angina-ihd",
@@ -105,7 +105,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-cardio-nstemi",
@@ -117,7 +117,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-cardio-stemi",
@@ -129,7 +129,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-cardio-unstable-angina",
@@ -141,7 +141,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-cardio-cardiomyopathy",
@@ -153,7 +153,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-cardio-pericarditis",
@@ -165,7 +165,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-cardio-tamponade",
@@ -177,7 +177,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-cardio-aortic-valve",
@@ -189,7 +189,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-cardio-mitral-valve",
@@ -201,7 +201,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-cardio-rhd",
@@ -213,7 +213,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-cardio-dvt",
@@ -225,7 +225,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-cardio-pad",
@@ -237,7 +237,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-endo-adrenal",
@@ -249,7 +249,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-endo-osteoporosis",
@@ -261,7 +261,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-endo-parathyroid",
@@ -273,7 +273,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-endo-diabetes-chronic",
@@ -285,7 +285,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-endo-dka",
@@ -297,7 +297,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-endo-pituitary",
@@ -309,7 +309,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-endo-thyroid",
@@ -321,7 +321,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-gi-achalasia-dysphagia",
@@ -333,7 +333,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-gi-esophagitis",
@@ -345,7 +345,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-gi-gerd",
@@ -357,7 +357,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-gi-ugib",
@@ -381,7 +381,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-gi-ascites",
@@ -393,7 +393,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-gi-cirrhosis",
@@ -405,7 +405,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-gi-hep-c",
@@ -417,7 +417,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-gi-ibd",
@@ -429,7 +429,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-gi-malabsorption",
@@ -441,7 +441,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-gi-chronic-diarrhea",
@@ -453,7 +453,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-gi-ibs",
@@ -465,7 +465,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-gi-biliary-disease",
@@ -477,7 +477,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-gi-pancreatitis",
@@ -489,7 +489,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-gen-anaphylaxis-allergy",
@@ -501,7 +501,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-gen-non-ed-tox-general",
@@ -513,7 +513,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-gen-geriatrics",
@@ -525,7 +525,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-heme-hemolytic-sickle",
@@ -537,7 +537,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-heme-ida-megalo",
@@ -549,7 +549,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-heme-anticoagulation",
@@ -561,7 +561,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-heme-transfusion",
@@ -573,7 +573,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-heme-leukemia",
@@ -585,7 +585,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-heme-lymphoma",
@@ -597,7 +597,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-heme-itp",
@@ -609,7 +609,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-gi-hepatic-enceph",
@@ -621,7 +621,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-gi-sbp",
@@ -633,7 +633,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-gi-hcc-metabolic-liver",
@@ -645,7 +645,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-gi-hep-b",
@@ -657,7 +657,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-id-antimicrobial-steward",
@@ -669,7 +669,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-id-cdiff",
@@ -681,7 +681,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-id-typhoid",
@@ -693,7 +693,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-id-hiv-art",
@@ -705,7 +705,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-id-hiv-ois",
@@ -717,7 +717,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-id-sti-syphilis",
@@ -729,7 +729,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-id-sepsis",
@@ -741,7 +741,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-id-septic-shock",
@@ -753,7 +753,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-id-leishmaniasis",
@@ -765,7 +765,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-id-malaria",
@@ -777,7 +777,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-id-relapsing-fever",
@@ -789,7 +789,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neph-aki",
@@ -801,7 +801,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neph-ckd-dialysis",
@@ -813,7 +813,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neph-acid-base",
@@ -825,7 +825,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neph-dyskalemia",
@@ -837,7 +837,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neph-dysnatremia",
@@ -849,7 +849,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neph-calcium-disorders",
@@ -861,7 +861,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neph-nephritic",
@@ -873,7 +873,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neph-nephrotic",
@@ -885,7 +885,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neph-uti",
@@ -897,7 +897,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neuro-altered-loc",
@@ -909,7 +909,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neuro-coma",
@@ -921,7 +921,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neuro-bacterial-meningitis",
@@ -933,7 +933,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neuro-viral-tb-fungal-cns",
@@ -945,7 +945,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neuro-ich",
@@ -957,7 +957,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neuro-ischemic-stroke",
@@ -969,7 +969,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 7
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neuro-sah",
@@ -981,7 +981,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neuro-tia",
@@ -993,7 +993,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neuro-dementia-ataxia",
@@ -1005,7 +1005,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neuro-cranial-nerve-palsy",
@@ -1017,7 +1017,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neuro-epilepsy",
@@ -1029,7 +1029,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neuro-status-epilepticus",
@@ -1041,7 +1041,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neuro-parkinson",
@@ -1053,7 +1053,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neuro-raised-icp-hydroceph",
@@ -1065,7 +1065,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neuro-gbs",
@@ -1077,7 +1077,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neuro-peripheral-neuropathy",
@@ -1089,7 +1089,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neuro-spinal-cord-syndrome",
@@ -1101,7 +1101,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-heme-oncologic-emerg",
@@ -1113,7 +1113,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-pulm-ild-sarcoid",
@@ -1125,7 +1125,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-pulm-aspiration-abscess",
@@ -1137,7 +1137,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-pulm-cap",
@@ -1161,7 +1161,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-pulm-bronchiectasis",
@@ -1173,7 +1173,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-pulm-copd",
@@ -1185,7 +1185,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-pulm-pleural-effusion",
@@ -1197,7 +1197,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-pulm-pe",
@@ -1209,7 +1209,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-pulm-tb-pulmonary",
@@ -1221,7 +1221,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-rheum-sle",
@@ -1233,7 +1233,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-rheum-crystal-oa",
@@ -1245,7 +1245,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-rheum-ra-spondylo",
@@ -1257,7 +1257,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-rheum-vasculitis",
@@ -1269,7 +1269,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "sx-anes-airway-management",
@@ -1281,7 +1281,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-anes-regional-mh",
@@ -1293,7 +1293,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-breast-disease",
@@ -1305,7 +1305,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 9
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-em-burns",
@@ -1317,7 +1317,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 13
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-em-drowning",
@@ -1329,7 +1329,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-em-electrical-decompression",
@@ -1341,7 +1341,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-em-epidural-subdural",
@@ -1353,7 +1353,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-em-tbi-sci",
@@ -1365,7 +1365,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 13
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-em-thoracic-trauma",
@@ -1377,7 +1377,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 19
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-em-hemorrhagic-shock",
@@ -1389,7 +1389,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 11
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-em-acls",
@@ -1401,7 +1401,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 7
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-em-bls",
@@ -1413,7 +1413,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-em-triage",
@@ -1425,7 +1425,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-em-acute-poisoning",
@@ -1437,7 +1437,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 12
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-em-abdominal-trauma",
@@ -1449,7 +1449,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 9
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-em-pelvic-trauma",
@@ -1461,7 +1461,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 7
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-em-primary-survey",
@@ -1473,7 +1473,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 19
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-gi-appendicitis",
@@ -1485,7 +1485,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-gi-mesenteric-ischemia",
@@ -1497,7 +1497,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-gi-perforated-viscus",
@@ -1509,7 +1509,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 9
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-gi-anorectal-benign",
@@ -1521,7 +1521,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 10
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-gi-lbo-goo",
@@ -1533,7 +1533,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-gi-sbo",
@@ -1545,7 +1545,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 9
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-gi-volvulus",
@@ -1557,7 +1557,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-gi-colorectal-cancer",
@@ -1569,7 +1569,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 9
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-thyroid-nodules",
@@ -1581,7 +1581,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 10
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-gi-cholangitis",
@@ -1593,7 +1593,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-gi-cholecystitis",
@@ -1605,7 +1605,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 7
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-gi-cholelithiasis",
@@ -1617,7 +1617,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 10
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-gi-femoral-hernia",
@@ -1629,7 +1629,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 9
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-gi-inguinal-hernia",
@@ -1641,7 +1641,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 8
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-gi-ventral-strang-hernia",
@@ -1653,7 +1653,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 10
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-gi-pancreas-hpb-tumor",
@@ -1665,7 +1665,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-gi-esophageal-cancer",
@@ -1677,7 +1677,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-gi-gastric-cancer",
@@ -1689,7 +1689,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-gi-upper-gi-benign",
@@ -1701,7 +1701,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-ortho-dislocations",
@@ -1713,7 +1713,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-ortho-long-bone-fx",
@@ -1725,7 +1725,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 19
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-ortho-osteomyelitis-septic",
@@ -1737,7 +1737,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-ortho-nerve-tendon-injury",
@@ -1749,7 +1749,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 8
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-ortho-joint-disorders",
@@ -1761,7 +1761,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 10
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-ortho-spine-disorders",
@@ -1773,7 +1773,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-ortho-compartment-open-fx",
@@ -1785,7 +1785,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-periop-electrolytes",
@@ -1797,7 +1797,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-periop-fluids",
@@ -1809,7 +1809,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-periop-ssi-postop",
@@ -1821,7 +1821,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-periop-sutures",
@@ -1833,7 +1833,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-periop-wound-closure",
@@ -1845,7 +1845,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 19
+    "new_items_target": 15
   },
   {
     "leaf_id": "sx-uro-scrotal-other",
@@ -1857,7 +1857,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-uro-testicular-torsion",
@@ -1869,7 +1869,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-uro-bph-retention",
@@ -1881,7 +1881,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 8
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-uro-stones",
@@ -1893,7 +1893,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-uro-malignancy",
@@ -1905,7 +1905,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 8
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-vascular-arterial",
@@ -1917,7 +1917,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 7
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-vascular-venous-thoracic",
@@ -1929,7 +1929,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 14
   },
   {
     "leaf_id": "obg-gyn-endometriosis-cysts",
@@ -1941,7 +1941,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 13
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-gyn-fibroids",
@@ -1953,7 +1953,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 9
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-gyn-contraception",
@@ -1965,7 +1965,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 24
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-gyn-gbv-sexual-assault",
@@ -1977,7 +1977,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-gyn-pid-sti",
@@ -1989,7 +1989,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 19
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-gyn-cervical-cancer",
@@ -2001,7 +2001,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 13
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-gyn-endometrial-cancer",
@@ -2013,7 +2013,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 8
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-gyn-ovarian-vulvar-cancer",
@@ -2025,7 +2025,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 9
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-gyn-aub",
@@ -2037,7 +2037,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 12
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-gyn-menopause-hrt",
@@ -2049,7 +2049,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 8
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-gyn-amenorrhea",
@@ -2061,7 +2061,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 10
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-gyn-infertility",
@@ -2073,7 +2073,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 12
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-gyn-pcos",
@@ -2085,7 +2085,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-gyn-prolapse-vvf",
@@ -2097,7 +2097,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 9
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-obs-anc",
@@ -2109,7 +2109,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 21
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-obs-anemia-physiology",
@@ -2121,7 +2121,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 8
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-obs-gestational-dating",
@@ -2133,7 +2133,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-obs-rh-isoimmunization",
@@ -2145,7 +2145,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-obs-placenta-previa",
@@ -2157,7 +2157,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 13
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-obs-placental-abruption",
@@ -2169,7 +2169,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 13
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-obs-abortion",
@@ -2181,7 +2181,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 8
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-obs-unsafe-abortion-mva",
@@ -2193,7 +2193,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 8
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-obs-twins-iugr-fetal",
@@ -2205,7 +2205,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 19
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-obs-ectopic",
@@ -2217,7 +2217,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 10
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-obs-molar-gtn",
@@ -2229,7 +2229,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-obs-eclampsia-mgso4",
@@ -2241,7 +2241,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 20
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-obs-preeclampsia-hellp",
@@ -2253,7 +2253,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-obs-pmtct-hiv",
@@ -2265,7 +2265,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-obs-obstructed-labor",
@@ -2277,7 +2277,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-obs-partograph",
@@ -2289,7 +2289,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 9
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-obs-prom-postterm",
@@ -2301,7 +2301,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 10
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-obs-breech",
@@ -2313,7 +2313,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-obs-malpresentation",
@@ -2325,7 +2325,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 9
+    "new_items_target": 16
   },
   {
     "leaf_id": "obg-obs-hbv-preg",
@@ -2337,7 +2337,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 16
   },
   {
     "leaf_id": "obg-obs-torch-preg",
@@ -2349,7 +2349,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 16
   },
   {
     "leaf_id": "obg-obs-cardiac-preg",
@@ -2361,7 +2361,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 8
+    "new_items_target": 16
   },
   {
     "leaf_id": "obg-obs-gdm",
@@ -2373,7 +2373,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 13
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-obs-vte-other-preg",
@@ -2385,7 +2385,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 20
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-obs-induction",
@@ -2397,7 +2397,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 16
   },
   {
     "leaf_id": "obg-obs-operative-delivery",
@@ -2409,7 +2409,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 21
+    "new_items_target": 17
   },
   {
     "leaf_id": "obg-obs-pph",
@@ -2421,7 +2421,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 8
+    "new_items_target": 16
   },
   {
     "leaf_id": "obg-obs-mastitis",
@@ -2433,7 +2433,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 16
   },
   {
     "leaf_id": "obg-obs-puerperal-sepsis",
@@ -2445,7 +2445,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 9
+    "new_items_target": 16
   },
   {
     "leaf_id": "ped-cardio-myocarditis-hf",
@@ -2457,7 +2457,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 9
+    "new_items_target": 22
   },
   {
     "leaf_id": "ped-cardio-chd",
@@ -2469,7 +2469,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 20
+    "new_items_target": 22
   },
   {
     "leaf_id": "ped-dev-milestones",
@@ -2481,7 +2481,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 19
+    "new_items_target": 22
   },
   {
     "leaf_id": "ped-dev-ftt-behavior-abuse",
@@ -2493,7 +2493,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 21
+    "new_items_target": 22
   },
   {
     "leaf_id": "ped-endo-dka",
@@ -2505,7 +2505,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 22
   },
   {
     "leaf_id": "ped-gi-surgical-peds",
@@ -2517,7 +2517,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 41
+    "new_items_target": 22
   },
   {
     "leaf_id": "ped-heme-anemia-bleeding",
@@ -2529,7 +2529,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 16
+    "new_items_target": 22
   },
   {
     "leaf_id": "ped-id-exanthems",
@@ -2541,7 +2541,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 9
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-id-diarrhea-imnci-ors",
@@ -2553,7 +2553,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 13
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-id-epi-immunization",
@@ -2565,7 +2565,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 13
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-id-other-inf",
@@ -2589,7 +2589,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-id-malaria",
@@ -2601,7 +2601,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-id-tb",
@@ -2613,7 +2613,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-neo-congenital-anomalies",
@@ -2625,7 +2625,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 16
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-neo-nrp-asphyxia",
@@ -2637,7 +2637,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 20
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-neo-chromosomal",
@@ -2649,7 +2649,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-neo-sepsis-torch",
@@ -2661,7 +2661,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-neo-jaundice",
@@ -2673,7 +2673,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 8
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-neo-rds-respiratory",
@@ -2685,7 +2685,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 14
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-neo-birth-trauma",
@@ -2697,7 +2697,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 10
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-neo-prematurity",
@@ -2709,7 +2709,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 32
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-renal-nephrotic-psgn",
@@ -2721,7 +2721,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 16
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-neuro-febrile-seizure",
@@ -2733,7 +2733,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-neuro-meningitis",
@@ -2745,7 +2745,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-nutr-sam",
@@ -2757,7 +2757,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 8
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-nutr-rickets-vitamins",
@@ -2769,7 +2769,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 9
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-nutr-infant-feeding",
@@ -2781,7 +2781,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 12
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-onc-rheum",
@@ -2793,7 +2793,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 8
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-ortho-ddh-perthes-sufe",
@@ -2805,7 +2805,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 9
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-resp-pneumonia-bronchiol",
@@ -2817,7 +2817,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 17
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-resp-croup-fb-asthma",
@@ -2829,7 +2829,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 16
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-tox-poisoning",
@@ -2841,7 +2841,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 19
+    "new_items_target": 21
   },
   {
     "leaf_id": "psy-ocd",
@@ -2853,7 +2853,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 7
+    "new_items_target": 8
   },
   {
     "leaf_id": "psy-panic-disorder",
@@ -2865,7 +2865,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 9
+    "new_items_target": 8
   },
   {
     "leaf_id": "psy-adhd",
@@ -2877,7 +2877,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 8
   },
   {
     "leaf_id": "psy-bipolar-mania",
@@ -2889,7 +2889,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 7
+    "new_items_target": 8
   },
   {
     "leaf_id": "psy-mdd",
@@ -2901,7 +2901,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 8
   },
   {
     "leaf_id": "psy-suicide-risk",
@@ -2913,7 +2913,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 7
   },
   {
     "leaf_id": "psy-dementia-lewy-alzheimer",
@@ -2925,7 +2925,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 9
+    "new_items_target": 8
   },
   {
     "leaf_id": "psy-postpartum-blues-dep",
@@ -2937,7 +2937,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 7
   },
   {
     "leaf_id": "psy-postpartum-psychosis",
@@ -2949,7 +2949,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 7
   },
   {
     "leaf_id": "psy-delusional-antipsychotic",
@@ -2961,7 +2961,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 10
+    "new_items_target": 8
   },
   {
     "leaf_id": "psy-schizophrenia",
@@ -2973,7 +2973,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 7
   },
   {
     "leaf_id": "psy-illness-anxiety",
@@ -2997,7 +2997,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 7
   },
   {
     "leaf_id": "psy-alcohol-withdrawal",
@@ -3009,7 +3009,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 7
   },
   {
     "leaf_id": "psy-delirium-tremens",
@@ -3021,7 +3021,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 7
   },
   {
     "leaf_id": "psy-drug-withdrawal-seizure",
@@ -3033,7 +3033,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 7
   },
   {
     "leaf_id": "derm-dermatitis-herpetiformis",
@@ -3045,7 +3045,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 10
   },
   {
     "leaf_id": "derm-morbilliform-drug",
@@ -3057,7 +3057,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 10
   },
   {
     "leaf_id": "derm-ten",
@@ -3069,7 +3069,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 8
+    "new_items_target": 10
   },
   {
     "leaf_id": "derm-xeroderma-pigmentosum",
@@ -3081,7 +3081,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 10
   },
   {
     "leaf_id": "derm-genital-ulcers",
@@ -3093,7 +3093,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 10
   },
   {
     "leaf_id": "derm-genital-warts",
@@ -3105,7 +3105,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 8
+    "new_items_target": 10
   },
   {
     "leaf_id": "derm-fungal-mycetoma",
@@ -3117,7 +3117,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 10
   },
   {
     "leaf_id": "derm-leprosy",
@@ -3129,7 +3129,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 10
   },
   {
     "leaf_id": "derm-viral-skin",
@@ -3141,7 +3141,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 10
   },
   {
     "leaf_id": "derm-atopic-dermatitis",
@@ -3153,7 +3153,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 10
   },
   {
     "leaf_id": "derm-psoriasis",
@@ -3165,7 +3165,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 10
   },
   {
     "leaf_id": "derm-acne-rosacea",
@@ -3177,7 +3177,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 9
+    "new_items_target": 10
   },
   {
     "leaf_id": "derm-vitiligo",
@@ -3189,7 +3189,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 10
   },
   {
     "leaf_id": "derm-melanoma",
@@ -3201,7 +3201,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 9
+    "new_items_target": 10
   },
   {
     "leaf_id": "oph-conjunctivitis",
@@ -3213,7 +3213,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 10
   },
   {
     "leaf_id": "oph-trachoma",
@@ -3225,7 +3225,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 10
   },
   {
     "leaf_id": "oph-fungal-keratitis",
@@ -3237,7 +3237,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 10
   },
   {
     "leaf_id": "oph-hzo",
@@ -3249,7 +3249,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 10
   },
   {
     "leaf_id": "oph-chalazion",
@@ -3261,7 +3261,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 10
   },
   {
     "leaf_id": "oph-acute-glaucoma",
@@ -3273,7 +3273,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 10
   },
   {
     "leaf_id": "oph-cataract",
@@ -3285,7 +3285,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 10
   },
   {
     "leaf_id": "oph-cn-palsy",
@@ -3297,7 +3297,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 10
   },
   {
     "leaf_id": "oph-visual-pathway",
@@ -3309,7 +3309,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 9
+    "new_items_target": 10
   },
   {
     "leaf_id": "oph-chemical-burn",
@@ -3321,7 +3321,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 10
   },
   {
     "leaf_id": "oph-ocular-trauma",
@@ -3333,7 +3333,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 10
   },
   {
     "leaf_id": "oph-refractive-errors",
@@ -3345,7 +3345,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 9
+    "new_items_target": 10
   },
   {
     "leaf_id": "oph-orbital-cellulitis",
@@ -3357,7 +3357,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 9
   },
   {
     "leaf_id": "oph-leukocoria-retinoblastoma",
@@ -3369,7 +3369,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 10
   },
   {
     "leaf_id": "oph-diabetic-retinopathy",
@@ -3381,7 +3381,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 9
+    "new_items_target": 10
   },
   {
     "leaf_id": "oph-htn-retino-pvd",
@@ -3393,7 +3393,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 10
   },
   {
     "leaf_id": "ent-parotid-mass",
@@ -3405,7 +3405,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 11
   },
   {
     "leaf_id": "ent-salivary-mass",
@@ -3417,7 +3417,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 8
+    "new_items_target": 11
   },
   {
     "leaf_id": "ent-airway-laryngomalacia",
@@ -3429,7 +3429,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 11
   },
   {
     "leaf_id": "ent-deep-neck-abscess",
@@ -3441,7 +3441,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 13
+    "new_items_target": 11
   },
   {
     "leaf_id": "ent-hearing-loss",
@@ -3453,7 +3453,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 11
   },
   {
     "leaf_id": "ent-ear-fb",
@@ -3465,7 +3465,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 10
   },
   {
     "leaf_id": "ent-cholesteatoma",
@@ -3477,7 +3477,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 10
   },
   {
     "leaf_id": "ent-aom",
@@ -3489,7 +3489,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 9
+    "new_items_target": 11
   },
   {
     "leaf_id": "ent-csom",
@@ -3501,7 +3501,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 10
   },
   {
     "leaf_id": "ent-glomus-tumor",
@@ -3513,7 +3513,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 10
   },
   {
     "leaf_id": "ent-bppv",
@@ -3525,7 +3525,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 10
   },
   {
     "leaf_id": "ent-nasal-trauma",
@@ -3537,7 +3537,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 10
   },
   {
     "leaf_id": "ent-epistaxis",
@@ -3549,7 +3549,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 10
   },
   {
     "leaf_id": "ent-csf-rhinorrhea",
@@ -3561,7 +3561,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 10
   },
   {
     "leaf_id": "eth-surrogate-decisions",
@@ -3573,7 +3573,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 23
   },
   {
     "leaf_id": "eth-treatment-refusal",
@@ -3585,7 +3585,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 23
   },
   {
     "leaf_id": "eth-confidentiality-nondisclosure",
@@ -3597,7 +3597,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 9
+    "new_items_target": 23
   },
   {
     "leaf_id": "eth-informed-consent-emergency",
@@ -3609,7 +3609,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 7
+    "new_items_target": 23
   },
   {
     "leaf_id": "eth-boundaries-gifts-neutrality",
@@ -3621,7 +3621,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 7
+    "new_items_target": 23
   },
   {
     "leaf_id": "eth-breaking-bad-news",
@@ -3633,7 +3633,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 9
+    "new_items_target": 23
   },
   {
     "leaf_id": "eth-empathy",
@@ -3645,7 +3645,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 7
+    "new_items_target": 22
   },
   {
     "leaf_id": "eth-brain-death",
@@ -3657,7 +3657,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 22
   },
   {
     "leaf_id": "eth-organ-donation",
@@ -3669,7 +3669,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 22
   },
   {
     "leaf_id": "eth-law-abortion-ethiopia",
@@ -3678,7 +3678,7 @@
     "exam_families": [
       "ERMP_2027"
     ],
-    "new_items_target": 3
+    "new_items_target": 22
   },
   {
     "leaf_id": "eth-clinical-supervision",
@@ -3690,7 +3690,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 7
+    "new_items_target": 22
   },
   {
     "leaf_id": "eth-conflict-resolution",
@@ -3702,7 +3702,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 22
   },
   {
     "leaf_id": "eth-triage-ethics",
@@ -3714,7 +3714,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 4
+    "new_items_target": 22
   },
   {
     "leaf_id": "eth-resource-allocation",
@@ -3726,7 +3726,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 6
+    "new_items_target": 22
   },
   {
     "leaf_id": "eth-patient-safety",
@@ -3738,7 +3738,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 13
+    "new_items_target": 22
   },
   {
     "leaf_id": "eth-error-disclosure",
@@ -3750,7 +3750,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 22
   },
   {
     "leaf_id": "im-cardio-svt",
@@ -3762,7 +3762,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-cardio-vt-torsades",
@@ -3774,7 +3774,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-cardio-dyslipidaemia",
@@ -3786,7 +3786,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-endo-hhs",
@@ -3798,7 +3798,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-gi-dili",
@@ -3810,7 +3810,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-gi-colorectal-screening",
@@ -3822,7 +3822,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-gen-vitamins-nutrition",
@@ -3834,7 +3834,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-heme-microangiopathic-dic",
@@ -3846,7 +3846,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-id-dengue",
@@ -3858,7 +3858,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-id-schistosomiasis",
@@ -3870,7 +3870,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-id-tropical-bacterial-helm",
@@ -3882,7 +3882,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neph-rta",
@@ -3894,7 +3894,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neph-pyelonephritis",
@@ -3906,7 +3906,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neuro-multiple-sclerosis",
@@ -3918,7 +3918,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neuro-headache-migraine",
@@ -3930,7 +3930,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-neuro-myasthenia",
@@ -3942,7 +3942,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-prev-smoking-cessation",
@@ -3954,7 +3954,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-prev-adult-screening",
@@ -3966,7 +3966,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-prev-adult-vaccination",
@@ -3978,7 +3978,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-pulm-ards",
@@ -3990,7 +3990,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-pulm-hap-vap",
@@ -4002,7 +4002,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "im-pulm-pulmonary-hypertension",
@@ -4014,7 +4014,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 8
   },
   {
     "leaf_id": "im-pulm-lung-cancer",
@@ -4026,7 +4026,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 8
   },
   {
     "leaf_id": "im-pulm-tb-extrapulmonary",
@@ -4038,7 +4038,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 8
   },
   {
     "leaf_id": "im-pulm-pneumothorax",
@@ -4050,7 +4050,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 8
   },
   {
     "leaf_id": "sx-anes-rsi",
@@ -4062,7 +4062,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-neck-endocrine-other",
@@ -4074,7 +4074,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-em-envenomation-bites",
@@ -4086,7 +4086,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-gi-peritonitis",
@@ -4098,7 +4098,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-thyroid-goiter",
@@ -4110,7 +4110,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-gi-hydatid-cyst",
@@ -4122,7 +4122,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-gi-liver-abscess",
@@ -4134,7 +4134,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-soft-abscess-drainage",
@@ -4146,7 +4146,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-soft-necrotising-fasciitis",
@@ -4158,7 +4158,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-neuro-brain-tumours",
@@ -4170,7 +4170,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-ortho-hand-surgery",
@@ -4182,7 +4182,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 14
   },
   {
     "leaf_id": "sx-peds-cleft-lip-palate",
@@ -4194,7 +4194,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 14
   },
   {
     "leaf_id": "obg-gyn-pelvic-pain",
@@ -4206,7 +4206,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 16
   },
   {
     "leaf_id": "obg-obs-obstetric-anaesthesia",
@@ -4218,7 +4218,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 16
   },
   {
     "leaf_id": "obg-obs-shoulder-dystocia",
@@ -4230,7 +4230,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 16
   },
   {
     "leaf_id": "obg-obs-chorioamnionitis",
@@ -4242,7 +4242,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 16
   },
   {
     "leaf_id": "obg-obs-pprom",
@@ -4254,7 +4254,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 3
+    "new_items_target": 16
   },
   {
     "leaf_id": "obg-obs-preterm-labour",
@@ -4266,7 +4266,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 16
   },
   {
     "leaf_id": "ped-cardio-acute-rheumatic-fever",
@@ -4278,7 +4278,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-endo-short-stature",
@@ -4290,7 +4290,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-endo-cah",
@@ -4302,7 +4302,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-endo-precocious-puberty",
@@ -4314,7 +4314,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-endo-congenital-hypothyroidism",
@@ -4326,7 +4326,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-neo-hypoglycaemia",
@@ -4338,7 +4338,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 21
   },
   {
     "leaf_id": "ped-neo-seizures",
@@ -4350,7 +4350,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 5
+    "new_items_target": 21
   },
   {
     "leaf_id": "psy-eating-disorders",
@@ -4362,7 +4362,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 7
   },
   {
     "leaf_id": "psy-delirium",
@@ -4374,7 +4374,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 7
   },
   {
     "leaf_id": "psy-personality-disorders",
@@ -4386,7 +4386,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 7
   },
   {
     "leaf_id": "psy-sleep-disorders",
@@ -4398,7 +4398,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 7
   },
   {
     "leaf_id": "psy-ptsd",
@@ -4410,7 +4410,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 7
   },
   {
     "leaf_id": "derm-angioedema",
@@ -4422,7 +4422,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 10
   },
   {
     "leaf_id": "derm-urticaria",
@@ -4434,7 +4434,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "derm-sjs",
@@ -4446,7 +4446,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "derm-alopecia",
@@ -4458,7 +4458,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "derm-scabies",
@@ -4470,7 +4470,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "derm-contact-dermatitis",
@@ -4482,7 +4482,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "derm-bcc",
@@ -4494,7 +4494,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "derm-scc",
@@ -4506,7 +4506,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "oph-optic-neuritis",
@@ -4518,7 +4518,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "oph-strabismus",
@@ -4530,7 +4530,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "oph-amblyopia",
@@ -4542,7 +4542,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "oph-retinal-detachment",
@@ -4554,7 +4554,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "oph-uveitis",
@@ -4566,7 +4566,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 9
   },
   {
     "leaf_id": "ent-nasopharyngeal-cancer",
@@ -4578,7 +4578,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 10
   },
   {
     "leaf_id": "ent-laryngeal-cancer",
@@ -4590,7 +4590,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 10
   },
   {
     "leaf_id": "ent-vocal-cord-palsy",
@@ -4602,7 +4602,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 8
+    "new_items_target": 10
   },
   {
     "leaf_id": "ent-tinnitus",
@@ -4614,7 +4614,7 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 10
   },
   {
     "leaf_id": "ent-sinusitis",
@@ -4626,6 +4626,66 @@
       "USMLE_3",
       "NEET_PG"
     ],
-    "new_items_target": 2
+    "new_items_target": 10
+  },
+  {
+    "leaf_id": "im-gen-erectile-dysfunction",
+    "name": "Erectile Dysfunction and Male Sexual Dysfunction",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "im-gen-palliative-care",
+    "name": "Palliative Care, Death and Dying",
+    "specialty_track": "internal_medicine",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 9
+  },
+  {
+    "leaf_id": "obg-obs-hyperemesis-gravidarum",
+    "name": "Hyperemesis Gravidarum",
+    "specialty_track": "gynobs",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 16
+  },
+  {
+    "leaf_id": "psy-tourette-tic-disorders",
+    "name": "Tourette Disorder and Tic Disorders",
+    "specialty_track": "psychiatry",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 7
+  },
+  {
+    "leaf_id": "ped-dev-child-abuse-neglect",
+    "name": "Child Abuse and Neglect, Nonaccidental Trauma",
+    "specialty_track": "pediatrics",
+    "exam_families": [
+      "ERMP_2027",
+      "USMLE_2CK",
+      "USMLE_3",
+      "NEET_PG"
+    ],
+    "new_items_target": 21
   }
 ]

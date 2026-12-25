@@ -274,6 +274,9 @@ data class ErrorTypeStat(
     val sharePercent: Float
 )
 
+// Items removed from all study modes because the keyed answer is unverified. Reversible: delete the ID to restore the item.
+val RETIRED_SEED_ITEM_IDS = setOf("ermp_2019_p2_q033")
+
 object TestSessionEngine {
     const val UNANSWERED_OPTION = "UNANSWERED"
 
@@ -368,6 +371,7 @@ object TestSessionEngine {
         confidenceTag: String = "",
         isDisputedLegalClaimFlagged: Boolean = false
     ): Boolean {
+        if (vignetteId in RETIRED_SEED_ITEM_IDS) return false
         val status = effectiveVerificationStatus(caseDetailsById[vignetteId])
         if (status == VignetteCaseDetailStatus.RETIRED) return false
         if (mode == BlockMode.TEST && isDisputedLegalClaimFlagged) return false
