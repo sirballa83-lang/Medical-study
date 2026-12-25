@@ -354,7 +354,8 @@ class TutorCasesPersistenceAndMigrationTest {
         val migratedDb = Room.databaseBuilder(context, MedMasteryDatabase::class.java, dbName)
             .addMigrations(
                 MedMasteryDatabase.MIGRATION_10_11,
-                MedMasteryDatabase.MIGRATION_11_12
+                MedMasteryDatabase.MIGRATION_11_12,
+                MedMasteryDatabase.MIGRATION_12_13
             )
             .allowMainThreadQueries()
             .build()
