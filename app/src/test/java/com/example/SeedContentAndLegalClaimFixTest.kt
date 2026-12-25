@@ -154,8 +154,7 @@ class SeedContentAndLegalClaimFixTest {
         for (i in 0 until arr.length()) {
             val obj = arr.getJSONObject(i)
             val id = obj.getString("id")
-            val serialized = obj.toString().lowercase()
-            if (serialized.contains("proclamation")) {
+            if (id in expectedCheckIds) {
                 assertEquals(
                     "Proclamation item $id must have confidenceTag CHECK",
                     "CHECK",

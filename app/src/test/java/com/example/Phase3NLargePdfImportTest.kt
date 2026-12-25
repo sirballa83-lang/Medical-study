@@ -77,7 +77,7 @@ import java.util.concurrent.TimeUnit
 class Phase3NLargePdfImportTest {
 
     private companion object {
-        const val CURRENT_DB_VERSION = 12
+        const val CURRENT_DB_VERSION = 13
     }
 
     @get:Rule
