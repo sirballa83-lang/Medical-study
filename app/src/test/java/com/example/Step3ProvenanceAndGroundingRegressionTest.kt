@@ -463,7 +463,9 @@ class Step3ProvenanceAndGroundingRegressionTest {
                 "Unfilled slots: 1 (emergent: 0, routine or urgent: 1). Emergent slots need an emergency leaf in this track. Routine and urgent slots need a non-emergency leaf with remaining capacity."
             assertEquals(expectedUnfilledLine, summary.stoppedReason)
             assertTrue(summary.validationWarnings.contains(expectedUnfilledLine))
-            assertTrue(summary.provenanceSummary.none { it.contains("fallback held") })
+            // Fallback items are saved as drafts, not held back.
+            assertTrue(summary.provenanceSummary.none { it.contains("fallback held", ignoreCase = true) })
+            assertTrue(summary.stoppedReason?.contains("fallback held", ignoreCase = true) != true)
 
             val savedLeafRows = db.vignetteLeafDao().getAllOnce()
             assertEquals(0, savedLeafRows.size)

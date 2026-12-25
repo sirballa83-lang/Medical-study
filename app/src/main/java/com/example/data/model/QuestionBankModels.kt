@@ -17,7 +17,8 @@ import java.util.Date
 import java.util.Locale
 
 const val MAX_QUESTION_IMPORT_ITEMS = 100
-const val QBANK_PROGRESS_TARGET = 3705
+// Progress bar goal. Matches the 5,000-item target in topic_tree.json.
+const val QBANK_PROGRESS_TARGET = 5000
 
 @Serializable
 data class OptionAnalysisItem(
