@@ -1074,7 +1074,8 @@ class MedAiService(
         difficultyTier: String,
         trapClass: String,
         acuity: String,
-        existingTitles: List<String>
+        existingTitles: List<String>,
+        angle: String = ""
     ): BatchGeneratedItemResult {
         val avoidBlock = if (existingTitles.isEmpty()) {
             "None yet."
@@ -1105,7 +1106,8 @@ class MedAiService(
             Exam families: $examCsv
             Difficulty tier: $difficultyTier
             Cognitive trap class: $trapClass
-            Acuity: $acuity
+            Acuity: $acuity. If routine, the stem must be an outpatient, follow-up, screening, pharmacology, or diagnostic-reasoning case with no resuscitation.
+            Angle: $angle.
 
             $guidelineBlock$externalEvidenceSection
 
@@ -1322,7 +1324,8 @@ class MedAiService(
         difficultyTier: String,
         trapClass: String,
         acuity: String,
-        existingTitles: List<String>
+        existingTitles: List<String>,
+        angle: String = ""
     ): String = generateBatchItemWithProvenance(
         leafId = leafId,
         leafName = leafName,
@@ -1331,7 +1334,8 @@ class MedAiService(
         difficultyTier = difficultyTier,
         trapClass = trapClass,
         acuity = acuity,
-        existingTitles = existingTitles
+        existingTitles = existingTitles,
+        angle = angle
     ).rawJson
 
     private fun extractJsonObject(rawText: String): String {

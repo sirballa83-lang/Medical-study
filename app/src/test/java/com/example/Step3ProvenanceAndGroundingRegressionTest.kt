@@ -445,26 +445,25 @@ class Step3ProvenanceAndGroundingRegressionTest {
             val state = coordinator.runBatch(leaves, "internal_medicine", 2)
             assertTrue(state is BatchGenerationState.Done)
             val summary = (state as BatchGenerationState.Done).summary
-            // Fallback items are held back, not saved (see BatchGeneratorCoordinator).
-            // groundedResult also has a null clinicalValidationReport from executeBatchItemWithFallbackOutcome, which is not saved.
+            // Under the acuity rule, im-cardio-stemi (emergent) cannot fill a routine or urgent slot in a 2-slot batch.
+            // groundedResult has a null clinicalValidationReport from executeBatchItemWithFallbackOutcome, which is not saved.
             assertEquals(0, summary.savedCount)
             assertEquals(0, summary.groundedItemCount)
-            assertEquals(1, summary.fallbackCount)
-            assertEquals(2, summary.rejectedCount)
+            assertEquals(0, summary.fallbackCount)
+            assertEquals(1, summary.rejectedCount)
             assertTrue(
                 summary.rejectedItems.any {
-                    it.leafId == "im-cardio-stemi" && it.reason.contains("correctness check failed: null result")
+                    it.leafId == "im-pulm-asthma" && it.reason.contains("correctness check failed: null result")
                 }
             )
-            assertTrue(
-                summary.rejectedItems.any {
-                    it.leafId == "im-pulm-asthma" && it.reason == "fallback held: Acute Asthma Exacerbation Stabilization"
-                }
-            )
-            assertTrue(
-                summary.stoppedReason?.contains("fallback held (1): Acute Asthma Exacerbation Stabilization") == true
-            )
-            assertTrue(summary.provenanceSummary.contains("fallback held: 1"))
+            assertEquals(1, summary.unfilledSlots.size)
+            assertEquals(2, summary.unfilledSlots[0].slotNumberInBatch)
+            assertEquals("urgent", summary.unfilledSlots[0].acuity)
+            val expectedUnfilledLine =
+                "Unfilled slots: 1 (emergent: 0, routine or urgent: 1). Emergent slots need an emergency leaf in this track. Routine and urgent slots need a non-emergency leaf with remaining capacity."
+            assertEquals(expectedUnfilledLine, summary.stoppedReason)
+            assertTrue(summary.validationWarnings.contains(expectedUnfilledLine))
+            assertTrue(summary.provenanceSummary.none { it.contains("fallback held") })
 
             val savedLeafRows = db.vignetteLeafDao().getAllOnce()
             assertEquals(0, savedLeafRows.size)

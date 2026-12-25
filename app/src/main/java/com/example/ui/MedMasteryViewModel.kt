@@ -608,7 +608,8 @@ class MedMasteryViewModel(
                     difficultyTier = slot.difficultyTier,
                     trapClass = slot.trapClass,
                     acuity = slot.acuity,
-                    existingTitles = existingTitles
+                    existingTitles = existingTitles,
+                    angle = slot.angle
                 )
             },
             generateItemWithProvenance = { slot, existingTitles ->
@@ -620,7 +621,8 @@ class MedMasteryViewModel(
                     difficultyTier = slot.difficultyTier,
                     trapClass = slot.trapClass,
                     acuity = slot.acuity,
-                    existingTitles = existingTitles
+                    existingTitles = existingTitles,
+                    angle = slot.angle
                 )
             },
             saveBatchVignetteWithMetadata = repository::saveBatchVignetteWithMetadata

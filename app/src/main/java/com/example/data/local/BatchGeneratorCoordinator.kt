@@ -89,19 +89,30 @@ class BatchGeneratorCoordinator(
             specialtyTrack = specialtyTrack,
             requestedCount = requestedCount
         )
+        val unfilledSlots = BatchGenerationPlanner.lastUnfilledSlots.toList()
+        val unfilledSummaryText = if (unfilledSlots.isNotEmpty()) {
+            val emergentUnfilled = unfilledSlots.count { it.acuity == "emergent" }
+            val nonEmergentUnfilled = unfilledSlots.count { it.acuity != "emergent" }
+            "Unfilled slots: ${unfilledSlots.size} (emergent: $emergentUnfilled, routine or urgent: $nonEmergentUnfilled). Emergent slots need an emergency leaf in this track. Routine and urgent slots need a non-emergency leaf with remaining capacity."
+        } else {
+            null
+        }
         if (slots.isEmpty()) {
             return if (consumeQuota) {
                 BatchGenerationState.Error(
                     message = "No remaining targets in this specialty"
                 )
             } else {
+                val baseStoppedReason = "All targets in this specialty are already fulfilled"
                 BatchGenerationState.Done(
                     BatchRunSummary(
                         savedCount = 0,
                         rejectedCount = 0,
                         leavesCovered = 0,
                         rejectedItems = emptyList(),
-                        stoppedReason = "All targets in this specialty are already fulfilled"
+                        stoppedReason = if (unfilledSummaryText != null) "$baseStoppedReason; $unfilledSummaryText" else baseStoppedReason,
+                        validationWarnings = if (unfilledSummaryText != null) listOf(unfilledSummaryText) else emptyList(),
+                        unfilledSlots = unfilledSlots
                     )
                 )
             }
@@ -541,8 +552,9 @@ class BatchGeneratorCoordinator(
                 } else {
                     null
                 }
-                val warningsWithHeld = if (heldSummaryText != null) {
-                    (collectedValidationWarnings + heldSummaryText).distinct()
+                val summaryNotes = listOfNotNull(heldSummaryText, unfilledSummaryText)
+                val warningsWithHeld = if (summaryNotes.isNotEmpty()) {
+                    (collectedValidationWarnings + summaryNotes).distinct()
                 } else {
                     collectedValidationWarnings.distinct()
                 }
@@ -552,14 +564,15 @@ class BatchGeneratorCoordinator(
                         rejectedCount = rejectedItems.size,
                         leavesCovered = leavesCovered.size,
                         rejectedItems = rejectedItems.toList(),
-                        stoppedReason = if (heldSummaryText != null) "Cancelled; $heldSummaryText" else "Cancelled",
+                        stoppedReason = if (summaryNotes.isNotEmpty()) "Cancelled; ${summaryNotes.joinToString("; ")}" else "Cancelled",
                         fallbackCount = fallbackCount,
                         groundedItemCount = groundedItemCount,
                         provenanceSummary = provenanceCounts.entries.map { "${it.key}: ${it.value}" },
                         warningCount = warningCount,
                         duplicateCount = duplicateCount,
                         nearDuplicateCount = nearDuplicateCount,
-                        validationWarnings = warningsWithHeld
+                        validationWarnings = warningsWithHeld,
+                        unfilledSlots = unfilledSlots
                     )
                 )
             } catch (e: Exception) {
@@ -576,8 +589,9 @@ class BatchGeneratorCoordinator(
                 } else {
                     null
                 }
-                val warningsWithHeld = if (heldSummaryText != null) {
-                    (collectedValidationWarnings + heldSummaryText).distinct()
+                val summaryNotes = listOfNotNull(heldSummaryText, unfilledSummaryText)
+                val warningsWithHeld = if (summaryNotes.isNotEmpty()) {
+                    (collectedValidationWarnings + summaryNotes).distinct()
                 } else {
                     collectedValidationWarnings.distinct()
                 }
@@ -588,14 +602,15 @@ class BatchGeneratorCoordinator(
                         rejectedCount = rejectedItems.size,
                         leavesCovered = leavesCovered.size,
                         rejectedItems = rejectedItems.toList(),
-                        stoppedReason = if (heldSummaryText != null) "$reason; $heldSummaryText" else reason,
+                        stoppedReason = if (summaryNotes.isNotEmpty()) "$reason; ${summaryNotes.joinToString("; ")}" else reason,
                         fallbackCount = fallbackCount,
                         groundedItemCount = groundedItemCount,
                         provenanceSummary = provenanceCounts.entries.map { "${it.key}: ${it.value}" },
                         warningCount = warningCount,
                         duplicateCount = duplicateCount,
                         nearDuplicateCount = nearDuplicateCount,
-                        validationWarnings = warningsWithHeld
+                        validationWarnings = warningsWithHeld,
+                        unfilledSlots = unfilledSlots
                     )
                 )
             }
@@ -606,8 +621,9 @@ class BatchGeneratorCoordinator(
         } else {
             null
         }
-        val warningsWithHeld = if (heldSummaryText != null) {
-            (collectedValidationWarnings + heldSummaryText).distinct()
+        val summaryNotes = listOfNotNull(heldSummaryText, unfilledSummaryText)
+        val warningsWithHeld = if (summaryNotes.isNotEmpty()) {
+            (collectedValidationWarnings + summaryNotes).distinct()
         } else {
             collectedValidationWarnings.distinct()
         }
@@ -617,14 +633,15 @@ class BatchGeneratorCoordinator(
                 rejectedCount = rejectedItems.size,
                 leavesCovered = leavesCovered.size,
                 rejectedItems = rejectedItems.toList(),
-                stoppedReason = heldSummaryText,
+                stoppedReason = summaryNotes.takeIf { it.isNotEmpty() }?.joinToString("; "),
                 fallbackCount = fallbackCount,
                 groundedItemCount = groundedItemCount,
                 provenanceSummary = provenanceCounts.entries.map { "${it.key}: ${it.value}" },
                 warningCount = warningCount,
                 duplicateCount = duplicateCount,
                 nearDuplicateCount = nearDuplicateCount,
-                validationWarnings = warningsWithHeld
+                validationWarnings = warningsWithHeld,
+                unfilledSlots = unfilledSlots
             )
         )
     }
