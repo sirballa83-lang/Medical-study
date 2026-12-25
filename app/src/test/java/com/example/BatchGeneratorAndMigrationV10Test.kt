@@ -337,7 +337,8 @@ class BatchGeneratorAndMigrationV10Test {
             requestedCount = 6
         )
 
-        assertEquals(6, slots.size)
+        // Slot 5 is emergent. None of these leaves is on EMERGENT_LEAF_IDS, so the slot is unfilled.
+        assertEquals(5, slots.size)
         // Zero-item leaf (hyperkalemia) must come first, capped at 2 items
         assertEquals("im-renal-hyperkalemia", slots[0].leaf.leafId)
         assertEquals("im-renal-hyperkalemia", slots[1].leaf.leafId)
@@ -345,7 +346,10 @@ class BatchGeneratorAndMigrationV10Test {
         assertEquals("im-cardio-afib", slots[2].leaf.leafId)
         assertEquals("im-cardio-afib", slots[3].leaf.leafId)
         assertEquals("im-pulm-asthma", slots[4].leaf.leafId)
-        assertEquals("im-pulm-asthma", slots[5].leaf.leafId)
+        val unfilledSlots = BatchGenerationPlanner.lastUnfilledSlots
+        assertEquals(1, unfilledSlots.size)
+        assertEquals(5, unfilledSlots[0].slotNumberInBatch)
+        assertEquals("emergent", unfilledSlots[0].acuity)
         // Attribute rotation
         assertEquals("L2", slots[0].difficultyTier)
         assertEquals("L3", slots[1].difficultyTier)
@@ -666,6 +670,10 @@ class BatchGeneratorAndMigrationV10Test {
         try {
             val res = coordinator.runBatch(testLeaves(), "internal_medicine", requestedCount = 2)
             assertTrue(res is BatchGenerationState.Done)
+            val summary = (res as BatchGenerationState.Done).summary
+            assertTrue(summary.unfilledSlots.isEmpty())
+            assertTrue(summary.stoppedReason?.contains("Unfilled slots:") != true)
+            assertTrue(summary.validationWarnings.none { it.contains("Unfilled slots:") })
 
             assertEquals(originalVignette, db.vignetteDao().getById("orig_01"))
             assertEquals(listOf(originalAttempt), db.vignetteAttemptDao().getAllOnce())
