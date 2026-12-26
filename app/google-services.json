@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "106652932197-bvcn2rd692eqgof1ie3hn6q599rep5ti.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.medmastery.sirballa",
+            "certificate_hash": "ab87de1c6b983d74fdc833bb27c9967291bf4002"
+          }
+        },
+        {
           "client_id": "106652932197-pavrsbpq8jsj9v59d3g353j7vbau8pla.apps.googleusercontent.com",
           "client_type": 3
         }
