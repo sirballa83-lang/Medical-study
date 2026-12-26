@@ -372,8 +372,10 @@ object TestSessionEngine {
         isDisputedLegalClaimFlagged: Boolean = false
     ): Boolean {
         if (vignetteId in RETIRED_SEED_ITEM_IDS) return false
-        val status = effectiveVerificationStatus(caseDetailsById[vignetteId])
+        val detail = caseDetailsById[vignetteId]
+        val status = effectiveVerificationStatus(detail)
         if (status == VignetteCaseDetailStatus.RETIRED) return false
+        if (mode == BlockMode.TEST && detail?.status == VignetteCaseDetailStatus.DRAFT) return false
         if (mode == BlockMode.TEST && isDisputedLegalClaimFlagged) return false
         return true
     }

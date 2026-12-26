@@ -15,11 +15,69 @@ import com.example.data.model.CaseDetailJsonCodec
 import com.example.data.model.TopicLeaf
 import com.example.importer.VignetteImportAdapter
 import com.example.importer.VignetteValidator
+import com.google.firebase.ai.type.QuotaExceededException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+
+private val HTTP_429_REGEX = Regex("""\b429\b""")
+private val QUOTA_MODEL_KEY_REGEX = Regex("""["']?model["']?\s*[:=]\s*["']?([A-Za-z0-9._-]+)""", RegexOption.IGNORE_CASE)
+private val QUOTA_GEMINI_MODEL_REGEX = Regex("""\b(gemini-[A-Za-z0-9._-]+)\b""", RegexOption.IGNORE_CASE)
+private val QUOTA_RETRY_IN_REGEX = Regex(
+    """retry\s+(?:in|after)\s+([0-9]+(?:\.[0-9]+)?\s*(?:ms|s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours))""",
+    RegexOption.IGNORE_CASE
+)
+private val QUOTA_RETRY_DELAY_FIELD_REGEX = Regex(
+    """retry[_-]?delay["']?\s*[:={]\s*["']?(?:seconds\s*:\s*)?([0-9]+(?:\.[0-9]+)?\s*(?:ms|s|sec|seconds|m|min|minutes|h|hr|hours)?)""",
+    RegexOption.IGNORE_CASE
+)
+private val QUOTA_RETRY_AFTER_HEADER_REGEX = Regex(
+    """retry-after\s*[:=]\s*([0-9]+(?:\.[0-9]+)?(?:\s*(?:s|sec|seconds|m|min|minutes|h|hr|hours))?)""",
+    RegexOption.IGNORE_CASE
+)
+private const val FALLBACK_DRAFT_WARNING = "Fallback model draft: verify before use."
+
+private fun isQuotaError(error: Throwable): Boolean {
+    val chain = generateSequence(error) { it.cause }.toList()
+    if (chain.any { it is QuotaExceededException }) return true
+    val combined = chain.joinToString(" ") { it.message.orEmpty() }
+    return combined.contains("exceeded your current quota", ignoreCase = true) ||
+        combined.contains("RESOURCE_EXHAUSTED", ignoreCase = true) ||
+        HTTP_429_REGEX.containsMatchIn(combined)
+}
+
+private fun extractQuotaModel(error: Throwable): String? {
+    val chain = generateSequence(error) { it.cause }.toList()
+    for (item in chain) {
+        val msg = item.message.orEmpty()
+        if (msg.isBlank()) continue
+        QUOTA_MODEL_KEY_REGEX.find(msg)?.groupValues?.getOrNull(1)
+            ?.trimEnd('.', ',', ';', ':', ')', ']')
+            ?.takeIf { it.isNotBlank() }?.let { return it }
+        QUOTA_GEMINI_MODEL_REGEX.find(msg)?.groupValues?.getOrNull(1)
+            ?.trimEnd('.', ',', ';', ':', ')', ']')
+            ?.takeIf { it.isNotBlank() }?.let { return it }
+    }
+    return null
+}
+
+private fun extractQuotaRetryDelay(error: Throwable): String? {
+    val chain = generateSequence(error) { it.cause }.toList()
+    for (item in chain) {
+        val msg = item.message.orEmpty()
+        if (msg.isBlank()) continue
+        val raw = QUOTA_RETRY_IN_REGEX.find(msg)?.groupValues?.getOrNull(1)
+            ?: QUOTA_RETRY_DELAY_FIELD_REGEX.find(msg)?.groupValues?.getOrNull(1)
+            ?: QUOTA_RETRY_AFTER_HEADER_REGEX.find(msg)?.groupValues?.getOrNull(1)
+        val trimmed = raw?.trim()?.takeIf { it.isNotBlank() } ?: continue
+        return if (trimmed.last().isDigit()) "${trimmed}s" else trimmed
+    }
+    return null
+}
 
 class BatchGeneratorCoordinator(
     private val quotaStore: AskQuotaStore,
@@ -154,13 +212,17 @@ class BatchGeneratorCoordinator(
         var duplicateCount = 0
         var nearDuplicateCount = 0
         val collectedValidationWarnings = mutableListOf<String>()
-        val fallbackHeldTitles = mutableListOf<String>()
+        val fallbackDraftTitles = mutableListOf<String>()
+        val timedOutTitles = mutableListOf<String>()
+        var lastSeenModelName: String? = null
         val provenanceCounts = linkedMapOf<String, Int>()
         val rejectedItems = mutableListOf<BatchRejectedItem>()
         val leavesCovered = mutableSetOf<String>()
 
         for ((index, slot) in slots.withIndex()) {
             val leafId = slot.leaf.leafId
+            // Outer try catches CancellationException including TimeoutCancellationException rethrown when the batch job is cancelled.
+            try {
             try {
                 currentCoroutineContext().ensureActive()
                 onProgress(
@@ -184,69 +246,49 @@ class BatchGeneratorCoordinator(
                     )
                 val rawResponse = generatedItem.rawJson
                 val itemProvenance = generatedItem.provenance
+                if (itemProvenance.activeModelName.isNotBlank() && itemProvenance.activeModelName != "batch-generator") {
+                    lastSeenModelName = itemProvenance.activeModelName
+                }
 
                 currentCoroutineContext().ensureActive()
-
-                if (itemProvenance.usedFallbackModel) {
-                    val parsedTitle = try {
-                        val obj = json.parseToJsonElement(rawResponse.trim()) as? JsonObject
-                        (obj?.get("title") as? kotlinx.serialization.json.JsonPrimitive)
-                            ?.takeIf { it.isString }
-                            ?.content
-                            ?.trim()
-                            ?.takeIf { it.isNotBlank() }
-                    } catch (_: Exception) {
-                        null
-                    }
-                    val heldTitle = parsedTitle ?: "Untitled (${slot.leaf.name} #${slot.slotNumberInBatch})"
-                    fallbackCount++
-                    fallbackHeldTitles.add(heldTitle)
-                    warningCount++
-                    collectedValidationWarnings.add("fallback held: $heldTitle")
-                    provenanceCounts["fallback held"] = (provenanceCounts["fallback held"] ?: 0) + 1
-                    rejectedItems.add(
-                        BatchRejectedItem(
-                            leafId = leafId,
-                            itemIndex = slot.slotNumberInBatch,
-                            reason = "fallback held: $heldTitle"
-                        )
-                    )
-                    continue
-                }
 
                 if (generateItemWithProvenance != null) {
                     val correctnessReport = itemProvenance.clinicalValidationReport
                     if (correctnessReport == null) {
-                        warningCount++
-                        val reason = "correctness check failed: null result"
-                        collectedValidationWarnings.add(reason)
-                        rejectedItems.add(
-                            BatchRejectedItem(
-                                leafId = leafId,
-                                itemIndex = slot.slotNumberInBatch,
-                                reason = reason
+                        // Fallback items are saved as drafts, not rejected when a synthetic provenance lacks a validation report.
+                        if (!itemProvenance.usedFallbackModel) {
+                            warningCount++
+                            val reason = "correctness check failed: null result"
+                            collectedValidationWarnings.add(reason)
+                            rejectedItems.add(
+                                BatchRejectedItem(
+                                    leafId = leafId,
+                                    itemIndex = slot.slotNumberInBatch,
+                                    reason = reason
+                                )
                             )
-                        )
-                        continue
-                    }
-                    val failedFinding = correctnessReport.findings.firstOrNull {
-                        it.code == "CORRECTNESS_CHECK_FAILED"
-                    }
-                    val failedByChip = correctnessReport.summaryChips.any {
-                        it.equals("correctness check failed", ignoreCase = true)
-                    }
-                    if (failedFinding != null || failedByChip) {
-                        warningCount++
-                        val reason = failedFinding?.detail?.takeIf { it.isNotBlank() } ?: "correctness check failed"
-                        collectedValidationWarnings.add(reason)
-                        rejectedItems.add(
-                            BatchRejectedItem(
-                                leafId = leafId,
-                                itemIndex = slot.slotNumberInBatch,
-                                reason = reason
+                            continue
+                        }
+                    } else {
+                        val failedFinding = correctnessReport.findings.firstOrNull {
+                            it.code == "CORRECTNESS_CHECK_FAILED"
+                        }
+                        val failedByChip = correctnessReport.summaryChips.any {
+                            it.equals("correctness check failed", ignoreCase = true)
+                        }
+                        if (failedFinding != null || failedByChip) {
+                            warningCount++
+                            val reason = failedFinding?.detail?.takeIf { it.isNotBlank() } ?: "correctness check failed"
+                            collectedValidationWarnings.add(reason)
+                            rejectedItems.add(
+                                BatchRejectedItem(
+                                    leafId = leafId,
+                                    itemIndex = slot.slotNumberInBatch,
+                                    reason = reason
+                                )
                             )
-                        )
-                        continue
+                            continue
+                        }
                     }
                 }
 
@@ -465,6 +507,9 @@ class BatchGeneratorCoordinator(
                     addAll(existingFlagged)
                     add("provenance:${provenance.provenanceLabel}")
                     add("model:${provenance.activeModelName}")
+                    if (provenance.usedFallbackModel) {
+                        add(FALLBACK_DRAFT_WARNING)
+                    }
                     externalSources.forEach { src -> add("source:$src") }
                     provenance.externalReferences.take(5).forEach { ref ->
                         add("ref:${ref.toDisplayCitation()}")
@@ -532,13 +577,33 @@ class BatchGeneratorCoordinator(
                     collectedValidationWarnings.add("Cloud save warning for $assignedId: ${cloudEx.localizedMessage ?: "Cloud sync failed"}")
                 }
 
-                if (provenance.provenanceStatus == EvidenceProvenanceStatus.GOOGLE_SEARCH_GROUNDED ||
+                if (provenance.usedFallbackModel) {
+                    fallbackCount++
+                    fallbackDraftTitles.add(vignetteToSave.title)
+                    warningCount++
+                    collectedValidationWarnings.add(FALLBACK_DRAFT_WARNING)
+                } else if (provenance.provenanceStatus == EvidenceProvenanceStatus.GOOGLE_SEARCH_GROUNDED ||
                     provenance.provenanceStatus == EvidenceProvenanceStatus.LIBRARY_AND_GOOGLE_SEARCH
                 ) {
                     groundedItemCount++
                 }
                 provenanceCounts[provenance.provenanceLabel] =
                     (provenanceCounts[provenance.provenanceLabel] ?: 0) + 1
+            } catch (timeout: TimeoutCancellationException) {
+                if (!currentCoroutineContext().isActive) {
+                    throw timeout
+                }
+                val timedOutTitle = "${slot.leaf.name} #${slot.slotNumberInBatch}"
+                timedOutTitles.add(timedOutTitle)
+                rejectedItems.add(
+                    BatchRejectedItem(
+                        leafId = leafId,
+                        itemIndex = slot.slotNumberInBatch,
+                        reason = "timed out: $timedOutTitle"
+                    )
+                )
+                continue
+            }
             } catch (_: CancellationException) {
                 if (savedCount == 0 && consumeQuota) {
                     quotaStore.refundRequest(
@@ -547,13 +612,18 @@ class BatchGeneratorCoordinator(
                         nowMillis = startMillis
                     )
                 }
-                val heldSummaryText = if (fallbackHeldTitles.isNotEmpty()) {
-                    "fallback held ($fallbackCount): ${fallbackHeldTitles.joinToString(", ")}"
+                val fallbackDraftSummaryText = if (fallbackDraftTitles.isNotEmpty()) {
+                    "fallback drafts ($fallbackCount): ${fallbackDraftTitles.joinToString(", ")}"
                 } else {
                     null
                 }
-                val summaryNotes = listOfNotNull(heldSummaryText, unfilledSummaryText)
-                val warningsWithHeld = if (summaryNotes.isNotEmpty()) {
+                val timedOutSummaryText = if (timedOutTitles.isNotEmpty()) {
+                    "Timed out (${timedOutTitles.size}): ${timedOutTitles.joinToString(", ")}"
+                } else {
+                    null
+                }
+                val summaryNotes = listOfNotNull(fallbackDraftSummaryText, timedOutSummaryText, unfilledSummaryText)
+                val warningsWithNotes = if (summaryNotes.isNotEmpty()) {
                     (collectedValidationWarnings + summaryNotes).distinct()
                 } else {
                     collectedValidationWarnings.distinct()
@@ -571,7 +641,7 @@ class BatchGeneratorCoordinator(
                         warningCount = warningCount,
                         duplicateCount = duplicateCount,
                         nearDuplicateCount = nearDuplicateCount,
-                        validationWarnings = warningsWithHeld,
+                        validationWarnings = warningsWithNotes,
                         unfilledSlots = unfilledSlots
                     )
                 )
@@ -583,14 +653,48 @@ class BatchGeneratorCoordinator(
                         nowMillis = startMillis
                     )
                 }
-                val reason = e.localizedMessage?.takeIf { it.isNotBlank() } ?: "Network or quota error"
-                val heldSummaryText = if (fallbackHeldTitles.isNotEmpty()) {
-                    "fallback held ($fallbackCount): ${fallbackHeldTitles.joinToString(", ")}"
+                val fallbackDraftSummaryText = if (fallbackDraftTitles.isNotEmpty()) {
+                    "fallback drafts ($fallbackCount): ${fallbackDraftTitles.joinToString(", ")}"
                 } else {
                     null
                 }
-                val summaryNotes = listOfNotNull(heldSummaryText, unfilledSummaryText)
-                val warningsWithHeld = if (summaryNotes.isNotEmpty()) {
+                val timedOutSummaryText = if (timedOutTitles.isNotEmpty()) {
+                    "Timed out (${timedOutTitles.size}): ${timedOutTitles.joinToString(", ")}"
+                } else {
+                    null
+                }
+                val summaryNotes = listOfNotNull(fallbackDraftSummaryText, timedOutSummaryText, unfilledSummaryText)
+                if (isQuotaError(e)) {
+                    val modelLabel = extractQuotaModel(e) ?: lastSeenModelName ?: "the active model"
+                    val retryDelay = extractQuotaRetryDelay(e) ?: "the daily reset"
+                    val quotaHeadline = "Stopped: Gemini quota reached for $modelLabel. Retry after $retryDelay."
+                    val quotaDetail = "$quotaHeadline Saved: $savedCount, rejected: ${rejectedItems.size}."
+                    val quotaStoppedReason = if (summaryNotes.isNotEmpty()) {
+                        "$quotaDetail ${summaryNotes.joinToString("; ")}"
+                    } else {
+                        quotaDetail
+                    }
+                    return BatchGenerationState.Error(
+                        message = quotaHeadline,
+                        summary = BatchRunSummary(
+                            savedCount = savedCount,
+                            rejectedCount = rejectedItems.size,
+                            leavesCovered = leavesCovered.size,
+                            rejectedItems = rejectedItems.toList(),
+                            stoppedReason = quotaStoppedReason,
+                            fallbackCount = fallbackCount,
+                            groundedItemCount = groundedItemCount,
+                            provenanceSummary = provenanceCounts.entries.map { "${it.key}: ${it.value}" },
+                            warningCount = warningCount,
+                            duplicateCount = duplicateCount,
+                            nearDuplicateCount = nearDuplicateCount,
+                            validationWarnings = (collectedValidationWarnings + summaryNotes + quotaHeadline).distinct(),
+                            unfilledSlots = unfilledSlots
+                        )
+                    )
+                }
+                val reason = e.localizedMessage?.takeIf { it.isNotBlank() } ?: "Network or quota error"
+                val warningsWithNotes = if (summaryNotes.isNotEmpty()) {
                     (collectedValidationWarnings + summaryNotes).distinct()
                 } else {
                     collectedValidationWarnings.distinct()
@@ -609,20 +713,25 @@ class BatchGeneratorCoordinator(
                         warningCount = warningCount,
                         duplicateCount = duplicateCount,
                         nearDuplicateCount = nearDuplicateCount,
-                        validationWarnings = warningsWithHeld,
+                        validationWarnings = warningsWithNotes,
                         unfilledSlots = unfilledSlots
                     )
                 )
             }
         }
 
-        val heldSummaryText = if (fallbackHeldTitles.isNotEmpty()) {
-            "fallback held ($fallbackCount): ${fallbackHeldTitles.joinToString(", ")}"
+        val fallbackDraftSummaryText = if (fallbackDraftTitles.isNotEmpty()) {
+            "fallback drafts ($fallbackCount): ${fallbackDraftTitles.joinToString(", ")}"
         } else {
             null
         }
-        val summaryNotes = listOfNotNull(heldSummaryText, unfilledSummaryText)
-        val warningsWithHeld = if (summaryNotes.isNotEmpty()) {
+        val timedOutSummaryText = if (timedOutTitles.isNotEmpty()) {
+            "Timed out (${timedOutTitles.size}): ${timedOutTitles.joinToString(", ")}"
+        } else {
+            null
+        }
+        val summaryNotes = listOfNotNull(fallbackDraftSummaryText, timedOutSummaryText, unfilledSummaryText)
+        val warningsWithNotes = if (summaryNotes.isNotEmpty()) {
             (collectedValidationWarnings + summaryNotes).distinct()
         } else {
             collectedValidationWarnings.distinct()
@@ -640,7 +749,7 @@ class BatchGeneratorCoordinator(
                 warningCount = warningCount,
                 duplicateCount = duplicateCount,
                 nearDuplicateCount = nearDuplicateCount,
-                validationWarnings = warningsWithHeld,
+                validationWarnings = warningsWithNotes,
                 unfilledSlots = unfilledSlots
             )
         )

@@ -7,7 +7,8 @@ import com.example.data.model.SocraticDrillCase
 
 data class GroundingExecutionOutcome<T>(
     val value: T,
-    val usedFallbackModel: Boolean
+    val usedFallbackModel: Boolean,
+    val primaryFailureReason: String? = null
 )
 
 object ClinicalValidationPipeline {

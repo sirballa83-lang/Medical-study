@@ -376,12 +376,35 @@ class MedAiService(
         return false
     }
 
+    private fun formatPrimaryFailureReason(e: Exception): String {
+        val className = e::class.simpleName ?: e.javaClass.simpleName
+        val message = e.message?.replace('\n', ' ')?.replace('\r', ' ')?.trim().orEmpty().take(120)
+        return if (message.isNotEmpty()) "$className: $message" else className
+    }
+
+    internal fun formatFallbackModeLabel(
+        fallbackModelName: String,
+        primaryFailureReason: String?,
+        primaryModelName: String = "gemini-helium"
+    ): String {
+        val base = "${EvidenceProvenanceStatus.FALLBACK_MODEL_VERIFICATION_REQUIRED.label} (${formatModelDisplayName(fallbackModelName)})"
+        val reason = primaryFailureReason?.takeIf { it.isNotBlank() } ?: return base
+        val primaryTag = when (primaryModelName) {
+            "gemini-helium" -> "Helium"
+            "gemini-4-carbon" -> "Carbon"
+            "gemini-4-hydrogen" -> "Hydrogen"
+            else -> formatModelDisplayName(primaryModelName)
+        }
+        return "$base · $primaryTag: $reason"
+    }
+
     private suspend fun <T> runWithFallbackOutcome(
         primary: GenerativeModel,
         fallback: GenerativeModel,
         primaryTimeoutMs: Long = PRIMARY_TIMEOUT_MS,
         block: suspend (GenerativeModel) -> T
     ): GroundingExecutionOutcome<T> {
+        var primaryFailureReason: String? = null
         try {
             return GroundingExecutionOutcome(
                 value = withTimeout(primaryTimeoutMs) { block(primary) },
@@ -389,6 +412,7 @@ class MedAiService(
             )
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
+            primaryFailureReason = "timeout after ${primaryTimeoutMs}ms"
             Log.w(TAG, "Primary model timed out after ${primaryTimeoutMs}ms; failing over", e)
         } catch (e: CancellationException) {
             throw e
@@ -396,11 +420,13 @@ class MedAiService(
             if (!isTransientAiFailure(e)) {
                 throw e
             }
+            primaryFailureReason = formatPrimaryFailureReason(e)
             Log.w(TAG, "Primary model hit transient error; failing over", e)
         }
         return GroundingExecutionOutcome(
             value = withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) },
-            usedFallbackModel = true
+            usedFallbackModel = true,
+            primaryFailureReason = primaryFailureReason
         )
     }
 
@@ -450,11 +476,16 @@ class MedAiService(
             searchInvoked = !outcome.usedFallbackModel && searchToolAttached,
             groundingMetadataReturned = metadataReturned,
             externalSources = cleanSources,
-            librarySources = emptyList()
+            librarySources = emptyList(),
+            primaryFailureReason = outcome.primaryFailureReason
         )
         val resolvedModeLabel = when {
             outcome.usedFallbackModel ->
-                "${EvidenceProvenanceStatus.FALLBACK_MODEL_VERIFICATION_REQUIRED.label} (${formatModelDisplayName(fallbackModelName)})"
+                formatFallbackModeLabel(
+                    fallbackModelName = fallbackModelName,
+                    primaryFailureReason = outcome.primaryFailureReason,
+                    primaryModelName = primaryModelName
+                )
             primaryModelName == "gemini-4-carbon" ->
                 "High Thinking · ${provenance.provenanceLabel} (${formatModelDisplayName(primaryModelName)})"
             provenance.googleSearchGrounded ->
@@ -626,7 +657,8 @@ class MedAiService(
             externalReferences = combinedRefs,
             claimVerificationSummary = claimSummary,
             guidelineConflicts = conflicts,
-            retrievalFromCache = preRetrievedBundle.isFromCache
+            retrievalFromCache = preRetrievedBundle.isFromCache,
+            primaryFailureReason = baseProv?.primaryFailureReason
         )
         val correctness = ClinicalCorrectnessValidator.validateConversationalReply(
             userPrompt = topicOrCase,
@@ -802,7 +834,8 @@ class MedAiService(
             externalSources = emptyList(),
             librarySources = emptyList(),
             structurallyValid = finalValidation.defects.isEmpty(),
-            clinicallyReviewed = false
+            clinicallyReviewed = false,
+            primaryFailureReason = outcome.primaryFailureReason
         )
 
         val warningMessages = (finalValidation.defects + finalValidation.warnings).distinct()
@@ -948,7 +981,8 @@ class MedAiService(
             externalReferences = externalBundle.references,
             claimVerificationSummary = claimSummary,
             guidelineConflicts = externalBundle.conflicts,
-            retrievalFromCache = externalBundle.isFromCache
+            retrievalFromCache = externalBundle.isFromCache,
+            primaryFailureReason = result.provenance.primaryFailureReason
         )
         val vignetteCorrectness = ClinicalCorrectnessValidator.validateMcq(
             stem = result.vignette.clinicalVignette,
@@ -1051,7 +1085,8 @@ class MedAiService(
             searchInvoked = !outcome.usedFallbackModel,
             groundingMetadataReturned = metadataReturned,
             externalSources = cleanSources,
-            librarySources = emptyList()
+            librarySources = emptyList(),
+            primaryFailureReason = outcome.primaryFailureReason
         )
         return BatchGeneratedItemResult(
             rawJson = extractJsonObject(payload.text),
@@ -1238,7 +1273,8 @@ class MedAiService(
             externalReferences = combinedRefs,
             claimVerificationSummary = claimSummary,
             guidelineConflicts = conflicts,
-            retrievalFromCache = externalBundle.isFromCache
+            retrievalFromCache = externalBundle.isFromCache,
+            primaryFailureReason = batchResult.provenance.primaryFailureReason
         )
         val batchCorrectness = evaluateBatchCorrectness(
             rawJson = batchResult.rawJson,
@@ -1817,6 +1853,7 @@ class MedAiService(
         fallbackCall: suspend () -> T,
         primaryTimeoutMs: Long = PRIMARY_TIMEOUT_MS
     ): GroundingExecutionOutcome<T> {
+        var primaryFailureReason: String? = null
         try {
             return GroundingExecutionOutcome(
                 value = withTimeout(primaryTimeoutMs) { primaryCall() },
@@ -1824,6 +1861,7 @@ class MedAiService(
             )
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
+            primaryFailureReason = "timeout after ${primaryTimeoutMs}ms"
             Log.w(TAG, "Primary drill/case model timed out after ${primaryTimeoutMs}ms; failing over", e)
         } catch (e: CancellationException) {
             throw e
@@ -1835,11 +1873,13 @@ class MedAiService(
             if (!isTransientAiFailure(e)) {
                 throw e
             }
+            primaryFailureReason = formatPrimaryFailureReason(e)
             Log.w(TAG, "Primary drill/case model hit transient error; failing over", e)
         }
         return GroundingExecutionOutcome(
             value = withTimeout(FALLBACK_TIMEOUT_MS) { fallbackCall() },
-            usedFallbackModel = true
+            usedFallbackModel = true,
+            primaryFailureReason = primaryFailureReason
         )
     }
 
@@ -1946,7 +1986,8 @@ class MedAiService(
             externalReferences = combinedRefs,
             claimVerificationSummary = claimSummary,
             guidelineConflicts = conflicts,
-            retrievalFromCache = externalBundle.isFromCache
+            retrievalFromCache = externalBundle.isFromCache,
+            primaryFailureReason = outcome.primaryFailureReason
         )
         val drillCorrectness = ClinicalCorrectnessValidator.validateDrillCase(
             drillCase = drillCase.copy(evidenceProvenance = baseEnrichedProv),
@@ -2175,7 +2216,8 @@ class MedAiService(
             externalReferences = combinedRefs,
             claimVerificationSummary = claimSummary,
             guidelineConflicts = conflicts,
-            retrievalFromCache = externalBundle.isFromCache
+            retrievalFromCache = externalBundle.isFromCache,
+            primaryFailureReason = outcome.primaryFailureReason
         )
         val caseCorrectness = ClinicalCorrectnessValidator.validateCaseAnalysis(
             caseInput = caseText,
@@ -2257,11 +2299,16 @@ class MedAiService(
             groundingMetadataReturned = metadataReturned,
             externalSources = cleanSources,
             librarySources = emptyList(),
-            libraryChunksCount = if (!useWebSearch && hasLibraryChunks) 1 else 0
+            libraryChunksCount = if (!useWebSearch && hasLibraryChunks) 1 else 0,
+            primaryFailureReason = outcome.primaryFailureReason
         )
         val resolvedModeLabel = when {
             outcome.usedFallbackModel ->
-                "${EvidenceProvenanceStatus.FALLBACK_MODEL_VERIFICATION_REQUIRED.label} (${formatModelDisplayName(fallbackModelName)})"
+                formatFallbackModeLabel(
+                    fallbackModelName = fallbackModelName,
+                    primaryFailureReason = outcome.primaryFailureReason,
+                    primaryModelName = primaryModelName
+                )
             useWebSearch && provenance.googleSearchGrounded ->
                 "${EvidenceProvenanceStatus.GOOGLE_SEARCH_GROUNDED.label} (${formatModelDisplayName(primaryModelName)})"
             useWebSearch ->

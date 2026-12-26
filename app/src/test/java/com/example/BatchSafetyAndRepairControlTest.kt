@@ -269,18 +269,30 @@ class BatchSafetyAndRepairControlTest {
         val state = coordinator.runBatch(testLeaves(), "internal_medicine", 2)
         assertTrue(state is BatchGenerationState.Done)
         val summary = (state as BatchGenerationState.Done).summary
-        assertEquals(1, summary.savedCount)
+        // Fallback items are saved as drafts, not held back.
+        assertEquals(2, summary.savedCount)
         assertEquals(1, summary.fallbackCount)
-        assertEquals(1, summary.rejectedCount)
-        assertTrue(summary.provenanceSummary.any { it == "fallback held: 1" })
+        assertEquals(1, summary.groundedItemCount)
+        assertEquals(0, summary.rejectedCount)
+        assertTrue(summary.provenanceSummary.none { it.contains("fallback held", ignoreCase = true) })
+        assertTrue(summary.provenanceSummary.any { it == "Fallback Model – Verification Required: 1" })
         assertNotNull(summary.stoppedReason)
-        assertTrue(summary.stoppedReason!!.contains("fallback held (1): Held Fallback Case Alpha"))
-        assertTrue(summary.validationWarnings.any { it.contains("Held Fallback Case Alpha") })
-        assertEquals("fallback held: Held Fallback Case Alpha", summary.rejectedItems.single().reason)
+        assertTrue(summary.stoppedReason!!.contains("fallback drafts (1): Held Fallback Case Alpha"))
+        assertFalse(summary.stoppedReason.contains("fallback held", ignoreCase = true))
+        assertTrue(summary.validationWarnings.contains("Fallback model draft: verify before use."))
 
         val saved = db.vignetteDao().getAllOnce()
-        assertEquals(1, saved.size)
-        assertEquals("Primary Grounded AFib Case", saved.single().title)
+        assertEquals(2, saved.size)
+        val savedFallback = saved.first { it.title == "Held Fallback Case Alpha" }
+        assertEquals("CHECK", savedFallback.confidenceTag)
+        assertTrue(savedFallback.isAiGenerated)
+        val savedFallbackDetail = db.vignetteCaseDetailDao().getById(savedFallback.id)!!
+        assertEquals(VignetteCaseDetailStatus.DRAFT, savedFallbackDetail.status)
+        assertEquals("", savedFallbackDetail.verifiedBy)
+        assertEquals(0L, savedFallbackDetail.verifiedOn)
+        val savedFallbackAudit = db.vignetteCitationAuditDao().getById(savedFallback.id)!!
+        assertEquals(VignetteCitationAuditStatus.UNVERIFIED_CITATION, savedFallbackAudit.citationStatus)
+        assertTrue(saved.any { it.title == "Primary Grounded AFib Case" })
     }
 
     @Test
@@ -449,13 +461,18 @@ class BatchSafetyAndRepairControlTest {
         val state = coordinator.runBatch(testLeaves(), "internal_medicine", 2)
         assertTrue(state is BatchGenerationState.Done)
         val summary = (state as BatchGenerationState.Done).summary
-        assertEquals(0, summary.savedCount)
+        // Fallback items are saved as drafts, not held back.
+        assertEquals(1, summary.savedCount)
         assertEquals(1, summary.fallbackCount)
-        assertEquals(2, summary.rejectedCount)
+        assertEquals(1, summary.rejectedCount)
+        assertTrue(summary.rejectedItems.single().reason.contains("null result", ignoreCase = true))
 
-        assertEquals(listOf(existingVignette), db.vignetteDao().getAllOnce())
-        assertEquals(listOf(existingLeaf), db.vignetteLeafDao().getAllOnce())
+        assertEquals(existingVignette, db.vignetteDao().getById(existingVignette.id))
+        assertEquals(existingLeaf, db.vignetteLeafDao().getAllOnce().first { it.vignetteId == existingVignette.id })
         assertEquals(existingDetail, db.vignetteCaseDetailDao().getById(existingVignette.id))
         assertEquals(existingAudit, db.vignetteCitationAuditDao().getById(existingVignette.id))
+        val newDraft = db.vignetteDao().getAllOnce().first { it.id != existingVignette.id }
+        assertEquals("CHECK", newDraft.confidenceTag)
+        assertEquals(VignetteCaseDetailStatus.DRAFT, db.vignetteCaseDetailDao().getById(newDraft.id)?.status)
     }
 }

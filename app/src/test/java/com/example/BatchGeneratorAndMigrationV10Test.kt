@@ -6,6 +6,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.ai.BatchGeneratedItemResult
+import com.example.data.ai.ClinicalCorrectnessReport
+import com.example.data.ai.ClinicalValidationStatus
+import com.example.data.ai.EvidenceProvenanceResolver
 import com.example.data.local.AnkiCardEntity
 import com.example.data.local.AskQuotaStore
 import com.example.data.local.BatchGeneratorCoordinator
@@ -14,13 +18,26 @@ import com.example.data.local.MedRepository
 import com.example.data.local.NotebookNoteEntity
 import com.example.data.local.TopicTreeLoader
 import com.example.data.local.VignetteAttemptEntity
+import com.example.data.local.VignetteCaseDetailEntity
+import com.example.data.local.VignetteCaseDetailStatus
+import com.example.data.local.VignetteCitationAuditStatus
 import com.example.data.local.VignetteEntity
 import com.example.data.local.VignetteLeafEntity
 import com.example.data.local.VignetteLeafSource
+import com.example.data.model.BATCH_GENERATION_DAILY_LIMIT
 import com.example.data.model.BatchGenerationPlanner
 import com.example.data.model.BatchGenerationState
+import com.example.data.model.BlockMode
+import com.example.data.model.QBANK_PROGRESS_TARGET
+import com.example.data.model.TestSessionEngine
 import com.example.data.model.TopicLeaf
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -691,5 +708,388 @@ class BatchGeneratorAndMigrationV10Test {
         val leaves = TopicTreeLoader.loadOnce(context)
         assertTrue(leaves.isNotEmpty())
         assertTrue(leaves.all { it.leafId.isNotBlank() && it.name.isNotBlank() && it.specialtyTrack.isNotBlank() })
+    }
+
+    @Test
+    fun `timeout on one item continues to next slot and lists timed out item in summary`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        clearBatchPrefs(context)
+        val db = createInMemoryDb(context)
+        val repo = MedRepository(db, context)
+        val quotaStore = AskQuotaStore(context)
+        var callCount = 0
+
+        val coordinator = BatchGeneratorCoordinator(
+            quotaStore = quotaStore,
+            getAllLeafRows = repo::getAllVignetteLeavesOnce,
+            getSummariesForLeaf = repo::getVignetteSummariesForLeaf,
+            saveBatchVignette = repo::saveBatchVignette,
+            onCloudSave = {},
+            generateItemJson = { slot, _ ->
+                callCount++
+                if (callCount == 1) {
+                    withTimeout(10L) {
+                        delay(1_000L)
+                    }
+                    ""
+                } else {
+                    validItemJson(
+                        title = "Second Slot After Timeout",
+                        stem = "A 64-year-old woman with CKD presents for 3 hours with heart rate 50 beats/min, BP 104/66 mmHg, and serum potassium 6.7 mmol/L. ECG shows peaked T waves for ${slot.leaf.leafId}. What is the next best step?"
+                    )
+                }
+            },
+            nowProvider = { 1_700_000_000_000L }
+        )
+
+        try {
+            val result = coordinator.runBatch(
+                leaves = testLeaves(),
+                specialtyTrack = "internal_medicine",
+                requestedCount = 2
+            )
+            assertEquals(2, callCount)
+            assertTrue(result is BatchGenerationState.Done)
+            val summary = (result as BatchGenerationState.Done).summary
+            assertEquals(1, summary.savedCount)
+            assertEquals(1, summary.rejectedCount)
+            assertEquals(1, summary.leavesCovered)
+            assertEquals("timed out: Atrial Fibrillation #1", summary.rejectedItems.single().reason)
+            assertNotNull(summary.stoppedReason)
+            assertTrue(summary.stoppedReason!!.contains("Timed out (1): Atrial Fibrillation #1"))
+            assertTrue(summary.validationWarnings.contains("Timed out (1): Atrial Fibrillation #1"))
+            assertEquals(
+                BATCH_GENERATION_DAILY_LIMIT - 1,
+                coordinator.getRemainingBatchesToday(1_700_000_000_000L)
+            )
+            assertEquals(1, db.vignetteDao().getAllOnce().size)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `cancelling batch job returns cancelled summary and refunds quota when nothing saved`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        clearBatchPrefs(context)
+        val db = createInMemoryDb(context)
+        val repo = MedRepository(db, context)
+        val quotaStore = AskQuotaStore(context)
+        val started = CompletableDeferred<Unit>()
+        var batchResult: BatchGenerationState? = null
+
+        val coordinator = BatchGeneratorCoordinator(
+            quotaStore = quotaStore,
+            getAllLeafRows = repo::getAllVignetteLeavesOnce,
+            getSummariesForLeaf = repo::getVignetteSummariesForLeaf,
+            saveBatchVignette = repo::saveBatchVignette,
+            onCloudSave = {},
+            generateItemJson = { _, _ ->
+                started.complete(Unit)
+                awaitCancellation()
+            },
+            nowProvider = { 1_700_000_000_000L }
+        )
+
+        try {
+            val job = launch {
+                batchResult = coordinator.runBatch(
+                    leaves = testLeaves(),
+                    specialtyTrack = "internal_medicine",
+                    requestedCount = 2
+                )
+            }
+            started.await()
+            job.cancelAndJoin()
+
+            assertTrue(batchResult is BatchGenerationState.Done)
+            val summary = (batchResult as BatchGenerationState.Done).summary
+            assertEquals(0, summary.savedCount)
+            assertEquals("Cancelled", summary.stoppedReason)
+            assertEquals(
+                BATCH_GENERATION_DAILY_LIMIT,
+                coordinator.getRemainingBatchesToday(1_700_000_000_000L)
+            )
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `qbank progress target equals 5000`() {
+        assertEquals(5000, QBANK_PROGRESS_TARGET)
+    }
+
+    @Test
+    fun `fallback item is saved as draft with CHECK confidence and is not verified`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        clearBatchPrefs(context)
+        val db = createInMemoryDb(context)
+        val repo = MedRepository(db, context)
+        val quotaStore = AskQuotaStore(context)
+        val fallbackProv = EvidenceProvenanceResolver.resolve(
+            primaryModelName = "gemini-4-hydrogen",
+            fallbackModelName = "gemini-3.5-flash-lite",
+            usedFallbackModel = true,
+            searchToolAttached = true,
+            searchInvoked = false
+        )
+
+        val coordinator = BatchGeneratorCoordinator(
+            quotaStore = quotaStore,
+            getAllLeafRows = repo::getAllVignetteLeavesOnce,
+            getSummariesForLeaf = repo::getVignetteSummariesForLeaf,
+            saveBatchVignette = repo::saveBatchVignette,
+            onCloudSave = {},
+            generateItemJson = { _, _ -> "" },
+            generateItemWithProvenance = { _, _ ->
+                BatchGeneratedItemResult(
+                    rawJson = validItemJson(title = "Fallback Draft Case"),
+                    usedFallbackModel = true,
+                    provenance = fallbackProv
+                )
+            },
+            saveBatchVignetteWithMetadata = repo::saveBatchVignetteWithMetadata,
+            nowProvider = { 1_700_000_000_000L }
+        )
+
+        val singleSlotLeaf = listOf(testLeaves().first().copy(newItemsTarget = 1))
+        try {
+            val result = coordinator.runBatch(singleSlotLeaf, "internal_medicine", requestedCount = 2)
+            assertTrue(result is BatchGenerationState.Done)
+            val summary = (result as BatchGenerationState.Done).summary
+            assertEquals(1, summary.savedCount)
+            assertEquals(1, summary.fallbackCount)
+            assertEquals(0, summary.groundedItemCount)
+            assertEquals(0, summary.rejectedCount)
+            assertTrue(summary.validationWarnings.contains("Fallback model draft: verify before use."))
+            assertTrue(summary.stoppedReason!!.contains("fallback drafts (1): Fallback Draft Case"))
+            assertTrue(!summary.stoppedReason.contains("held", ignoreCase = true))
+
+            val saved = db.vignetteDao().getAllOnce().single()
+            assertEquals("CHECK", saved.confidenceTag)
+            assertTrue(saved.isAiGenerated)
+            val detail = db.vignetteCaseDetailDao().getById(saved.id)!!
+            assertEquals(VignetteCaseDetailStatus.DRAFT, detail.status)
+            assertEquals("", detail.verifiedBy)
+            assertEquals(0L, detail.verifiedOn)
+            val audit = db.vignetteCitationAuditDao().getById(saved.id)!!
+            assertEquals(VignetteCitationAuditStatus.UNVERIFIED_CITATION, audit.citationStatus)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `draft item is excluded from Test mode and eligible in Practice mode while generic CHECK stays eligible`() {
+        val draftDetails = mapOf(
+            "v_draft" to VignetteCaseDetailEntity(
+                vignetteId = "v_draft",
+                status = VignetteCaseDetailStatus.DRAFT
+            ),
+            "v_verified" to VignetteCaseDetailEntity(
+                vignetteId = "v_verified",
+                status = VignetteCaseDetailStatus.CLINICIAN_VERIFIED
+            )
+        )
+
+        assertTrue(
+            !TestSessionEngine.isVignetteEligibleForMode(
+                vignetteId = "v_draft",
+                mode = BlockMode.TEST,
+                caseDetailsById = draftDetails,
+                confidenceTag = "CHECK"
+            )
+        )
+        assertTrue(
+            TestSessionEngine.isVignetteEligibleForMode(
+                vignetteId = "v_draft",
+                mode = BlockMode.PRACTICE,
+                caseDetailsById = draftDetails,
+                confidenceTag = "CHECK"
+            )
+        )
+        assertTrue(
+            TestSessionEngine.isVignetteEligibleForMode(
+                vignetteId = "v_verified",
+                mode = BlockMode.TEST,
+                caseDetailsById = draftDetails,
+                confidenceTag = "HIGH"
+            )
+        )
+        // Generic CHECK item without a DRAFT detail row remains eligible in Test mode
+        assertTrue(
+            TestSessionEngine.isVignetteEligibleForMode(
+                vignetteId = "v_generic_check",
+                mode = BlockMode.TEST,
+                caseDetailsById = draftDetails,
+                confidenceTag = "CHECK"
+            )
+        )
+    }
+
+    @Test
+    fun `primary item keeps grounded behavior and null correctness report is still rejected`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        clearBatchPrefs(context)
+        val db = createInMemoryDb(context)
+        val repo = MedRepository(db, context)
+        val quotaStore = AskQuotaStore(context)
+        val passedReport = ClinicalCorrectnessReport(
+            status = ClinicalValidationStatus.CLINICAL_RULE_CHECK_PASSED,
+            summaryChips = listOf("Passed"),
+            findings = emptyList(),
+            clinicianReviewRequired = true,
+            pathway = "batch_generation"
+        )
+        val primaryProv = EvidenceProvenanceResolver.resolve(
+            primaryModelName = "gemini-4-hydrogen",
+            fallbackModelName = "gemini-3.5-flash-lite",
+            usedFallbackModel = false,
+            searchToolAttached = true,
+            searchInvoked = true,
+            groundingMetadataReturned = true,
+            externalSources = listOf("WHO — https://www.who.int"),
+            clinicalValidationReport = passedReport
+        )
+        val nullReportProv = EvidenceProvenanceResolver.resolve(
+            primaryModelName = "gemini-4-hydrogen",
+            fallbackModelName = "gemini-3.5-flash-lite",
+            usedFallbackModel = false,
+            searchToolAttached = true,
+            searchInvoked = true
+        )
+        var idx = 0
+        val coordinator = BatchGeneratorCoordinator(
+            quotaStore = quotaStore,
+            getAllLeafRows = repo::getAllVignetteLeavesOnce,
+            getSummariesForLeaf = repo::getVignetteSummariesForLeaf,
+            saveBatchVignette = repo::saveBatchVignette,
+            onCloudSave = {},
+            generateItemJson = { _, _ -> "" },
+            generateItemWithProvenance = { _, _ ->
+                if (idx++ == 0) {
+                    BatchGeneratedItemResult(
+                        rawJson = validItemJson(title = "Primary Grounded Item"),
+                        groundingSources = listOf("WHO — https://www.who.int"),
+                        usedFallbackModel = false,
+                        provenance = primaryProv
+                    )
+                } else {
+                    BatchGeneratedItemResult(
+                        rawJson = validItemJson(title = "Primary Null Report Item"),
+                        usedFallbackModel = false,
+                        provenance = nullReportProv
+                    )
+                }
+            },
+            saveBatchVignetteWithMetadata = repo::saveBatchVignetteWithMetadata,
+            nowProvider = { 1_700_000_000_000L }
+        )
+
+        try {
+            val result = coordinator.runBatch(testLeaves(), "internal_medicine", requestedCount = 2)
+            assertTrue(result is BatchGenerationState.Done)
+            val summary = (result as BatchGenerationState.Done).summary
+            assertEquals(1, summary.savedCount)
+            assertEquals(1, summary.groundedItemCount)
+            assertEquals(0, summary.fallbackCount)
+            assertEquals(1, summary.rejectedCount)
+            assertTrue(summary.validationWarnings.none { it == "Fallback model draft: verify before use." })
+            assertEquals("correctness check failed: null result", summary.rejectedItems.single().reason)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `quota error stops immediately without trying remaining slots refunds batch and names model`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        clearBatchPrefs(context)
+        val db = createInMemoryDb(context)
+        val repo = MedRepository(db, context)
+        val quotaStore = AskQuotaStore(context)
+        var calls = 0
+
+        val coordinator = BatchGeneratorCoordinator(
+            quotaStore = quotaStore,
+            getAllLeafRows = repo::getAllVignetteLeavesOnce,
+            getSummariesForLeaf = repo::getVignetteSummariesForLeaf,
+            saveBatchVignette = repo::saveBatchVignette,
+            onCloudSave = {},
+            generateItemJson = { _, _ ->
+                calls++
+                throw RuntimeException(
+                    "HTTP 429 RESOURCE_EXHAUSTED: You exceeded your current quota for model: gemini-2.5-flash. Please retry in 45s."
+                )
+            },
+            nowProvider = { 1_700_000_000_000L }
+        )
+
+        try {
+            val result = coordinator.runBatch(testLeaves(), "internal_medicine", requestedCount = 3)
+            assertEquals(1, calls)
+            assertTrue(result is BatchGenerationState.Error)
+            val error = result as BatchGenerationState.Error
+            val summary = error.summary!!
+            assertEquals(0, summary.savedCount)
+            assertEquals(0, summary.rejectedCount)
+            assertEquals(
+                "Stopped: Gemini quota reached for gemini-2.5-flash. Retry after 45s.",
+                error.message
+            )
+            assertEquals(
+                "Stopped: Gemini quota reached for gemini-2.5-flash. Retry after 45s. Saved: 0, rejected: 0.",
+                summary.stoppedReason
+            )
+            assertTrue(!summary.stoppedReason!!.contains("Cancelled", ignoreCase = true))
+            assertEquals(
+                BATCH_GENERATION_DAILY_LIMIT,
+                coordinator.getRemainingBatchesToday(1_700_000_000_000L)
+            )
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `quota error without retry delay defaults to the daily reset`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        clearBatchPrefs(context)
+        val db = createInMemoryDb(context)
+        val repo = MedRepository(db, context)
+        val quotaStore = AskQuotaStore(context)
+        var calls = 0
+
+        val coordinator = BatchGeneratorCoordinator(
+            quotaStore = quotaStore,
+            getAllLeafRows = repo::getAllVignetteLeavesOnce,
+            getSummariesForLeaf = repo::getVignetteSummariesForLeaf,
+            saveBatchVignette = repo::saveBatchVignette,
+            onCloudSave = {},
+            generateItemJson = { _, _ ->
+                calls++
+                throw RuntimeException("RESOURCE_EXHAUSTED for gemini-3.5-flash-lite")
+            },
+            nowProvider = { 1_700_000_000_000L }
+        )
+
+        try {
+            val result = coordinator.runBatch(testLeaves(), "internal_medicine", requestedCount = 2)
+            assertEquals(1, calls)
+            assertTrue(result is BatchGenerationState.Error)
+            val error = result as BatchGenerationState.Error
+            assertEquals(
+                "Stopped: Gemini quota reached for gemini-3.5-flash-lite. Retry after the daily reset.",
+                error.message
+            )
+            assertTrue(!error.summary!!.stoppedReason!!.contains("Cancelled", ignoreCase = true))
+            assertEquals(
+                BATCH_GENERATION_DAILY_LIMIT,
+                coordinator.getRemainingBatchesToday(1_700_000_000_000L)
+            )
+        } finally {
+            db.close()
+        }
     }
 }

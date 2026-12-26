@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.ai.AiEvidenceProvenance
 import com.example.data.ai.BatchGeneratedItemResult
 import com.example.data.ai.ClinicalValidationPipeline
 import com.example.data.ai.EvidenceProvenanceResolver
@@ -70,10 +71,12 @@ import com.example.ui.screens.resolveTutorMessageGroundingDisplay
 import com.example.ui.theme.MedMasteryTheme
 import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.ServerException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -463,7 +466,9 @@ class Step3ProvenanceAndGroundingRegressionTest {
                 "Unfilled slots: 1 (emergent: 0, routine or urgent: 1). Emergent slots need an emergency leaf in this track. Routine and urgent slots need a non-emergency leaf with remaining capacity."
             assertEquals(expectedUnfilledLine, summary.stoppedReason)
             assertTrue(summary.validationWarnings.contains(expectedUnfilledLine))
-            assertTrue(summary.provenanceSummary.none { it.contains("fallback held") })
+            // Fallback items are saved as drafts, not held back.
+            assertTrue(summary.provenanceSummary.none { it.contains("fallback held", ignoreCase = true) })
+            assertTrue(summary.stoppedReason?.contains("fallback held", ignoreCase = true) != true)
 
             val savedLeafRows = db.vignetteLeafDao().getAllOnce()
             assertEquals(0, savedLeafRows.size)
@@ -1020,5 +1025,106 @@ class Step3ProvenanceAndGroundingRegressionTest {
             .assertExists()
             .onChild()
             .assertTextEquals("Fallback Model – Verification Required")
+    }
+
+    @Test
+    fun test11_heliumTimeout_recordsTimeoutReasonInOutcomeProvenanceAndModeLabel() = runTest {
+        val service = MedAiService()
+        val outcome = service.runDrillOrCaseWithGroundingOutcome(
+            primaryCall = {
+                delay(30_000L)
+                "never"
+            },
+            fallbackCall = { "fallback-ok" },
+            primaryTimeoutMs = 25_000L
+        )
+        assertTrue(outcome.usedFallbackModel)
+        assertEquals("timeout after 25000ms", outcome.primaryFailureReason)
+
+        val reply = service.executeChatStreamWithFallbackOutcome(
+            primaryModelName = "gemini-helium",
+            fallbackModelName = "gemini-4-hydrogen",
+            searchToolAttached = true,
+            primaryTimeoutMs = 25_000L,
+            primaryCall = {
+                delay(30_000L)
+                StreamAttemptPayload("never", emptyList(), false)
+            },
+            fallbackCall = {
+                StreamAttemptPayload("Fallback reply", emptyList(), false)
+            }
+        )
+        assertEquals("timeout after 25000ms", reply.provenance?.primaryFailureReason)
+        assertEquals(
+            "Fallback Model – Verification Required (Gemini Hydrogen) · Helium: timeout after 25000ms",
+            reply.modeLabel
+        )
+        val roundTripped = AiEvidenceProvenance.fromJsonString(reply.provenance!!.toJsonString())
+        assertEquals("timeout after 25000ms", roundTripped?.primaryFailureReason)
+    }
+
+    @Test
+    fun test12_serverException429_recordsClassAndMessageReasonInOutcomeAndModeLabel() = runTest {
+        val service = MedAiService()
+        val rawMessage = "429 RESOURCE_EXHAUSTED: rate limit exceeded for model gemini-helium"
+        val reply = service.executeChatStreamWithFallbackOutcome(
+            primaryModelName = "gemini-helium",
+            fallbackModelName = "gemini-4-hydrogen",
+            searchToolAttached = true,
+            primaryTimeoutMs = 25_000L,
+            primaryCall = { throw buildServerException(rawMessage) },
+            fallbackCall = { StreamAttemptPayload("Fallback reply", emptyList(), false) }
+        )
+        assertTrue(reply.usedFallbackModel)
+        val reason = reply.provenance?.primaryFailureReason
+        assertNotNull(reason)
+        assertTrue(reason!!.contains("ServerException"))
+        assertTrue(reason.contains("429"))
+        assertEquals(
+            "Fallback Model – Verification Required (Gemini Hydrogen) · Helium: $reason",
+            reply.modeLabel
+        )
+    }
+
+    @Test
+    fun test13_nonTransientError_stillRethrowsUnchanged() = runTest {
+        val service = MedAiService()
+        val original = IllegalStateException("non-transient failure")
+        var caught: Throwable? = null
+        var fallbackRan = false
+        try {
+            service.runDrillOrCaseWithGroundingOutcome(
+                primaryCall = { throw original },
+                fallbackCall = {
+                    fallbackRan = true
+                    "should-not-run"
+                },
+                primaryTimeoutMs = 25_000L
+            )
+        } catch (e: Throwable) {
+            caught = e
+        }
+        assertFalse(fallbackRan)
+        assertNotNull(caught)
+        assertEquals(IllegalStateException::class.java, caught!!::class.java)
+        assertEquals("non-transient failure", caught.message)
+    }
+
+    @Test
+    fun test14_fallbackModeLabel_unchangedWhenReasonIsNull() {
+        val service = MedAiService()
+        assertEquals(
+            "Fallback Model – Verification Required (Gemini Hydrogen)",
+            service.formatFallbackModeLabel(
+                fallbackModelName = "gemini-4-hydrogen",
+                primaryFailureReason = null,
+                primaryModelName = "gemini-helium"
+            )
+        )
+        val legacyProv = AiEvidenceProvenance.fromJsonString(
+            """{"primaryModelName":"gemini-helium","activeModelName":"gemini-4-hydrogen","usedFallbackModel":true,"provenanceStatus":"FALLBACK_MODEL_VERIFICATION_REQUIRED"}"""
+        )
+        assertNotNull(legacyProv)
+        assertNull(legacyProv!!.primaryFailureReason)
     }
 }
