@@ -7,12 +7,17 @@
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:106652932197:android:0dfdd5d37dab3cc69f4e8c",
+        "mobilesdk_app_id": "1:106652932197:android:984747a1cd1a2b589f4e8c",
         "android_client_info": {
-          "package_name": "com.aistudio.medmastery.kxmpzq"
+          "package_name": "com.aistudio.medmastery.sirballa"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "106652932197-pavrsbpq8jsj9v59d3g353j7vbau8pla.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyCgolWiBfedztLblHa4KzJ2bAfeqlSGzDQ"
@@ -20,7 +25,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "106652932197-pavrsbpq8jsj9v59d3g353j7vbau8pla.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }
