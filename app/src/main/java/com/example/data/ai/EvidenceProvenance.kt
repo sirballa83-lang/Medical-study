@@ -40,7 +40,8 @@ data class AiEvidenceProvenance(
     val verifiedOfficialCount: Int = 0,
     val rejectedUnverifiedCount: Int = 0,
     val retrievalFromCache: Boolean = false,
-    val clinicalValidationReport: ClinicalCorrectnessReport? = null
+    val clinicalValidationReport: ClinicalCorrectnessReport? = null,
+    val primaryFailureReason: String? = null
 ) {
     val provenanceLabel: String
         get() = provenanceStatus.label
@@ -79,6 +80,7 @@ data class AiEvidenceProvenance(
         put("rejectedUnverifiedCount", rejectedUnverifiedCount)
         put("retrievalFromCache", retrievalFromCache)
         clinicalValidationReport?.let { put("clinicalValidationReport", it.toJsonObject()) }
+        primaryFailureReason?.takeIf { it.isNotBlank() }?.let { put("primaryFailureReason", it) }
     }.toString()
 
     companion object {
@@ -127,7 +129,8 @@ data class AiEvidenceProvenance(
                     retrievalFromCache = obj.optBoolean("retrievalFromCache", false),
                     clinicalValidationReport = obj.optJSONObject("clinicalValidationReport")?.let {
                         ClinicalCorrectnessReport.fromJsonObject(it)
-                    }
+                    },
+                    primaryFailureReason = obj.optString("primaryFailureReason").takeIf { it.isNotBlank() }
                 )
             }.getOrNull()
         }
@@ -163,7 +166,8 @@ object EvidenceProvenanceResolver {
         claimVerificationSummary: ClaimVerificationSummary? = null,
         guidelineConflicts: List<GuidelineConflict> = emptyList(),
         retrievalFromCache: Boolean = false,
-        clinicalValidationReport: ClinicalCorrectnessReport? = null
+        clinicalValidationReport: ClinicalCorrectnessReport? = null,
+        primaryFailureReason: String? = null
     ): AiEvidenceProvenance {
         val cleanExternal = if (usedFallbackModel) {
             emptyList()
@@ -255,7 +259,8 @@ object EvidenceProvenanceResolver {
             verifiedOfficialCount = officialCount,
             rejectedUnverifiedCount = rejectedCount,
             retrievalFromCache = retrievalFromCache,
-            clinicalValidationReport = clinicalValidationReport
+            clinicalValidationReport = clinicalValidationReport,
+            primaryFailureReason = primaryFailureReason?.takeIf { it.isNotBlank() }
         )
     }
 }
